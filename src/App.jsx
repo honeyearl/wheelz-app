@@ -1,4 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { loadStripe } from '@stripe/stripe-js';
+import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
+
+// Publishable key is safe in the browser. Set VITE_STRIPE_PUBLISHABLE_KEY in .env.local and Vercel.
+const STRIPE_PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
+const stripePromise = STRIPE_PK ? loadStripe(STRIPE_PK) : null;
 
 // ============================================================================
 // INLINE SVG ICONS (Self-contained, zero icon package dependencies)
@@ -134,8 +140,14 @@ function IconX({ className = 'w-4 h-4' }) {
 }
 
 // ============================================================================
-// TRANSLATIONS & WAIVER COPY (EN / ES)
+// STORAGE KEYS & TRANSLATIONS (EN / ES)
 // ============================================================================
+const STORAGE_KEYS = {
+  config: 'wheelz_config_v1',
+  bookings: 'wheelz_bookings_v1',
+  lang: 'wheelz_lang_v1'
+};
+
 const I18N = {
   en: {
     locationSub: 'Cataño • Old San Juan',
@@ -162,7 +174,7 @@ const I18N = {
     quickFill: 'Quick duration:',
     checkoutCta: 'Reserve & Checkout',
     backToSchedule: 'Back to schedule',
-    expressBadge: 'Express Stripe Checkout',
+    expressBadge: 'Stripe Checkout',
     fullName: 'Full Name',
     emailLabel: 'Email (Boarding Pass & Receipt)',
     phoneLabel: 'Mobile (SMS / WhatsApp / RCS Alert)',
@@ -174,7 +186,7 @@ const I18N = {
     trustNote: 'Free rescheduling up to 24h prior • Guided electric scooter & safety briefing included',
     confirmedBadge: 'Boarding Pass Issued',
     confirmedTitle: 'You’re locked in,',
-    passSentTo: 'Digital pass sent to',
+    passSentTo: 'Boarding pass dispatch status for',
     bookAnother: 'Book Another Experience',
     operatorPortal: 'Operator Portal',
     exitOperator: 'Return to Customer Storefront',
@@ -210,7 +222,7 @@ const I18N = {
     quickFill: 'Duración rápida:',
     checkoutCta: 'Reservar y Pagar',
     backToSchedule: 'Volver al calendario',
-    expressBadge: 'Pago Rápido con Stripe',
+    expressBadge: 'Pago con Stripe',
     fullName: 'Nombre Completo',
     emailLabel: 'Correo Electrónico (Pase de Abordar)',
     phoneLabel: 'Teléfono Móvil (Alertas)',
@@ -222,7 +234,7 @@ const I18N = {
     trustNote: 'Reprogramación gratis hasta 24h antes • Scooter eléctrico guiado y orientación de seguridad incluidos',
     confirmedBadge: 'Pase de Abordar Emitido',
     confirmedTitle: '¡Todo listo,',
-    passSentTo: 'Pase enviado a',
+    passSentTo: 'Estado de envío del pase para',
     bookAnother: 'Reservar Otra Experiencia',
     operatorPortal: 'Portal de Operador',
     exitOperator: 'Volver a Vista de Cliente',
@@ -318,7 +330,6 @@ const DEFAULT_WHEELZ_CONFIG = {
     description: 'Local municipal sales tax applied strictly to base experience subtotal.',
     ratePercent: 1.0
   },
-  stripePublishableKey: 'pk_test_wheelz_51P9xSampleKeyReadyForLive',
   dailyLaunchTimes: ['10:00 AM', '12:00 PM', '2:00 PM', '4:00 PM'],
   rentalHours: [
     '09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM',
@@ -553,6 +564,83 @@ function calculateScooterRentalQuote(offering, pickupDate, pickupTime, dropoffDa
 }
 
 // ============================================================================
+// PAYMENT SESSION HELPER (POST /api/bookings → Stripe clientSecret)
+// The server re-prices the booking; the browser only sends the selection.
+// ============================================================================
+async function createPaymentSession(selection) {
+  let res;
+  try {
+    res = await fetch('/api/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(selection)
+    });
+  } catch {
+    throw new Error('Could not reach the booking server. Check your connection and try again.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || 'Could not start checkout. Please try again.');
+  return data;
+}
+
+// ============================================================================
+// STRIPE PAYMENT STEP (card, Apple Pay, Google Pay via Stripe Payment Element)
+// Card numbers go straight to Stripe — they never touch Wheelz servers.
+// ============================================================================
+function StripePaymentStep({ session, guestName, guestEmail, accentColor, payLabel, onPaid }) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [error, setError] = useState('');
+  const [paying, setPaying] = useState(false);
+
+  const handlePay = async () => {
+    if (!stripe || !elements) return;
+    setError('');
+    setPaying(true);
+    const { error: stripeError, paymentIntent } = await stripe.confirmPayment({
+      elements,
+      redirect: 'if_required',
+      confirmParams: {
+        return_url: `${window.location.origin}${window.location.pathname}?booking=${encodeURIComponent(session.bookingId)}`,
+        receipt_email: guestEmail,
+        payment_method_data: { billing_details: { name: guestName, email: guestEmail } }
+      }
+    });
+    setPaying(false);
+
+    if (stripeError) {
+      setError(stripeError.message || 'Payment failed. Please try another card.');
+      return;
+    }
+    if (paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')) {
+      onPaid(paymentIntent);
+    } else {
+      setError('Payment was not completed. Please try again.');
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="p-4 rounded-2xl bg-[#FAF8F5] border-2 border-[#0F3D3E]/40">
+        <PaymentElement options={{ layout: 'tabs' }} />
+      </div>
+      {error && (
+        <div className="p-3 rounded-xl bg-[#FDF2EE] border-2 border-[#D95D39] text-xs font-bold text-[#9B3B21]">{error}</div>
+      )}
+      <button
+        type="button"
+        onClick={handlePay}
+        disabled={!stripe || paying}
+        className="w-full py-3.5 rounded-full text-white font-bold text-sm shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+        style={{ backgroundColor: accentColor }}
+      >
+        {paying ? 'Processing payment…' : payLabel}
+      </button>
+    </div>
+  );
+}
+
+// ============================================================================
 // IN-HOUSE ID CAPTURE & DIGITAL WAIVER MODAL
 // ============================================================================
 function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
@@ -680,7 +768,7 @@ function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white border border-[#E7E2D8] rounded-3xl max-w-2xl w-full my-6 overflow-hidden shadow-2xl">
+      <div className="bg-white border-2 border-[#0F3D3E] rounded-3xl max-w-2xl w-full my-6 overflow-hidden shadow-2xl">
         <div className="px-5 py-4 bg-[#FAF8F5] border-b border-[#E7E2D8] flex items-center justify-between gap-3">
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-[#D95D39]">
@@ -692,7 +780,7 @@ function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white border border-[#E7E2D8] text-[#142324] flex items-center justify-center hover:bg-[#EFECE6] cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-full bg-white border border-[#D8D1C5] text-[#142324] flex items-center justify-center hover:bg-[#EFECE6] cursor-pointer shrink-0"
             aria-label="Close modal"
           >
             <IconX />
@@ -709,7 +797,11 @@ function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
             </ul>
           </div>
 
-          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[#E7E2D8] bg-white cursor-pointer text-xs font-semibold text-[#142324]">
+          <label
+            className={`flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer text-xs font-semibold text-[#142324] transition-colors ${
+              agreedToTerms ? 'border-[#0F3D3E] bg-[#F2F7F6]' : 'border-[#E7E2D8] bg-white'
+            }`}
+          >
             <input
               type="checkbox"
               checked={agreedToTerms}
@@ -729,7 +821,7 @@ function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
               value={legalName}
               onChange={(e) => setLegalName(e.target.value)}
               placeholder="Full legal name"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8D1C5] text-sm font-semibold"
+              className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm font-semibold"
             />
           </div>
 
@@ -757,7 +849,7 @@ function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
             </div>
 
             {idImageUrl ? (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 bg-white p-3 rounded-xl border border-[#E7E2D8]">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 bg-white p-3 rounded-xl border-2 border-[#2A7B6F]">
                 <img src={idImageUrl} alt="Uploaded ID preview" className="w-full sm:w-44 h-28 object-cover rounded-lg border border-[#E7E2D8]" />
                 <div className="text-xs space-y-1">
                   <div className="font-bold text-[#2A7B6F]">ID Image Attached</div>
@@ -778,7 +870,7 @@ function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
                 {w.clearSig}
               </button>
             </div>
-            <div className="rounded-2xl border border-[#D8D1C5] bg-white overflow-hidden">
+            <div className={`rounded-2xl border-2 bg-white overflow-hidden ${hasSignature ? 'border-[#0F3D3E]' : 'border-[#D8D1C5]'}`}>
               <canvas
                 ref={canvasRef}
                 width={540}
@@ -853,7 +945,7 @@ function BoutiqueDateCalendar({ selectedDate, onSelectDate, today, accentColor =
   const dayHeaders = lang === 'es' ? ['Do', 'Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá'] : ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
   return (
-    <div className="bg-[#FAF8F5] p-4 rounded-2xl border border-[#E7E2D8]">
+    <div className="bg-[#FAF8F5] p-4 rounded-2xl border-2 border-[#E7E2D8]">
       <div className="flex items-center justify-between mb-3">
         <button
           type="button"
@@ -899,10 +991,14 @@ function BoutiqueDateCalendar({ selectedDate, onSelectDate, today, accentColor =
                 disabled
                   ? 'text-[#C8C2B6] cursor-not-allowed'
                   : isSelected
-                  ? 'text-white font-bold shadow-sm cursor-pointer'
+                  ? 'text-white font-bold shadow-sm cursor-pointer ring-2 ring-offset-1'
                   : 'bg-white text-[#1C2526] hover:border-[#0F3D3E] border border-[#E7E2D8] cursor-pointer'
               }`}
-              style={isSelected && !disabled ? { backgroundColor: accentColor } : undefined}
+              style={
+                isSelected && !disabled
+                  ? { backgroundColor: accentColor, borderColor: accentColor, '--tw-ring-color': accentColor }
+                  : undefined
+              }
             >
               <span>{dateObj.getDate()}</span>
               {!disabled && getDaySpotCount && (
@@ -916,9 +1012,12 @@ function BoutiqueDateCalendar({ selectedDate, onSelectDate, today, accentColor =
   );
 }
 
-function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange }) {
+function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accentColor = '#0F3D3E' }) {
   return (
-    <div className="bg-[#FAF8F5] p-4 rounded-2xl border border-[#E7E2D8] flex items-center justify-between">
+    <div
+      className="bg-[#FAF8F5] p-4 rounded-2xl border-2 flex items-center justify-between"
+      style={{ borderColor: `${accentColor}40` }}
+    >
       <div>
         <div className="text-xs font-bold uppercase tracking-[0.12em] text-[#6E675F]">{label}</div>
         <div className="text-xs text-[#5C564E] tabular-nums mt-0.5">{sublabel}</div>
@@ -927,7 +1026,7 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange }) {
         <button
           type="button"
           onClick={() => onChange(Math.max(1, value - 1))}
-          className="w-9 h-9 rounded-full bg-white border border-[#D8D1C5] font-bold text-[#142324] hover:border-[#0F3D3E] cursor-pointer"
+          className="w-9 h-9 rounded-full bg-white border-2 border-[#D8D1C5] font-bold text-[#142324] hover:border-[#0F3D3E] cursor-pointer"
         >
           −
         </button>
@@ -935,7 +1034,7 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange }) {
         <button
           type="button"
           onClick={() => onChange(Math.min(Math.max(1, max), value + 1))}
-          className="w-9 h-9 rounded-full bg-white border border-[#D8D1C5] font-bold text-[#142324] hover:border-[#0F3D3E] cursor-pointer"
+          className="w-9 h-9 rounded-full bg-white border-2 border-[#D8D1C5] font-bold text-[#142324] hover:border-[#0F3D3E] cursor-pointer"
         >
           +
         </button>
@@ -967,6 +1066,13 @@ function WheelzBookingWidget({
   const todayKey = useMemo(() => formatDateKey(today), [today]);
 
   const [selectedOfferingId, setSelectedOfferingId] = useState(config.offerings[0]?.id || 'tour-catano');
+
+  useEffect(() => {
+    if (!config.offerings.some((o) => o.id === selectedOfferingId)) {
+      setSelectedOfferingId(config.offerings[0]?.id || '');
+    }
+  }, [config.offerings, selectedOfferingId]);
+
   const [singleDate, setSingleDate] = useState(todayKey);
   const [singleTime, setSingleTime] = useState(config.dailyLaunchTimes[0]);
   const [passDate, setPassDate] = useState(todayKey);
@@ -985,7 +1091,24 @@ function WheelzBookingWidget({
   const [guestEmail, setGuestEmail] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [createWheelzPass, setCreateWheelzPass] = useState(true);
-  const [paymentMethod, setPaymentMethod] = useState('apple_pay');
+  const [paymentSession, setPaymentSession] = useState(null);
+  const [returnNotice, setReturnNotice] = useState('');
+
+  // Customers sent to a bank/3-D Secure page come back with ?booking=…&redirect_status=…
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('redirect_status');
+    const id = params.get('booking');
+    if (!status || !id) return;
+    setReturnNotice(
+      status === 'succeeded'
+        ? `Payment received for booking ${id}. Your confirmation email is on its way.`
+        : `Payment for booking ${id} was not completed. Please try again.`
+    );
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
   const [confirmedBookingId, setConfirmedBookingId] = useState(null);
 
   const selectedOffering = config.offerings.find((o) => o.id === selectedOfferingId) || config.offerings[0];
@@ -1020,11 +1143,34 @@ function WheelzBookingWidget({
   };
 
   const scooterQuote = useMemo(() => {
-    if (selectedOffering.type !== 'duration_rental') return null;
+    if (!selectedOffering || selectedOffering.type !== 'duration_rental') return null;
     return calculateScooterRentalQuote(selectedOffering, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity);
   }, [selectedOffering, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity]);
 
   const selectionSummary = useMemo(() => {
+    if (!selectedOffering) {
+      return {
+        canProceed: false,
+        sameScheduleWarning: false,
+        maxAllowed: 1,
+        baseSubtotal: 0,
+        tax1Label: 'Tax 1',
+        tax1Rate: 0,
+        tax1Amount: 0,
+        tax2Label: 'Tax 2',
+        tax2Rate: 0,
+        tax2Amount: 0,
+        taxRate: 0,
+        taxAmount: 0,
+        activeFees: [],
+        refundableTotal: 0,
+        nonRefundableFeeTotal: 0,
+        totalAmount: 0,
+        scheduleLine: '',
+        subLine: ''
+      };
+    }
+
     const t1Rate = config.tax1?.enabled ? Number(config.tax1.ratePercent || 0) : 0;
     const t2Rate = config.tax2?.enabled ? Number(config.tax2.ratePercent || 0) : 0;
     const combinedTaxRate = Number((t1Rate + t2Rate).toFixed(3));
@@ -1085,7 +1231,6 @@ function WheelzBookingWidget({
       subLine = scooterQuote?.breakdown || '';
     }
 
-    // Dual Puerto Rico IVU taxes apply strictly to baseSubtotal (never optional fees or deposits)
     const tax1Amount = Number(((baseSubtotal * t1Rate) / 100).toFixed(2));
     const tax2Amount = Number(((baseSubtotal * t2Rate) / 100).toFixed(2));
     const taxAmount = Number((tax1Amount + tax2Amount).toFixed(2));
@@ -1113,59 +1258,109 @@ function WheelzBookingWidget({
     };
   }, [config.tax1, config.tax2, selectedOffering, singleDate, singleTime, passDate, leg1Date, leg1Time, leg2Date, leg2Time, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity, scooterQuote, bookings, lang, t.ferryIncluded]);
 
-  const handleConfirmCheckout = (e) => {
+  // Step A: guest details submitted → server prices the booking and returns a Stripe clientSecret
+  const handleConfirmCheckout = async (e) => {
     e.preventDefault();
+    setCheckoutError('');
     if (!guestName.trim() || !guestEmail.trim() || !selectionSummary.canProceed) return;
+    if (!stripePromise) {
+      setCheckoutError('Payments are not configured yet (missing VITE_STRIPE_PUBLISHABLE_KEY).');
+      return;
+    }
 
-    const newBooking = {
-      id: `WLZ-${Math.floor(100000 + Math.random() * 900000)}`,
+    const type = selectedOffering.type;
+    const selection = {
       offeringId: selectedOffering.id,
-      offeringType: selectedOffering.type,
-      title: getOfferingTitle(selectedOffering),
-      meetingPoint: selectedOffering.meetingPoint,
       quantity,
-      baseSubtotal: selectionSummary.baseSubtotal,
-      tax1Label: selectionSummary.tax1Label,
-      tax1Rate: selectionSummary.tax1Rate,
-      tax1Amount: selectionSummary.tax1Amount,
-      tax2Label: selectionSummary.tax2Label,
-      tax2Rate: selectionSummary.tax2Rate,
-      tax2Amount: selectionSummary.tax2Amount,
-      taxRate: selectionSummary.taxRate,
-      taxAmount: selectionSummary.taxAmount,
-      activeFees: selectionSummary.activeFees,
-      refundableTotal: selectionSummary.refundableTotal,
-      nonRefundableFeeTotal: selectionSummary.nonRefundableFeeTotal,
-      totalAmount: selectionSummary.totalAmount,
-      scheduleSummary: selectionSummary.scheduleLine,
-      date: selectedOffering.type === 'fixed_slot_activity' ? singleDate : selectedOffering.type === 'open_day_pass' ? passDate : pickupDate,
-      time: selectedOffering.type === 'fixed_slot_activity' ? singleTime : selectedOffering.type === 'open_day_pass' ? 'Anytime' : pickupTime,
-      leg1Date: selectedOffering.type === 'multi_leg_bundle' ? leg1Date : null,
-      leg1Time: selectedOffering.type === 'multi_leg_bundle' ? leg1Time : null,
-      leg2Date: selectedOffering.type === 'multi_leg_bundle' ? leg2Date : null,
-      leg2Time: selectedOffering.type === 'multi_leg_bundle' ? leg2Time : null,
+      lang,
+      affiliateId,
       guestName: guestName.trim(),
       guestEmail: guestEmail.trim(),
       guestPhone: guestPhone.trim(),
-      wheelzPassCreated: createWheelzPass,
-      waiverRecord: null,
-      affiliateId
+      date: type === 'open_day_pass' ? passDate : singleDate,
+      time: singleTime,
+      leg1Date, leg1Time, leg2Date, leg2Time,
+      pickupDate, pickupTime, dropoffDate, dropoffTime
     };
 
-    onCreateBooking(newBooking);
-    setConfirmedBookingId(newBooking.id);
+    setIsSubmittingPayment(true);
+    try {
+      const session = await createPaymentSession(selection);
+      if (Math.abs(session.totalAmount - selectionSummary.totalAmount) > 0.01) {
+        console.warn('Server total differs from on-screen total', session.totalAmount, selectionSummary.totalAmount);
+      }
+      setPaymentSession({ ...session, selection });
+    } catch (err) {
+      setCheckoutError(err.message);
+    } finally {
+      setIsSubmittingPayment(false);
+    }
+  };
+
+  // Step B: Stripe confirmed the payment → show confirmation (the webhook sends the emails)
+  const handlePaymentSucceeded = (paymentIntent) => {
+    const s = paymentSession;
+    const type = selectedOffering.type;
+    const finalizedBooking = {
+      id: s.bookingId,
+      offeringId: selectedOffering.id,
+      offeringType: type,
+      title: s.title,
+      meetingPoint: s.meetingPoint,
+      quantity,
+      baseSubtotal: s.baseSubtotal,
+      taxRate: selectionSummary.taxRate,
+      taxAmount: s.taxAmount,
+      activeFees: s.fees,
+      refundableTotal: selectionSummary.refundableTotal,
+      nonRefundableFeeTotal: selectionSummary.nonRefundableFeeTotal,
+      totalAmount: s.totalAmount,
+      scheduleSummary: selectionSummary.scheduleLine,
+      date: type === 'fixed_slot_activity' ? singleDate : type === 'open_day_pass' ? passDate : pickupDate,
+      time: type === 'fixed_slot_activity' ? singleTime : type === 'open_day_pass' ? 'Anytime' : pickupTime,
+      leg1Date: type === 'multi_leg_bundle' ? leg1Date : null,
+      leg1Time: type === 'multi_leg_bundle' ? leg1Time : null,
+      leg2Date: type === 'multi_leg_bundle' ? leg2Date : null,
+      leg2Time: type === 'multi_leg_bundle' ? leg2Time : null,
+      guestName: guestName.trim(),
+      guestEmail: guestEmail.trim(),
+      guestPhone: guestPhone.trim(),
+      paymentMethod: 'stripe',
+      paymentIntentId: paymentIntent.id,
+      paymentStatus: paymentIntent.status === 'succeeded' ? 'paid' : 'processing',
+      wheelzPassCreated: createWheelzPass,
+      waiverRecord: null,
+      affiliateId,
+      emailDispatched: true,
+      dispatchChannel: 'Confirmation email on its way',
+      dispatchDetail: ''
+    };
+    onCreateBooking(finalizedBooking);
+    setConfirmedBookingId(finalizedBooking.id);
+    setPaymentSession(null);
     setStep('confirmed');
   };
 
   const formatMoney = (val) =>
     Number.isInteger(val) ? `${config.currency}${val}` : `${config.currency}${val.toFixed(2)}`;
 
+  if (!selectedOffering) return null;
+
   return (
-    <div className={`bg-white border border-[#E7E2D8] shadow-[0_12px_36px_-12px_rgba(15,61,62,0.08)] overflow-hidden ${compact ? 'rounded-2xl' : 'rounded-3xl'}`}>
+    <div
+      className={`bg-white border-2 shadow-[0_14px_40px_-14px_rgba(15,61,62,0.14)] overflow-hidden ${compact ? 'rounded-2xl' : 'rounded-3xl'}`}
+      style={{ borderColor: `${accentColor}45` }}
+    >
       {affiliateId !== 'direct' && (
         <div className="px-5 py-3 text-white flex items-center justify-between text-xs" style={{ backgroundColor: accentColor }}>
           <span className="font-bold tracking-wide">{config.brandName} • {t.locationSub}</span>
           <span className="uppercase tracking-widest text-[10px] bg-black/20 px-2.5 py-0.5 rounded-full font-semibold">{affiliateId}</span>
+        </div>
+      )}
+
+      {returnNotice && (
+        <div className="m-4 p-3 rounded-xl bg-[#F2F7F6] border-2 border-[#2A7B6F] text-xs font-bold text-[#0F3D3E]">
+          {returnNotice}
         </div>
       )}
 
@@ -1187,10 +1382,10 @@ function WheelzBookingWidget({
                       setSelectedOfferingId(item.id);
                       setQuantity((q) => Math.max(1, Math.min(q, 6)));
                     }}
-                    className={`text-left rounded-2xl border transition-all overflow-hidden flex flex-col justify-between cursor-pointer ${
+                    className={`text-left rounded-2xl border-2 transition-all overflow-hidden flex flex-col justify-between cursor-pointer ${
                       active
-                        ? 'border-[#0F3D3E] ring-2 ring-[#0F3D3E]/20 bg-[#FAF8F5]'
-                        : 'border-[#E7E2D8] hover:border-[#B8B0A2] bg-white'
+                        ? 'border-[#D95D39] ring-4 ring-[#D95D39]/15 bg-[#FFFDF9] shadow-md'
+                        : 'border-[#E7E2D8] hover:border-[#0F3D3E] bg-white'
                     }`}
                   >
                     <div className="h-20 px-4 py-3 flex flex-col justify-between text-white" style={{ background: item.visualGradient }}>
@@ -1215,9 +1410,11 @@ function WheelzBookingWidget({
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="font-display font-bold text-[#142324] text-base leading-snug">{getOfferingTitle(item)}</h3>
-                          <span className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                            active ? 'bg-[#0F3D3E] border-[#0F3D3E] text-white' : 'border-[#CFC9BC]'
-                          }`}>
+                          <span
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                              active ? 'bg-[#D95D39] border-[#D95D39] text-white' : 'border-[#CFC9BC]'
+                            }`}
+                          >
                             {active && <IconCheck />}
                           </span>
                         </div>
@@ -1279,11 +1476,11 @@ function WheelzBookingWidget({
                             setSingleTime(slot);
                             setQuantity((q) => Math.min(q, spots));
                           }}
-                          className={`p-3 rounded-2xl border text-left transition-all ${
+                          className={`p-3 rounded-2xl border-2 text-left transition-all ${
                             soldOut
                               ? 'bg-[#F4F1EC] border-[#E7E2D8] text-[#B5AEA2] cursor-not-allowed'
                               : active
-                              ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white shadow-sm cursor-pointer'
+                              ? 'border-[#D95D39] bg-[#0F3D3E] text-white shadow-sm ring-2 ring-[#D95D39]/25 cursor-pointer'
                               : 'bg-white border-[#E7E2D8] hover:border-[#0F3D3E] text-[#142324] cursor-pointer'
                           }`}
                         >
@@ -1304,6 +1501,7 @@ function WheelzBookingWidget({
                   value={quantity}
                   max={selectionSummary.maxAllowed}
                   onChange={setQuantity}
+                  accentColor={accentColor}
                 />
               </div>
             </div>
@@ -1311,7 +1509,7 @@ function WheelzBookingWidget({
 
           {selectedOffering.type === 'multi_leg_bundle' && (
             <div className="space-y-4 pt-1">
-              <div className="bg-[#FAF8F5] border border-[#E7E2D8] rounded-2xl p-3.5 flex items-center gap-3 text-xs text-[#142324]">
+              <div className="bg-[#FAF8F5] border-2 border-[#0F3D3E]/25 rounded-2xl p-3.5 flex items-center gap-3 text-xs text-[#142324]">
                 <div className="w-8 h-8 rounded-xl bg-[#0F3D3E] text-white flex items-center justify-center shrink-0">
                   <IconShip />
                 </div>
@@ -1319,7 +1517,7 @@ function WheelzBookingWidget({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 rounded-2xl border border-[#E7E2D8] bg-white space-y-3">
+                <div className="p-4 rounded-2xl border-2 border-[#0F3D3E]/35 bg-white space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#0F3D3E]">{t.leg1Title}</span>
                     <span className="text-xs font-semibold text-[#6E675F]">{formatDisplayDate(leg1Date, lang)}</span>
@@ -1347,8 +1545,12 @@ function WheelzBookingWidget({
                           type="button"
                           disabled={spots === 0}
                           onClick={() => setLeg1Time(slot)}
-                          className={`px-3 py-2 rounded-xl border text-left text-xs tabular-nums ${
-                            spots === 0 ? 'bg-[#F4F1EC] text-[#B5AEA2] cursor-not-allowed' : active ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white font-bold cursor-pointer' : 'bg-white border-[#E7E2D8] text-[#142324] cursor-pointer'
+                          className={`px-3 py-2 rounded-xl border-2 text-left text-xs tabular-nums ${
+                            spots === 0
+                              ? 'bg-[#F4F1EC] text-[#B5AEA2] cursor-not-allowed'
+                              : active
+                              ? 'border-[#D95D39] bg-[#0F3D3E] text-white font-bold cursor-pointer'
+                              : 'bg-white border-[#E7E2D8] text-[#142324] cursor-pointer'
                           }`}
                         >
                           <div>{slot}</div>
@@ -1359,7 +1561,7 @@ function WheelzBookingWidget({
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl border border-[#E7E2D8] bg-white space-y-3">
+                <div className="p-4 rounded-2xl border-2 border-[#D95D39]/40 bg-white space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#D95D39]">{t.leg2Title}</span>
                     <span className="text-xs font-semibold text-[#6E675F]">{formatDisplayDate(leg2Date, lang)}</span>
@@ -1384,8 +1586,12 @@ function WheelzBookingWidget({
                           type="button"
                           disabled={spots === 0}
                           onClick={() => setLeg2Time(slot)}
-                          className={`px-3 py-2 rounded-xl border text-left text-xs tabular-nums ${
-                            spots === 0 ? 'bg-[#F4F1EC] text-[#B5AEA2] cursor-not-allowed' : active ? 'border-[#D95D39] bg-[#D95D39] text-white font-bold cursor-pointer' : 'bg-white border-[#E7E2D8] text-[#142324] cursor-pointer'
+                          className={`px-3 py-2 rounded-xl border-2 text-left text-xs tabular-nums ${
+                            spots === 0
+                              ? 'bg-[#F4F1EC] text-[#B5AEA2] cursor-not-allowed'
+                              : active
+                              ? 'border-[#0F3D3E] bg-[#D95D39] text-white font-bold cursor-pointer'
+                              : 'bg-white border-[#E7E2D8] text-[#142324] cursor-pointer'
                           }`}
                         >
                           <div>{slot}</div>
@@ -1398,7 +1604,7 @@ function WheelzBookingWidget({
               </div>
 
               {selectionSummary.sameScheduleWarning && (
-                <div className="text-xs font-semibold text-[#9B3B21] bg-[#FDF2EE] border border-[#F3C8B8] rounded-xl px-4 py-3">
+                <div className="text-xs font-semibold text-[#9B3B21] bg-[#FDF2EE] border-2 border-[#D95D39] rounded-xl px-4 py-3">
                   {t.sameSlotWarning}
                 </div>
               )}
@@ -1409,6 +1615,7 @@ function WheelzBookingWidget({
                 value={quantity}
                 max={selectionSummary.maxAllowed}
                 onChange={setQuantity}
+                accentColor={accentColor}
               />
             </div>
           )}
@@ -1416,22 +1623,22 @@ function WheelzBookingWidget({
           {selectedOffering.type === 'duration_rental' && (
             <div className="space-y-4 pt-1">
               <div className="grid grid-cols-3 gap-2.5 text-center bg-[#FAF8F5] p-3 rounded-2xl border border-[#E7E2D8]">
-                <div className="bg-white p-2.5 rounded-xl border border-[#E7E2D8]">
+                <div className="bg-white p-2.5 rounded-xl border-2 border-[#142324]/25">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E675F]">&lt; 24 Hours</div>
                   <div className="font-display text-base font-bold text-[#142324] tabular-nums mt-0.5">${selectedOffering.hourlyRate}/hr</div>
                 </div>
-                <div className="bg-white p-2.5 rounded-xl border border-[#E7E2D8]">
+                <div className="bg-white p-2.5 rounded-xl border-2 border-[#0F3D3E]/40">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E675F]">24 Hours (Day 1)</div>
                   <div className="font-display text-base font-bold text-[#0F3D3E] tabular-nums mt-0.5">${selectedOffering.firstDayRate}</div>
                 </div>
-                <div className="bg-white p-2.5 rounded-xl border border-[#E7E2D8]">
+                <div className="bg-white p-2.5 rounded-xl border-2 border-[#D95D39]/40">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E675F]">Additional Days</div>
                   <div className="font-display text-base font-bold text-[#D95D39] tabular-nums mt-0.5">+${selectedOffering.additionalDayRate}/day</div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="p-4 rounded-2xl border border-[#E7E2D8] bg-white space-y-2.5">
+                <div className="p-4 rounded-2xl border-2 border-[#0F3D3E]/40 bg-white space-y-2.5">
                   <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0F3D3E]">02 • {t.pickupTitle}</label>
                   <input
                     type="date"
@@ -1452,7 +1659,7 @@ function WheelzBookingWidget({
                   </select>
                 </div>
 
-                <div className="p-4 rounded-2xl border border-[#E7E2D8] bg-white space-y-2.5">
+                <div className="p-4 rounded-2xl border-2 border-[#D95D39]/40 bg-white space-y-2.5">
                   <label className="block text-xs font-extrabold uppercase tracking-wider text-[#D95D39]">03 • {t.dropoffTitle}</label>
                   <input
                     type="date"
@@ -1487,7 +1694,7 @@ function WheelzBookingWidget({
                       setDropoffDate(addDaysToKey(pickupDate, preset.days));
                       setDropoffTime(preset.endTime);
                     }}
-                    className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-[#FAF8F5] hover:bg-[#0F3D3E] hover:text-white text-[#142324] border border-[#E7E2D8] transition-colors tabular-nums cursor-pointer"
+                    className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-[#FAF8F5] hover:bg-[#0F3D3E] hover:text-white text-[#142324] border-2 border-[#E7E2D8] hover:border-[#0F3D3E] transition-colors tabular-nums cursor-pointer"
                   >
                     {preset.label}
                   </button>
@@ -1495,8 +1702,8 @@ function WheelzBookingWidget({
               </div>
 
               {scooterQuote && (
-                <div className={`p-3.5 rounded-2xl border text-xs flex items-center justify-between gap-3 ${
-                  scooterQuote.isValid ? 'bg-[#F2F7F6] border-[#C8DEDB] text-[#0F3D3E]' : 'bg-[#FDF2EE] border-[#F3C8B8] text-[#9B3B21]'
+                <div className={`p-3.5 rounded-2xl border-2 text-xs flex items-center justify-between gap-3 ${
+                  scooterQuote.isValid ? 'bg-[#F2F7F6] border-[#2A7B6F] text-[#0F3D3E]' : 'bg-[#FDF2EE] border-[#D95D39] text-[#9B3B21]'
                 }`}>
                   <div>
                     <div className="font-bold">{scooterQuote.tierLabel}</div>
@@ -1517,6 +1724,7 @@ function WheelzBookingWidget({
                 value={quantity}
                 max={selectedOffering.maxFleetCount}
                 onChange={setQuantity}
+                accentColor={accentColor}
               />
             </div>
           )}
@@ -1535,7 +1743,7 @@ function WheelzBookingWidget({
                 />
               </div>
               <div className="md:col-span-5 flex flex-col justify-between space-y-4">
-                <div className="bg-[#FAF8F5] p-4 rounded-2xl border border-[#E7E2D8] space-y-2">
+                <div className="bg-[#FAF8F5] p-4 rounded-2xl border-2 border-[#0F3D3E]/30 space-y-2">
                   <div className="text-xs font-extrabold uppercase tracking-wider text-[#0F3D3E]">
                     {lang === 'es' ? 'Entrada Flexible' : 'Flexible Day Entry'}
                   </div>
@@ -1554,6 +1762,7 @@ function WheelzBookingWidget({
                   value={quantity}
                   max={selectionSummary.maxAllowed}
                   onChange={setQuantity}
+                  accentColor={accentColor}
                 />
               </div>
             </div>
@@ -1582,8 +1791,11 @@ function WheelzBookingWidget({
             <button
               type="button"
               disabled={!selectionSummary.canProceed}
-              onClick={() => setStep('checkout')}
-              className="px-7 py-3.5 rounded-full text-white font-bold text-sm shadow-sm hover:opacity-95 disabled:opacity-40 transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0"
+              onClick={() => {
+                setCheckoutError('');
+                setStep('checkout');
+              }}
+              className="px-7 py-3.5 rounded-full text-white font-bold text-sm shadow-sm hover:opacity-95 disabled:opacity-40 transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 border-2 border-transparent"
               style={{ backgroundColor: accentColor }}
             >
               <span>{t.checkoutCta}</span>
@@ -1596,15 +1808,15 @@ function WheelzBookingWidget({
       {step === 'checkout' && (
         <form onSubmit={handleConfirmCheckout} className="p-5 sm:p-7 space-y-5">
           <div className="flex items-center justify-between border-b border-[#E7E2D8] pb-3.5">
-            <button type="button" onClick={() => setStep('select')} className="text-xs font-bold text-[#0F3D3E] hover:underline cursor-pointer">
+            <button type="button" onClick={() => { setPaymentSession(null); setStep('select'); }} className="text-xs font-bold text-[#0F3D3E] hover:underline cursor-pointer">
               ← {t.backToSchedule}
             </button>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#2A7B6F] bg-[#F2F7F6] px-3 py-1 rounded-full">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#2A7B6F] bg-[#F2F7F6] border border-[#2A7B6F]/30 px-3 py-1 rounded-full">
               {t.expressBadge}
             </span>
           </div>
 
-          <div className="bg-[#FAF8F5] p-4 rounded-2xl border border-[#E7E2D8] space-y-2.5">
+          <div className="bg-[#FAF8F5] p-4 rounded-2xl border-2 border-[#0F3D3E]/25 space-y-2.5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-display font-bold text-base text-[#142324]">{getOfferingTitle(selectedOffering)}</div>
@@ -1655,8 +1867,9 @@ function WheelzBookingWidget({
                 required
                 placeholder="Camila Rivera"
                 value={guestName}
+                disabled={Boolean(paymentSession)}
                 onChange={(e) => setGuestName(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-[#D8D1C5] text-sm"
+                className="w-full px-4 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm"
               />
             </div>
             <div>
@@ -1666,8 +1879,9 @@ function WheelzBookingWidget({
                 required
                 placeholder="camila@example.com"
                 value={guestEmail}
+                disabled={Boolean(paymentSession)}
                 onChange={(e) => setGuestEmail(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-[#D8D1C5] text-sm"
+                className="w-full px-4 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm"
               />
             </div>
             <div>
@@ -1676,13 +1890,18 @@ function WheelzBookingWidget({
                 type="tel"
                 placeholder="+1 (787) 555-0192"
                 value={guestPhone}
+                disabled={Boolean(paymentSession)}
                 onChange={(e) => setGuestPhone(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-[#D8D1C5] text-sm"
+                className="w-full px-4 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm"
               />
             </div>
           </div>
 
-          <label className="flex items-start gap-3 p-3.5 rounded-2xl border border-[#E7E2D8] bg-[#FAF8F5] cursor-pointer">
+          <label
+            className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-colors ${
+              createWheelzPass ? 'border-[#0F3D3E] bg-[#F2F7F6]' : 'border-[#E7E2D8] bg-[#FAF8F5]'
+            }`}
+          >
             <input
               type="checkbox"
               checked={createWheelzPass}
@@ -1695,40 +1914,53 @@ function WheelzBookingWidget({
             </div>
           </label>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-[#142324]">{t.paymentMethod}</label>
-              <span className="text-[10px] font-mono text-[#7A7469]">Stripe ({config.stripePublishableKey.slice(0, 14)}…)</span>
+          {checkoutError && (
+            <div className="p-3 rounded-xl bg-[#FDF2EE] border-2 border-[#D95D39] text-xs font-bold text-[#9B3B21]">
+              {checkoutError}
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('apple_pay')}
-                className={`p-3 rounded-xl border text-xs font-bold cursor-pointer ${
-                  paymentMethod === 'apple_pay' ? 'border-[#142324] bg-[#142324] text-white' : 'border-[#E7E2D8] bg-white text-[#142324]'
-                }`}
-              >
-                Apple Pay / Google Pay
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('card')}
-                className={`p-3 rounded-xl border text-xs font-bold cursor-pointer ${
-                  paymentMethod === 'card' ? 'border-[#0F3D3E] bg-[#F2F7F6] text-[#0F3D3E] ring-1 ring-[#0F3D3E]' : 'border-[#E7E2D8] bg-white text-[#142324]'
-                }`}
-              >
-                Credit / Debit Card
-              </button>
-            </div>
-          </div>
+          )}
 
-          <button
-            type="submit"
-            className="w-full py-3.5 rounded-full text-white font-bold text-sm shadow-sm hover:opacity-95 cursor-pointer"
-            style={{ backgroundColor: accentColor }}
-          >
-            {t.payButton} • {formatMoney(selectionSummary.totalAmount)}
-          </button>
+          {!paymentSession ? (
+            <button
+              type="submit"
+              disabled={isSubmittingPayment}
+              className="w-full py-3.5 rounded-full text-white font-bold text-sm shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+              style={{ backgroundColor: accentColor }}
+            >
+              {isSubmittingPayment ? 'Preparing secure checkout…' : `Continue to payment • ${formatMoney(selectionSummary.totalAmount)}`}
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-[#142324]">{t.paymentMethod} *</label>
+                <button
+                  type="button"
+                  onClick={() => setPaymentSession(null)}
+                  className="text-[11px] font-bold text-[#0F3D3E] hover:underline cursor-pointer"
+                >
+                  Edit details
+                </button>
+              </div>
+              <Elements
+                key={paymentSession.clientSecret}
+                stripe={stripePromise}
+                options={{
+                  clientSecret: paymentSession.clientSecret,
+                  locale: lang === 'es' ? 'es' : 'en',
+                  appearance: { theme: 'stripe', variables: { colorPrimary: '#0F3D3E', borderRadius: '12px' } }
+                }}
+              >
+                <StripePaymentStep
+                  session={paymentSession}
+                  guestName={guestName.trim()}
+                  guestEmail={guestEmail.trim()}
+                  accentColor={accentColor}
+                  payLabel={`${t.payButton} • ${formatMoney(paymentSession.totalAmount)}`}
+                  onPaid={handlePaymentSucceeded}
+                />
+              </Elements>
+            </div>
+          )}
 
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#6E675F]">
             <IconShield />
@@ -1739,22 +1971,28 @@ function WheelzBookingWidget({
 
       {step === 'confirmed' && confirmedBooking && (
         <div className="p-6 sm:p-8 text-center space-y-5">
-          <div className="w-14 h-14 rounded-full bg-[#F2F7F6] text-[#0F3D3E] flex items-center justify-center mx-auto border border-[#C8DEDB]">
+          <div className="w-14 h-14 rounded-full bg-[#F2F7F6] text-[#0F3D3E] flex items-center justify-center mx-auto border-2 border-[#2A7B6F]">
             <IconCheckCircle />
           </div>
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-widest text-[#0F3D3E] bg-[#F2F7F6] px-3 py-1 rounded-full">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-[#0F3D3E] bg-[#F2F7F6] border border-[#2A7B6F]/30 px-3 py-1 rounded-full">
               {t.confirmedBadge} • {confirmedBooking.id}
             </span>
             <h3 className="font-display text-2xl font-bold text-[#142324] mt-2.5">
               {t.confirmedTitle} {confirmedBooking.guestName}!
             </h3>
             <p className="text-xs text-[#5C564E] mt-1">
-              {t.passSentTo} <strong>{confirmedBooking.guestEmail}</strong>
+              {t.passSentTo} <strong>{confirmedBooking.guestEmail}</strong>:{' '}
+              <span className="font-bold text-[#0F3D3E]">{confirmedBooking.dispatchChannel}</span>
             </p>
+            {!confirmedBooking.emailDispatched && confirmedBooking.dispatchDetail && (
+              <div className="mt-2.5 max-w-md mx-auto p-3 rounded-xl bg-[#FDF2EE] border border-[#F3C8B8] text-[11px] text-[#9B3B21] font-medium">
+                {confirmedBooking.dispatchDetail}
+              </div>
+            )}
           </div>
 
-          <div className="bg-[#FAF8F5] border border-[#E7E2D8] rounded-2xl p-4 text-left text-xs space-y-2.5 max-w-md mx-auto">
+          <div className="bg-[#FAF8F5] border-2 border-[#0F3D3E]/25 rounded-2xl p-4 text-left text-xs space-y-2.5 max-w-md mx-auto">
             <div className="flex items-center justify-between border-b border-dashed border-[#D8D1C5] pb-2.5">
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-[#7A7469]">Experience</div>
@@ -1804,10 +2042,10 @@ function WheelzBookingWidget({
             <button
               type="button"
               onClick={() => onOpenWaiverModal(confirmedBooking.id)}
-              className={`px-5 py-2.5 rounded-full text-xs font-bold cursor-pointer flex items-center gap-2 ${
+              className={`px-5 py-2.5 rounded-full text-xs font-bold cursor-pointer flex items-center gap-2 border-2 ${
                 confirmedBooking.waiverRecord
-                  ? 'bg-[#F2F7F6] text-[#0F3D3E] border border-[#C8DEDB]'
-                  : 'bg-[#D95D39] text-white shadow-xs hover:opacity-95'
+                  ? 'bg-[#F2F7F6] text-[#0F3D3E] border-[#2A7B6F]'
+                  : 'bg-[#D95D39] text-white border-[#D95D39] shadow-xs hover:opacity-95'
               }`}
             >
               <IconShield />
@@ -1817,7 +2055,7 @@ function WheelzBookingWidget({
             <button
               type="button"
               onClick={() => { setStep('select'); setConfirmedBookingId(null); }}
-              className="px-5 py-2.5 rounded-full border border-[#D8D1C5] text-xs font-bold text-[#142324] hover:bg-[#FAF8F5] cursor-pointer"
+              className="px-5 py-2.5 rounded-full border-2 border-[#D8D1C5] hover:border-[#0F3D3E] text-xs font-bold text-[#142324] hover:bg-[#FAF8F5] cursor-pointer"
             >
               {t.bookAnother}
             </button>
@@ -1952,17 +2190,48 @@ function MultiFeeEditor({ fees = [], onChangeFees }) {
 }
 
 // ============================================================================
-// MAIN REACT COMPONENT
+// MAIN REACT COMPONENT (WITH LOCAL PERSISTENCE + DESCRIPTION EDIT & DELETE)
 // ============================================================================
 export default function WheelzApp() {
-  const [config, setConfig] = useState(DEFAULT_WHEELZ_CONFIG);
-  const [lang, setLang] = useState('en');
+  const [config, setConfig] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEYS.config);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && Array.isArray(parsed.offerings) && parsed.offerings.length > 0) {
+          return { ...DEFAULT_WHEELZ_CONFIG, ...parsed };
+        }
+      }
+    } catch {
+      // Ignore storage access errors in restricted frames
+    }
+    return DEFAULT_WHEELZ_CONFIG;
+  });
+
+  const [lang, setLang] = useState(() => {
+    try {
+      const savedLang = window.localStorage.getItem(STORAGE_KEYS.lang);
+      return savedLang === 'es' ? 'es' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+
   const [operatorMode, setOperatorMode] = useState(false);
   const [operatorTab, setOperatorTab] = useState('manifest');
   const [activeWaiverBookingId, setActiveWaiverBookingId] = useState(null);
   const t = I18N[lang] || I18N.en;
 
   const [bookings, setBookings] = useState(() => {
+    try {
+      const savedBookings = window.localStorage.getItem(STORAGE_KEYS.bookings);
+      if (savedBookings) {
+        const parsed = JSON.parse(savedBookings);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
     const todayKey = formatDateKey(new Date());
     return [
       {
@@ -1988,6 +2257,30 @@ export default function WheelzApp() {
     ];
   });
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(config));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [config]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.bookings, JSON.stringify(bookings));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [bookings]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.lang, lang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [lang]);
+
   const activeWaiverBooking = useMemo(
     () => bookings.find((b) => b.id === activeWaiverBookingId) || null,
     [bookings, activeWaiverBookingId]
@@ -2004,6 +2297,16 @@ export default function WheelzApp() {
         return { ...b, waiverRecord: { ...b.waiverRecord, dockVerified: !b.waiverRecord.dockVerified } };
       })
     );
+  };
+
+  const handleDeleteOffering = (offeringId) => {
+    setConfig((prev) => {
+      if (prev.offerings.length <= 1) return prev;
+      return {
+        ...prev,
+        offerings: prev.offerings.filter((o) => o.id !== offeringId)
+      };
+    });
   };
 
   const [affiliateSlug, setAffiliateSlug] = useState('descubre-catano');
@@ -2107,7 +2410,7 @@ export default function WheelzApp() {
                 {t.exitOperator}
               </button>
             )}
-            <div className="inline-flex items-center bg-white border border-[#E7E2D8] rounded-full p-0.5">
+            <div className="inline-flex items-center bg-white border-2 border-[#E7E2D8] rounded-full p-0.5">
               <button
                 type="button"
                 onClick={() => setLang('en')}
@@ -2118,7 +2421,7 @@ export default function WheelzApp() {
               <button
                 type="button"
                 onClick={() => setLang('es')}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${lang === 'es' ? 'bg-[#0F3D3E] text-white' : 'text-[#6E675F]'}`}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${lang === 'es' ? 'bg-[#D95D39] text-white' : 'text-[#6E675F]'}`}
               >
                 ES
               </button>
@@ -2151,7 +2454,7 @@ export default function WheelzApp() {
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="bg-white p-5 rounded-3xl border border-[#E7E2D8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white p-5 rounded-3xl border-2 border-[#0F3D3E]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-widest text-[#D95D39]">Wheelz Back-Office</span>
                 <h2 className="font-display text-2xl font-bold text-[#0F3D3E]">Operator Command & Partner Widgets</h2>
@@ -2185,15 +2488,15 @@ export default function WheelzApp() {
             {operatorTab === 'manifest' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <div className="bg-white p-4 rounded-2xl border border-[#E7E2D8]">
+                  <div className="bg-white p-4 rounded-2xl border-2 border-[#0F3D3E]/20">
                     <div className="text-[11px] font-bold uppercase text-[#6E675F]">Total Bookings</div>
                     <div className="font-display text-2xl font-bold text-[#0F3D3E] tabular-nums mt-1">{bookings.length}</div>
                   </div>
-                  <div className="bg-white p-4 rounded-2xl border border-[#E7E2D8]">
+                  <div className="bg-white p-4 rounded-2xl border-2 border-[#2A7B6F]/30">
                     <div className="text-[11px] font-bold uppercase text-[#6E675F]">Gross Revenue</div>
                     <div className="font-display text-2xl font-bold text-[#2A7B6F] tabular-nums mt-1">${totalRevenue.toFixed(2)}</div>
                   </div>
-                  <div className="col-span-2 sm:col-span-1 bg-white p-4 rounded-2xl border border-[#E7E2D8]">
+                  <div className="col-span-2 sm:col-span-1 bg-white p-4 rounded-2xl border-2 border-[#D95D39]/30">
                     <div className="text-[11px] font-bold uppercase text-[#6E675F]">Waivers Signed</div>
                     <div className="font-display text-2xl font-bold text-[#D95D39] tabular-nums mt-1">
                       {bookings.filter((b) => Boolean(b.waiverRecord)).length} / {bookings.length}
@@ -2205,11 +2508,16 @@ export default function WheelzApp() {
                   {bookings.map((b) => {
                     const wr = b.waiverRecord;
                     return (
-                      <div key={b.id} className="bg-white p-4 rounded-2xl border border-[#E7E2D8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div key={b.id} className="bg-white p-4 rounded-2xl border-2 border-[#E7E2D8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#FAF8F5] border border-[#E7E2D8]">{b.id}</span>
                             <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FDF2EE] text-[#D95D39]">{b.affiliateId}</span>
+                            {b.cardLast4 && (
+                              <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#FAF8F5] text-[#142324] border border-[#D8D1C5]">
+                                •••• {b.cardLast4}
+                              </span>
+                            )}
                             {wr ? (
                               <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F2F7F6] text-[#0F3D3E] border border-[#C8DEDB]">
                                 Waiver & ID ({wr.waiverVersion})
@@ -2260,8 +2568,8 @@ export default function WheelzApp() {
             )}
 
             {operatorTab === 'params' && (
-              <div className="bg-white p-6 rounded-3xl border border-[#E7E2D8] space-y-6">
-                <form onSubmit={handleCreateOfferingFromTemplate} className="p-5 rounded-2xl bg-[#FAF8F5] border border-[#E7E2D8] space-y-4">
+              <div className="bg-white p-6 rounded-3xl border-2 border-[#E7E2D8] space-y-6">
+                <form onSubmit={handleCreateOfferingFromTemplate} className="p-5 rounded-2xl bg-[#FAF8F5] border-2 border-[#0F3D3E]/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-widest text-[#D95D39]">Catalog Template Engine</span>
@@ -2282,8 +2590,8 @@ export default function WheelzApp() {
                           key={preset.type}
                           type="button"
                           onClick={() => setNewTemplateType(preset.type)}
-                          className={`p-3 rounded-xl border text-left cursor-pointer ${
-                            active ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white' : 'border-[#D8D1C5] bg-white text-[#142324]'
+                          className={`p-3 rounded-xl border-2 text-left cursor-pointer ${
+                            active ? 'border-[#D95D39] bg-[#0F3D3E] text-white' : 'border-[#D8D1C5] bg-white text-[#142324]'
                           }`}
                         >
                           <div className="text-xs font-bold">{preset.label}</div>
@@ -2306,7 +2614,7 @@ export default function WheelzApp() {
                       />
                     </div>
                     <div className="sm:col-span-6">
-                      <label className="block text-[10px] font-bold uppercase text-[#6E675F] mb-1">Short Highlight</label>
+                      <label className="block text-[10px] font-bold uppercase text-[#6E675F] mb-1">Description / Highlight</label>
                       <input
                         type="text"
                         placeholder="What is included"
@@ -2354,16 +2662,57 @@ export default function WheelzApp() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {config.offerings.map((item, idx) => (
-                    <div key={item.id} className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E7E2D8] space-y-3.5 flex flex-col justify-between">
+                    <div key={item.id} className="p-4 rounded-2xl bg-[#FAF8F5] border-2 border-[#E7E2D8] space-y-3.5 flex flex-col justify-between">
                       <div className="space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="font-display font-bold text-sm text-[#0F3D3E]">{item.titleEn}</div>
                             <div className="text-[11px] text-[#6E675F]">{item.titleEs}</div>
                           </div>
-                          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-white border border-[#E7E2D8] text-[#6E675F] shrink-0">
-                            {item.type}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-white border border-[#E7E2D8] text-[#6E675F]">
+                              {item.type}
+                            </span>
+                            {config.offerings.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteOffering(item.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FDF2EE] hover:bg-[#9B3B21] text-[#9B3B21] hover:text-white border border-[#F3C8B8] text-[10px] font-bold transition-colors cursor-pointer"
+                                aria-label={`Delete ${item.titleEn}`}
+                              >
+                                <IconTrash />
+                                <span>Delete</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-[#6E675F] mb-1">Description (EN)</label>
+                          <textarea
+                            rows={2}
+                            value={item.highlightEn || ''}
+                            onChange={(e) => {
+                              const updated = [...config.offerings];
+                              updated[idx] = { ...item, highlightEn: e.target.value };
+                              setConfig({ ...config, offerings: updated });
+                            }}
+                            className="w-full px-3 py-2 rounded-xl border border-[#D8D1C5] bg-white text-xs text-[#142324]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-[#6E675F] mb-1">Descripción (ES)</label>
+                          <textarea
+                            rows={2}
+                            value={item.highlightEs || ''}
+                            onChange={(e) => {
+                              const updated = [...config.offerings];
+                              updated[idx] = { ...item, highlightEs: e.target.value };
+                              setConfig({ ...config, offerings: updated });
+                            }}
+                            className="w-full px-3 py-2 rounded-xl border border-[#D8D1C5] bg-white text-xs text-[#142324]"
+                          />
                         </div>
 
                         {item.type !== 'duration_rental' ? (
@@ -2464,7 +2813,7 @@ export default function WheelzApp() {
 
             {operatorTab === 'embed' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div className="lg:col-span-5 bg-white p-5 rounded-3xl border border-[#E7E2D8] space-y-4">
+                <div className="lg:col-span-5 bg-white p-5 rounded-3xl border-2 border-[#E7E2D8] space-y-4">
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#0F3D3E]">Embed on Partner Sites</h3>
                     <p className="text-xs text-[#5C564E] mt-1">Deploy across <strong>descubrecatano.com</strong> and <strong>descubreosj.com</strong>.</p>
@@ -2475,8 +2824,8 @@ export default function WheelzApp() {
                         key={slug}
                         type="button"
                         onClick={() => setAffiliateSlug(slug)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border cursor-pointer ${
-                          affiliateSlug === slug ? 'bg-[#0F3D3E] text-white border-[#0F3D3E]' : 'bg-[#FAF8F5] text-[#142324] border-[#E7E2D8]'
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border-2 cursor-pointer ${
+                          affiliateSlug === slug ? 'bg-[#0F3D3E] text-white border-[#D95D39]' : 'bg-[#FAF8F5] text-[#142324] border-[#E7E2D8]'
                         }`}
                       >
                         {slug}
@@ -2498,8 +2847,8 @@ export default function WheelzApp() {
                       <button
                         type="button"
                         onClick={() => setEmbedMode('inline')}
-                        className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
-                          embedMode === 'inline' ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white' : 'border-[#E7E2D8] text-[#5C564E]'
+                        className={`py-2 px-3 rounded-xl border-2 text-xs font-bold cursor-pointer ${
+                          embedMode === 'inline' ? 'border-[#D95D39] bg-[#0F3D3E] text-white' : 'border-[#E7E2D8] text-[#5C564E]'
                         }`}
                       >
                         Inline
@@ -2507,8 +2856,8 @@ export default function WheelzApp() {
                       <button
                         type="button"
                         onClick={() => setEmbedMode('modal')}
-                        className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
-                          embedMode === 'modal' ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white' : 'border-[#E7E2D8] text-[#5C564E]'
+                        className={`py-2 px-3 rounded-xl border-2 text-xs font-bold cursor-pointer ${
+                          embedMode === 'modal' ? 'border-[#D95D39] bg-[#0F3D3E] text-white' : 'border-[#E7E2D8] text-[#5C564E]'
                         }`}
                       >
                         Modal
@@ -2524,7 +2873,7 @@ export default function WheelzApp() {
                           type="button"
                           onClick={() => setWidgetAccent(hex)}
                           className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                            widgetAccent === hex ? 'border-[#142324] scale-110' : 'border-transparent'
+                            widgetAccent === hex ? 'border-[#D95D39] ring-2 ring-[#D95D39]/30 scale-110' : 'border-transparent'
                           }`}
                           style={{ backgroundColor: hex }}
                           aria-label={`Select accent color ${hex}`}
@@ -2543,7 +2892,7 @@ export default function WheelzApp() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-7 bg-white rounded-3xl border border-[#E7E2D8] p-5 space-y-3">
+                <div className="lg:col-span-7 bg-white rounded-3xl border-2 border-[#E7E2D8] p-5 space-y-3">
                   <div className="text-xs font-bold text-[#D95D39] uppercase tracking-wider">
                     Live Embed Preview ({affiliateSlug} • {embedMode})
                   </div>

@@ -1,0 +1,106 @@
+// POST /api/bookings
+// Validates the selection, prices it on the server, holds the seats, creates a
+// Stripe PaymentIntent, and returns its clientSecret to the browser.
+// Emails are NOT sent here — they go out from the Stripe webhook once payment succeeds.
+import crypto from 'node:crypto';
+import { stripe, supabase } from '../server/clients.js';
+import { buildQuote, BookingError } from '../server/pricing.js';
+import { assertCapacity } from '../server/capacity.js';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+
+function newBookingId() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(6);
+  return 'WLZ-' + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+export async function POST(request) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+  }
+
+  try {
+    const guestName = clean(body.guestName, 120);
+    const guestEmail = clean(body.guestEmail, 200).toLowerCase();
+    const guestPhone = clean(body.guestPhone, 40) || null;
+    const affiliateId = clean(body.affiliateId || 'direct', 60);
+    if (!guestName) throw new BookingError('Please enter your name');
+    if (!EMAIL_RE.test(guestEmail)) throw new BookingError('Please enter a valid email');
+
+    const quote = buildQuote(body);
+    await assertCapacity(body.offeringId, quote);
+
+    const bookingId = newBookingId();
+    const amountInCents = Math.round(quote.totalAmount * 100);
+
+    // 1. Create the PaymentIntent (charged only when the customer confirms on the page)
+    const paymentIntent = await stripe.paymentIntents.create(
+      {
+        amount: amountInCents,
+        currency: 'usd',
+        automatic_payment_methods: { enabled: true }, // cards + Apple Pay / Google Pay
+        receipt_email: guestEmail,
+        description: `${quote.title} — ${quote.scheduleSummary}`,
+        metadata: { bookingId, offeringId: body.offeringId, affiliateId }
+      },
+      { idempotencyKey: `booking-${bookingId}` }
+    );
+
+    // 2. Save the booking as "pending_payment" (holds the seats for 30 minutes)
+    const { error: dbError } = await supabase.from('bookings').insert({
+      id: bookingId,
+      offering_id: body.offeringId,
+      offering_type: quote.offering.type,
+      title: quote.title,
+      meeting_point: quote.offering.meetingPoint,
+      lang: quote.lang,
+      guest_name: guestName,
+      guest_email: guestEmail,
+      guest_phone: guestPhone,
+      quantity: quote.quantity,
+      schedule_summary: quote.scheduleSummary,
+      ...quote.schedule,
+      base_subtotal: quote.baseSubtotal,
+      tax1_amount: quote.tax1Amount,
+      tax2_amount: quote.tax2Amount,
+      fees: quote.fees,
+      refundable_fees_total: quote.refundableTotal,
+      non_refundable_fees_total: quote.nonRefundableTotal,
+      total_amount: quote.totalAmount,
+      affiliate_id: affiliateId,
+      payment_intent_id: paymentIntent.id,
+      payment_status: 'pending_payment'
+    });
+
+    if (dbError) {
+      console.error('Supabase insert error:', dbError);
+      await stripe.paymentIntents.cancel(paymentIntent.id).catch(() => {});
+      return Response.json({ ok: false, error: 'Could not save booking. Please try again.' }, { status: 500 });
+    }
+
+    // 3. Return the server-calculated totals so the page shows exactly what will be charged
+    return Response.json({
+      ok: true,
+      bookingId,
+      clientSecret: paymentIntent.client_secret,
+      title: quote.title,
+      meetingPoint: quote.offering.meetingPoint,
+      scheduleSummary: quote.scheduleSummary,
+      baseSubtotal: quote.baseSubtotal,
+      taxAmount: quote.taxAmount,
+      fees: quote.fees,
+      totalAmount: quote.totalAmount
+    });
+  } catch (err) {
+    if (err instanceof BookingError) {
+      return Response.json({ ok: false, error: err.message }, { status: err.status });
+    }
+    console.error('/api/bookings error:', err);
+    return Response.json({ ok: false, error: 'Server error. Please try again.' }, { status: 500 });
+  }
+}
