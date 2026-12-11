@@ -43,6 +43,38 @@ create table if not exists public.bookings (
   id_status                  text not null default 'pending'
 );
 
+-- If a bookings table already existed (e.g. from an earlier guide), add any missing columns.
+alter table public.bookings add column if not exists offering_type              text;
+alter table public.bookings add column if not exists title                      text;
+alter table public.bookings add column if not exists meeting_point              text;
+alter table public.bookings add column if not exists lang                       text default 'en';
+alter table public.bookings add column if not exists guest_phone                text;
+alter table public.bookings add column if not exists schedule_summary           text;
+alter table public.bookings add column if not exists booking_date               date;
+alter table public.bookings add column if not exists booking_time               text;
+alter table public.bookings add column if not exists leg1_date                  date;
+alter table public.bookings add column if not exists leg1_time                  text;
+alter table public.bookings add column if not exists leg2_date                  date;
+alter table public.bookings add column if not exists leg2_time                  text;
+alter table public.bookings add column if not exists dropoff_date               date;
+alter table public.bookings add column if not exists dropoff_time               text;
+alter table public.bookings add column if not exists tax1_amount                numeric(10,2) default 0;
+alter table public.bookings add column if not exists tax2_amount                numeric(10,2) default 0;
+alter table public.bookings add column if not exists fees                       jsonb default '[]'::jsonb;
+alter table public.bookings add column if not exists refundable_fees_total      numeric(10,2) default 0;
+alter table public.bookings add column if not exists non_refundable_fees_total  numeric(10,2) default 0;
+alter table public.bookings add column if not exists affiliate_id               text default 'direct';
+alter table public.bookings add column if not exists payment_intent_id          text;
+alter table public.bookings add column if not exists payment_status             text default 'pending_payment';
+alter table public.bookings add column if not exists paid_at                    timestamptz;
+alter table public.bookings add column if not exists confirmation_email_sent_at timestamptz;
+alter table public.bookings add column if not exists waiver_status              text default 'pending';
+alter table public.bookings add column if not exists id_status                  text default 'pending';
+alter table public.bookings add column if not exists created_at                 timestamptz default now();
+alter table public.bookings alter column payment_status set default 'pending_payment';
+
+create unique index if not exists bookings_payment_intent_idx on public.bookings (payment_intent_id);
+
 create index if not exists bookings_slot_idx on public.bookings (offering_id, booking_date, booking_time);
 create index if not exists bookings_status_idx on public.bookings (payment_status, created_at);
 
