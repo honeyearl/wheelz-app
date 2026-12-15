@@ -81,3 +81,8 @@ create index if not exists bookings_status_idx on public.bookings (payment_statu
 -- Lock the table: only the server (service role key) can read/write.
 -- No public policies = the browser/anon key cannot see customer data.
 alter table public.bookings enable row level security;
+
+-- Give the server (service role) access. Newer Supabase projects don't grant this automatically.
+-- The browser roles (anon, authenticated) intentionally get nothing.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.bookings to service_role;
