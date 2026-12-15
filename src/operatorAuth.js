@@ -6,12 +6,20 @@ import { createClient } from '@supabase/supabase-js';
 const url = import.meta.env.VITE_SUPABASE_URL;
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
-export const supabaseBrowser =
-  url && publishableKey
-    ? createClient(url, publishableKey, {
-        auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true }
-      })
-    : null;
+function makeClient() {
+  if (!url || !publishableKey) return null;
+  try {
+    return createClient(url.trim(), publishableKey.trim(), {
+      auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true }
+    });
+  } catch (err) {
+    // A malformed VITE_SUPABASE_URL must not take down the whole storefront
+    console.error('Operator sign-in disabled: check VITE_SUPABASE_URL in .env.local', err);
+    return null;
+  }
+}
+
+export const supabaseBrowser = makeClient();
 
 /** Current operator session (null when signed out). */
 export function useOperatorSession() {
