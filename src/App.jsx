@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
+import { supabaseBrowser, useOperatorSession, requestOperatorLink, fetchLiveBookings, signOutOperator } from './operatorAuth.js';
 
 // Publishable key is safe in the browser. Set VITE_STRIPE_PUBLISHABLE_KEY in .env.local and Vercel.
 const STRIPE_PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
@@ -2192,6 +2193,74 @@ function MultiFeeEditor({ fees = [], onChangeFees }) {
 // ============================================================================
 // MAIN REACT COMPONENT (WITH LOCAL PERSISTENCE + DESCRIPTION EDIT & DELETE)
 // ============================================================================
+// ============================================================================
+// OPERATOR SIGN-IN (one-time email link, allow-listed on the server)
+// ============================================================================
+function OperatorSignIn({ notice }) {
+  const [email, setEmail] = useState('');
+  const [status, setStatus] = useState('idle'); // idle | sending | sent | error
+  const [message, setMessage] = useState(notice || '');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setStatus('sending');
+    setMessage('');
+    try {
+      setMessage(await requestOperatorLink(email.trim()));
+      setStatus('sent');
+    } catch (err) {
+      setMessage(err.message);
+      setStatus('error');
+    }
+  };
+
+  return (
+    <div className="max-w-md mx-auto bg-white p-6 sm:p-8 rounded-3xl border-2 border-[#0F3D3E]/25 space-y-5">
+      <div className="space-y-1.5 text-center">
+        <div className="w-11 h-11 rounded-full bg-[#F2F7F6] text-[#0F3D3E] flex items-center justify-center mx-auto border-2 border-[#2A7B6F]">
+          <IconLock className="w-4 h-4" />
+        </div>
+        <span className="block text-[10px] font-bold uppercase tracking-widest text-[#D95D39]">Wheelz Back-Office</span>
+        <h2 className="font-display text-2xl font-bold text-[#0F3D3E]">Operator sign-in</h2>
+        <p className="text-xs text-[#5C564E]">Enter your work email and we'll send you a one-time sign-in link.</p>
+      </div>
+
+      {!supabaseBrowser ? (
+        <div className="p-3 rounded-xl bg-[#FDF2EE] border-2 border-[#D95D39] text-xs font-bold text-[#9B3B21]">
+          Sign-in is not configured (missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY).
+        </div>
+      ) : status === 'sent' ? (
+        <div className="p-4 rounded-2xl bg-[#F2F7F6] border-2 border-[#2A7B6F] text-sm text-[#0F3D3E] text-center space-y-1">
+          <div className="font-bold">Check your inbox</div>
+          <div className="text-xs">{message}</div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <input
+            type="email"
+            required
+            autoComplete="email"
+            placeholder="you@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full px-4 py-3 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm"
+          />
+          {message && (
+            <div className="p-3 rounded-xl bg-[#FDF2EE] border-2 border-[#D95D39] text-xs font-bold text-[#9B3B21]">{message}</div>
+          )}
+          <button
+            type="submit"
+            disabled={status === 'sending'}
+            className="w-full py-3 rounded-full bg-[#0F3D3E] text-white font-bold text-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+          >
+            {status === 'sending' ? 'Sending…' : 'Email me a sign-in link'}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
     try {
@@ -2217,7 +2286,13 @@ export default function WheelzApp() {
     }
   });
 
-  const [operatorMode, setOperatorMode] = useState(false);
+  // Operators arrive from their email link at /?operator=1
+  const [operatorMode, setOperatorMode] = useState(
+    () => new URLSearchParams(window.location.search).get('operator') === '1'
+  );
+  const { session: operatorSession } = useOperatorSession();
+  const [liveStatus, setLiveStatus] = useState({ loading: false, error: '', loadedAt: null });
+  const [signInNotice, setSignInNotice] = useState('');
   const [operatorTab, setOperatorTab] = useState('manifest');
   const [activeWaiverBookingId, setActiveWaiverBookingId] = useState(null);
   const t = I18N[lang] || I18N.en;
@@ -2384,6 +2459,38 @@ export default function WheelzApp() {
     }
   };
 
+  // Load real paid bookings from Supabase once an operator is signed in
+  const loadLiveBookings = async () => {
+    if (!operatorSession) return;
+    setLiveStatus((s) => ({ ...s, loading: true, error: '' }));
+    try {
+      const live = await fetchLiveBookings(operatorSession.access_token);
+      setBookings((prev) =>
+        live.map((b) => ({ ...b, waiverRecord: prev.find((p) => p.id === b.id)?.waiverRecord ?? null }))
+      );
+      setLiveStatus({ loading: false, error: '', loadedAt: new Date() });
+    } catch (err) {
+      if (err.code === 403) {
+        await signOutOperator();
+        setSignInNotice(err.message);
+      }
+      setLiveStatus({ loading: false, error: err.message, loadedAt: null });
+    }
+  };
+
+  useEffect(() => {
+    if (!operatorSession) return;
+    if (window.location.search.includes('operator=1')) window.history.replaceState({}, '', window.location.pathname);
+    if (operatorMode) loadLiveBookings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [operatorSession?.access_token, operatorMode]);
+
+  const handleOperatorSignOut = async () => {
+    await signOutOperator();
+    setBookings([]);
+    setOperatorMode(false);
+  };
+
   const totalRevenue = useMemo(() => bookings.reduce((sum, b) => sum + b.totalAmount, 0), [bookings]);
 
   return (
@@ -2401,6 +2508,15 @@ export default function WheelzApp() {
           </button>
 
           <div className="flex items-center gap-2.5">
+            {operatorMode && operatorSession && (
+              <button
+                type="button"
+                onClick={handleOperatorSignOut}
+                className="px-3 py-1.5 rounded-full border-2 border-[#D8D1C5] text-[#142324] text-xs font-bold cursor-pointer hover:border-[#0F3D3E]"
+              >
+                Sign out
+              </button>
+            )}
             {operatorMode && (
               <button
                 type="button"
@@ -2452,6 +2568,8 @@ export default function WheelzApp() {
               lang={lang}
             />
           </div>
+        ) : !operatorSession ? (
+          <OperatorSignIn key={signInNotice} notice={signInNotice} />
         ) : (
           <div className="space-y-6">
             <div className="bg-white p-5 rounded-3xl border-2 border-[#0F3D3E]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2487,6 +2605,23 @@ export default function WheelzApp() {
 
             {operatorTab === 'manifest' && (
               <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6E675F]">
+                  <span>
+                    Live paid bookings • signed in as <strong className="text-[#142324]">{operatorSession.user?.email}</strong>
+                    {liveStatus.loadedAt && ` • updated ${liveStatus.loadedAt.toLocaleTimeString()}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={loadLiveBookings}
+                    disabled={liveStatus.loading}
+                    className="px-3 py-1 rounded-full border border-[#D8D1C5] bg-white font-bold text-[#0F3D3E] hover:border-[#0F3D3E] disabled:opacity-50 cursor-pointer"
+                  >
+                    {liveStatus.loading ? 'Refreshing…' : 'Refresh'}
+                  </button>
+                </div>
+                {liveStatus.error && (
+                  <div className="p-3 rounded-xl bg-[#FDF2EE] border-2 border-[#D95D39] text-xs font-bold text-[#9B3B21]">{liveStatus.error}</div>
+                )}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div className="bg-white p-4 rounded-2xl border-2 border-[#0F3D3E]/20">
                     <div className="text-[11px] font-bold uppercase text-[#6E675F]">Total Bookings</div>

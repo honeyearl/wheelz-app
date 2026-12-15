@@ -93,3 +93,24 @@ Copy its signing secret into Vercel `STRIPE_WEBHOOK_SECRET` → Redeploy.
 ## Changing prices
 The admin panel only changes what the page displays. What customers are charged comes from
 `server/catalog.js`. Update both (or move the catalog into Supabase later).
+
+## Operator Portal sign-in
+
+How it works: an operator clicks "Operator Portal" → enters their email → if it is in
+`OPERATOR_ALLOWED_EMAILS`, they get a one-time sign-in link (sent through Resend) → the link
+signs them in and the manifest loads real paid bookings from Supabase via `/api/operator`.
+Anyone else gets the same "check your inbox" message but no email, and the server refuses to
+return bookings to them.
+
+Setup (one time):
+1. Add to `.env.local` and Vercel:
+   ```env
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
+   OPERATOR_ALLOWED_EMAILS=jkhalif@kreschpr.com,akresch@kreschpr.com,nveintimilla@kreschpr.com,kevin.ortiz@vcm-pr.com
+   ```
+   Plain text, comma-separated, no spaces. To add or remove an admin, edit this list and redeploy.
+2. Supabase → Authentication → URL Configuration:
+   - Site URL: `https://YOUR-DOMAIN`
+   - Redirect URLs: add `https://YOUR-DOMAIN/**` and `http://localhost:3000/**`
+3. Test: click "Operator Portal" in the footer, enter an allowed email, open the link.
