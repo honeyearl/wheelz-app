@@ -3,7 +3,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
-import { useOperatorSession, requestOperatorLink, signOutOperator } from './operatorAuth.js';
+import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
 import { fetchCatalog, fetchPortal, portalAction } from './api.js';
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
 
