@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 
 // Browser-safe Supabase client, used ONLY to hold the operator's sign-in session.
-// All booking data still comes through /api/operator, which checks the allow-list.
+// All booking data still comes through /api/operator, which checks the allow-list and role.
 const url = import.meta.env.VITE_SUPABASE_URL;
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
@@ -40,18 +40,6 @@ export async function requestOperatorLink(email) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send the sign-in link.');
   return data.message;
-}
-
-export async function fetchLiveBookings(accessToken) {
-  const res = await fetch('/api/operator', { headers: { Authorization: `Bearer ${accessToken}` } });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 403) {
-    const err = new Error('This email is not authorized for the Operator Portal.');
-    err.code = 403;
-    throw err;
-  }
-  if (!res.ok || !data.ok) throw new Error(data.error || 'Could not load bookings.');
-  return data.bookings;
 }
 
 export const signOutOperator = () => supabaseBrowser?.auth.signOut();

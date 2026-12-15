@@ -1,4 +1,4 @@
-import { OFFERINGS, TAXES, DAILY_LAUNCH_TIMES, RENTAL_HOURS } from './catalog.js';
+import { TAXES, DAILY_LAUNCH_TIMES, RENTAL_HOURS } from './catalog.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -55,10 +55,11 @@ function rentalUnitPrice(offering, pickupDate, pickupTime, dropoffDate, dropoffT
 
 /**
  * Validates the customer's selection and returns a fully server-priced booking.
- * Only the selection (offering, dates, times, quantity) comes from the browser.
+ * Only the selection (offering, dates, times, quantity) comes from the browser;
+ * `offerings` is the live catalog loaded on the server (see getCatalog()).
  */
-export function buildQuote(input) {
-  const offering = OFFERINGS[input.offeringId];
+export function buildQuote(input, offerings) {
+  const offering = offerings.find((o) => o.id === input.offeringId);
   if (!offering) throw new BookingError('Unknown experience');
 
   const quantity = Number(input.quantity);
@@ -121,6 +122,7 @@ export function buildQuote(input) {
   const refundableTotal = round2(fees.filter((f) => f.refundable).reduce((s, f) => s + f.amount, 0));
   const nonRefundableTotal = round2(fees.filter((f) => !f.refundable).reduce((s, f) => s + f.amount, 0));
   const totalAmount = round2(baseSubtotal + tax1Amount + tax2Amount + refundableTotal + nonRefundableTotal);
+  if (totalAmount < 0.5) throw new BookingError('This experience is not available for online booking yet');
 
   return {
     offering,

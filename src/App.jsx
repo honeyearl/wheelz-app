@@ -1,7 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
-import { supabaseBrowser, useOperatorSession, requestOperatorLink, fetchLiveBookings, signOutOperator } from './operatorAuth.js';
+import QRCode from 'qrcode';
+import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
+import { useOperatorSession, requestOperatorLink, signOutOperator } from './operatorAuth.js';
+import { fetchCatalog, fetchPortal, portalAction } from './api.js';
+import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
 
 // Publishable key is safe in the browser. Set VITE_STRIPE_PUBLISHABLE_KEY in .env.local and Vercel.
 const STRIPE_PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
@@ -81,20 +85,6 @@ function IconShield({ className = 'w-4 h-4' }) {
   );
 }
 
-function IconQrCode({ className = 'w-8 h-8' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="3" width="7" height="7" />
-      <rect x="14" y="3" width="7" height="7" />
-      <rect x="3" y="14" width="7" height="7" />
-      <rect x="14" y="14" width="3" height="3" />
-      <line x1="21" y1="14" x2="21" y2="14.01" />
-      <line x1="21" y1="21" x2="21" y2="21.01" />
-      <line x1="17" y1="21" x2="21" y2="21" />
-    </svg>
-  );
-}
-
 function IconLock({ className = 'w-3.5 h-3.5' }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -118,24 +108,6 @@ function IconTrash({ className = 'w-3.5 h-3.5' }) {
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="3 6 5 6 21 6" />
       <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-    </svg>
-  );
-}
-
-function IconCamera({ className = 'w-4 h-4' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-      <circle cx="12" cy="13" r="4" />
-    </svg>
-  );
-}
-
-function IconX({ className = 'w-4 h-4' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <line x1="18" y1="6" x2="6" y2="18" />
-      <line x1="6" y1="6" x2="18" y2="18" />
     </svg>
   );
 }
@@ -248,67 +220,6 @@ const I18N = {
   }
 };
 
-const WAIVER_VERSION = 'pr-scooter-waiver-v1.0';
-
-const WAIVER_COPY = {
-  en: {
-    title: 'ID Verification & Safety Waiver',
-    subtitle: 'Complete rider identification and digital signature before departure.',
-    termsHeading: 'Wheelz Electric Scooter Safety & Liability Terms',
-    termsBody: [
-      'Operating an electric scooter along waterfront paths and streets in Cataño and Old San Juan carries inherent movement and traffic risks.',
-      'I will attend the safety briefing, obey traffic laws and pedestrian right-of-way, ride sober, and report any mechanical issue or incident immediately.',
-      'Non-refundable fees (such as a Damage Waiver) are retained upon booking, while refundable security deposits are eligible for release after post-ride inspection.'
-    ],
-    ruleCheckbox: 'I have read and agree to the Wheelz Safety Waiver & Scooter Operating Terms.',
-    legalNameLabel: 'Typed Full Legal Name (Matches ID)',
-    signatureLabel: 'Digital Signature (Draw with finger or mouse)',
-    clearSig: 'Clear Signature',
-    idLabel: 'Government ID / Driver License / Passport Photo',
-    uploadCameraBtn: 'Capture / Upload ID Photo',
-    sandboxIdBtn: 'Use Sample Sandbox ID',
-    submitBtn: 'Submit Signed Waiver & ID',
-    auditTitle: 'Immutable Waiver & ID Audit Log'
-  },
-  es: {
-    title: 'Verificación de Identificación y Relevo de Seguridad',
-    subtitle: 'Completa tu identificación y firma digital antes de la salida.',
-    termsHeading: 'Términos de Seguridad y Responsabilidad • Wheelz',
-    termsBody: [
-      'Conducir un scooter eléctrico por paseos costeros y calles en Cataño y Viejo San Juan conlleva riesgos inherentes de tránsito y desplazamiento.',
-      'Participaré en la orientación de seguridad, cumpliré las leyes de tránsito y el paso peatonal, no conduciré bajo efectos de alcohol o sustancias, y reportaré cualquier incidencia de inmediato.',
-      'Los cargos no reembolsables (como una exención por daños) no se devuelven, mientras que los depósitos reembolsables se liberan tras la inspección al finalizar.'
-    ],
-    ruleCheckbox: 'He leído y acepto el Relevo de Seguridad y las reglas de operación de Wheelz.',
-    legalNameLabel: 'Nombre Legal Completo (Igual al ID)',
-    signatureLabel: 'Firma Digital (Firma con el dedo o ratón)',
-    clearSig: 'Borrar Firma',
-    idLabel: 'Foto de Identificación Oficial / Licencia / Pasaporte',
-    uploadCameraBtn: 'Tomar / Subir Foto de ID',
-    sandboxIdBtn: 'Usar ID de Prueba',
-    submitBtn: 'Enviar Relevo Firmado e ID',
-    auditTitle: 'Registro de Auditoría de Relevo e ID'
-  }
-};
-
-function createSandboxIdPreview(holderName = 'Verified Rider') {
-  const safeName = (holderName || 'RIDER').slice(0, 26).replace(/[<>&"]/g, '');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="260" viewBox="0 0 440 260">
-    <rect width="440" height="260" rx="18" fill="#0F3D3E"/>
-    <rect x="16" y="16" width="408" height="228" rx="12" fill="#FAF8F5"/>
-    <rect x="16" y="16" width="408" height="46" rx="12" fill="#0F3D3E"/>
-    <text x="32" y="45" fill="#FAF8F5" font-family="sans-serif" font-size="14" font-weight="bold">SANDBOX DRIVER LICENSE / ID • PR</text>
-    <rect x="32" y="82" width="96" height="118" rx="10" fill="#D7E6E5"/>
-    <circle cx="80" cy="126" r="24" fill="#0F3D3E"/>
-    <path d="M44 184c6-20 22-30 36-30s30 10 36 30" fill="#0F3D3E"/>
-    <text x="148" y="106" fill="#6E675F" font-family="sans-serif" font-size="11" font-weight="bold">CARDHOLDER NAME</text>
-    <text x="148" y="128" fill="#142324" font-family="sans-serif" font-size="18" font-weight="bold">${safeName}</text>
-    <text x="148" y="162" fill="#6E675F" font-family="sans-serif" font-size="11" font-weight="bold">DOCUMENT STATUS</text>
-    <text x="148" y="182" fill="#2A7B6F" font-family="sans-serif" font-size="14" font-weight="bold">SANDBOX VERIFIED PREVIEW</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
 // ============================================================================
 // CONFIGURATION, FEES & PRICING HELPERS
 // ============================================================================
@@ -337,94 +248,7 @@ const DEFAULT_WHEELZ_CONFIG = {
     '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM',
     '05:00 PM', '06:00 PM'
   ],
-  offerings: [
-    {
-      id: 'tour-catano',
-      type: 'fixed_slot_activity',
-      titleEn: 'Cataño Waterfront Guided Scooter Tour',
-      titleEs: 'Tour Guiado en Scooter • Malecón de Cataño',
-      durationEn: '90 mins',
-      durationEs: '90 mins',
-      pricePerGuest: 89,
-      maxCapacityPerSlot: 8,
-      meetingPoint: 'Cataño Waterfront • Pier 2 Kiosk',
-      highlightEn: 'Guided electric scooter ride & safety briefing along the bayfront boardwalk and murals.',
-      highlightEs: 'Recorrido guiado en scooter eléctrico y orientación de seguridad por el malecón y murales.',
-      badgeEn: 'Guided Scooter',
-      badgeEs: 'Scooter Guiado',
-      visualGradient: 'linear-gradient(135deg, #0F3D3E 0%, #1C5D5E 55%, #2D7A78 100%)',
-      tagPattern: 'CATAÑO SCOOTER RIDE',
-      fees: [
-        createFee('fee-cat-1', 'Security Deposit', 50, true, false),
-        createFee('fee-cat-2', 'Damage Waiver', 15, false, false)
-      ]
-    },
-    {
-      id: 'tour-osj',
-      type: 'fixed_slot_activity',
-      titleEn: 'Old San Juan Historic Guided Scooter Tour',
-      titleEs: 'Tour Guiado en Scooter • Viejo San Juan',
-      durationEn: '90 mins',
-      durationEs: '90 mins',
-      pricePerGuest: 89,
-      maxCapacityPerSlot: 8,
-      meetingPoint: 'Old San Juan Pier 1 Plaza',
-      highlightEn: 'Guided electric scooter ride & safety briefing past historic fortress walls and pastel plazas.',
-      highlightEs: 'Recorrido guiado en scooter eléctrico y orientación de seguridad por las murallas y plazas históricas.',
-      badgeEn: 'Guided Scooter',
-      badgeEs: 'Scooter Guiado',
-      visualGradient: 'linear-gradient(135deg, #9B3B21 0%, #D95D39 60%, #E68A5C 100%)',
-      tagPattern: 'OSJ SCOOTER RIDE',
-      fees: [
-        createFee('fee-osj-1', 'Security Deposit', 50, true, false),
-        createFee('fee-osj-2', 'Damage Waiver', 15, false, false)
-      ]
-    },
-    {
-      id: 'tour-joint',
-      type: 'multi_leg_bundle',
-      titleEn: 'Cataño + Old San Juan Joint Guided Scooter Tour',
-      titleEs: 'Tour Combinado en Scooter Cataño + Viejo San Juan',
-      durationEn: '3.5 hours',
-      durationEs: '3.5 horas',
-      pricePerGuest: 133.5,
-      maxCapacityPerSlot: 8,
-      meetingPoint: 'Cataño Ferry Terminal / Old San Juan Pier 1',
-      highlightEn: 'Includes ferry ride plus two guided electric scooter rides (Cataño waterfront + Old San Juan) with independent scheduling.',
-      highlightEs: 'Incluye viaje en ferry más dos recorridos guiados en scooter eléctrico (malecón de Cataño + Viejo San Juan) con horario independiente.',
-      badgeEn: 'Ferry + 2 Guided Rides',
-      badgeEs: 'Ferry + 2 Tours Guiados',
-      visualGradient: 'linear-gradient(135deg, #0F3D3E 0%, #1E4E5F 48%, #D95D39 100%)',
-      tagPattern: 'CROSS-BAY SCOOTERS',
-      fees: [
-        createFee('fee-jnt-1', 'Security Deposit', 75, true, false),
-        createFee('fee-jnt-2', 'Damage Waiver', 20, false, false)
-      ]
-    },
-    {
-      id: 'rental-scooter',
-      type: 'duration_rental',
-      titleEn: 'Stand-Alone Scooter Rental',
-      titleEs: 'Alquiler Independiente de Scooter',
-      durationEn: 'Hourly or Multi-Day',
-      durationEs: 'Por Hora o Multi-Día',
-      hourlyRate: 25,
-      firstDayRate: 125,
-      additionalDayRate: 75,
-      maxFleetCount: 12,
-      meetingPoint: 'Wheelz Cataño Hub (Waterfront)',
-      highlightEn: '$25/hr under 24h • $125 for 24h (1 day) • +$75 each additional day.',
-      highlightEs: '$25/hr (<24h) • $125 por 24h (1 día) • +$75 cada día adicional.',
-      badgeEn: 'Flexible Duration',
-      badgeEs: 'Duración Flexible',
-      visualGradient: 'linear-gradient(135deg, #2C3639 0%, #3F4E4F 55%, #A27B5C 100%)',
-      tagPattern: 'FREEDOM RIDE',
-      fees: [
-        createFee('fee-rnt-1', 'Security Deposit', 100, true, true),
-        createFee('fee-rnt-2', 'Damage Waiver', 19, false, true)
-      ]
-    }
-  ]
+  offerings: DEFAULT_OFFERINGS
 };
 
 const TEMPLATE_PRESETS = [
@@ -642,279 +466,18 @@ function StripePaymentStep({ session, guestName, guestEmail, accentColor, payLab
 }
 
 // ============================================================================
-// IN-HOUSE ID CAPTURE & DIGITAL WAIVER MODAL
+// CHECK-IN QR (same code as the confirmation email; staff scan it at the dock)
 // ============================================================================
-function WaiverIdModal({ booking, lang = 'en', onClose, onSaveWaiver }) {
-  const w = WAIVER_COPY[lang] || WAIVER_COPY.en;
-  const existing = booking.waiverRecord || null;
-
-  const [legalName, setLegalName] = useState(existing?.typedName || booking.guestName || '');
-  const [agreedToTerms, setAgreedToTerms] = useState(Boolean(existing));
-  const [idImageUrl, setIdImageUrl] = useState(existing?.idPhotoUrl || '');
-  const [idSourceLabel, setIdSourceLabel] = useState(existing?.idSourceLabel || '');
-  const [hasSignature, setHasSignature] = useState(Boolean(existing?.signatureDataUrl));
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const canvasRef = useRef(null);
-  const drawingRef = useRef(false);
-  const lastPointRef = useRef({ x: 0, y: 0 });
-
+function CheckInQr({ bookingId, size = 88 }) {
+  const [src, setSrc] = useState('');
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#0F3D3E';
-
-    if (existing?.signatureDataUrl) {
-      const img = new Image();
-      img.onload = () => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      };
-      img.src = existing.signatureDataUrl;
-    }
-  }, [booking.id, existing?.signatureDataUrl]);
-
-  const getCanvasPoint = (e) => {
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    const clientX = e.touches && e.touches[0] ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches && e.touches[0] ? e.touches[0].clientY : e.clientY;
-    return {
-      x: ((clientX - rect.left) * canvas.width) / rect.width,
-      y: ((clientY - rect.top) * canvas.height) / rect.height
-    };
-  };
-
-  const startDraw = (e) => {
-    if (e.cancelable) e.preventDefault();
-    drawingRef.current = true;
-    lastPointRef.current = getCanvasPoint(e);
-  };
-
-  const moveDraw = (e) => {
-    if (!drawingRef.current) return;
-    if (e.cancelable) e.preventDefault();
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    const pt = getCanvasPoint(e);
-    ctx.beginPath();
-    ctx.moveTo(lastPointRef.current.x, lastPointRef.current.y);
-    ctx.lineTo(pt.x, pt.y);
-    ctx.stroke();
-    lastPointRef.current = pt;
-    setHasSignature(true);
-  };
-
-  const endDraw = () => {
-    drawingRef.current = false;
-  };
-
-  const clearSignature = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setHasSignature(false);
-  };
-
-  const handleIdFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setIdImageUrl(String(reader.result || ''));
-      setIdSourceLabel(file.name || 'Uploaded ID Photo');
-      setErrorMsg('');
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!legalName.trim()) {
-      setErrorMsg('Please enter your full legal name.');
-      return;
-    }
-    if (!agreedToTerms) {
-      setErrorMsg('Please check the box acknowledging the safety waiver terms.');
-      return;
-    }
-    if (!hasSignature) {
-      setErrorMsg('Please sign inside the signature pad.');
-      return;
-    }
-    if (!idImageUrl) {
-      setErrorMsg('Please upload an ID photo or use the sample sandbox ID.');
-      return;
-    }
-
-    const signatureDataUrl = canvasRef.current ? canvasRef.current.toDataURL('image/png') : '';
-    onSaveWaiver(booking.id, {
-      waiverVersion: WAIVER_VERSION,
-      language: lang,
-      typedName: legalName.trim(),
-      signatureDataUrl,
-      idPhotoUrl: idImageUrl,
-      idSourceLabel: idSourceLabel || 'ID Photo Attached',
-      signedAtIso: new Date().toISOString(),
-      clientEnvironment: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 90) : 'web',
-      dockVerified: Boolean(existing?.dockVerified)
-    });
-    onClose();
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white border-2 border-[#0F3D3E] rounded-3xl max-w-2xl w-full my-6 overflow-hidden shadow-2xl">
-        <div className="px-5 py-4 bg-[#FAF8F5] border-b border-[#E7E2D8] flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-widest text-[#D95D39]">
-              Booking {booking.id} • {WAIVER_VERSION}
-            </div>
-            <h3 className="font-display text-xl font-bold text-[#0F3D3E]">{w.title}</h3>
-            <p className="text-xs text-[#5C564E]">{w.subtitle}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white border border-[#D8D1C5] text-[#142324] flex items-center justify-center hover:bg-[#EFECE6] cursor-pointer shrink-0"
-            aria-label="Close modal"
-          >
-            <IconX />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E7E2D8] space-y-2 text-xs text-[#142324]">
-            <div className="font-bold text-[#0F3D3E] uppercase tracking-wider text-[11px]">{w.termsHeading}</div>
-            <ul className="space-y-1.5 list-disc pl-4 text-[#5C564E] leading-relaxed">
-              {w.termsBody.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>
-          </div>
-
-          <label
-            className={`flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer text-xs font-semibold text-[#142324] transition-colors ${
-              agreedToTerms ? 'border-[#0F3D3E] bg-[#F2F7F6]' : 'border-[#E7E2D8] bg-white'
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={agreedToTerms}
-              onChange={(e) => {
-                setAgreedToTerms(e.target.checked);
-                setErrorMsg('');
-              }}
-              className="mt-0.5 w-4 h-4 accent-[#0F3D3E]"
-            />
-            <span>{w.ruleCheckbox}</span>
-          </label>
-
-          <div>
-            <label className="block text-xs font-bold text-[#142324] mb-1">{w.legalNameLabel} *</label>
-            <input
-              type="text"
-              value={legalName}
-              onChange={(e) => setLegalName(e.target.value)}
-              placeholder="Full legal name"
-              className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm font-semibold"
-            />
-          </div>
-
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E7E2D8] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-bold text-[#142324]">{w.idLabel} *</label>
-              <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0F3D3E] text-white text-xs font-bold cursor-pointer hover:opacity-95">
-                  <IconCamera />
-                  <span>{w.uploadCameraBtn}</span>
-                  <input type="file" accept="image/*" capture="environment" onChange={handleIdFileChange} className="hidden" />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIdImageUrl(createSandboxIdPreview(legalName || booking.guestName));
-                    setIdSourceLabel('Sandbox Sample ID (PR-TEST-001)');
-                    setErrorMsg('');
-                  }}
-                  className="px-3 py-1.5 rounded-full bg-white border border-[#D8D1C5] text-[11px] font-bold text-[#0F3D3E] hover:border-[#0F3D3E] cursor-pointer"
-                >
-                  {w.sandboxIdBtn}
-                </button>
-              </div>
-            </div>
-
-            {idImageUrl ? (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 bg-white p-3 rounded-xl border-2 border-[#2A7B6F]">
-                <img src={idImageUrl} alt="Uploaded ID preview" className="w-full sm:w-44 h-28 object-cover rounded-lg border border-[#E7E2D8]" />
-                <div className="text-xs space-y-1">
-                  <div className="font-bold text-[#2A7B6F]">ID Image Attached</div>
-                  <div className="text-[#5C564E] font-mono text-[11px] break-all">{idSourceLabel}</div>
-                </div>
-              </div>
-            ) : (
-              <div className="text-[11px] text-[#6E675F] bg-white/80 border border-dashed border-[#D8D1C5] rounded-xl p-3 text-center">
-                Tap <strong>{w.uploadCameraBtn}</strong> to attach an ID photo, or <strong>{w.sandboxIdBtn}</strong> to preview.
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-[#142324]">{w.signatureLabel} *</label>
-              <button type="button" onClick={clearSignature} className="text-xs font-bold text-[#9B3B21] hover:underline cursor-pointer">
-                {w.clearSig}
-              </button>
-            </div>
-            <div className={`rounded-2xl border-2 bg-white overflow-hidden ${hasSignature ? 'border-[#0F3D3E]' : 'border-[#D8D1C5]'}`}>
-              <canvas
-                ref={canvasRef}
-                width={540}
-                height={145}
-                onMouseDown={startDraw}
-                onMouseMove={moveDraw}
-                onMouseUp={endDraw}
-                onMouseLeave={endDraw}
-                onTouchStart={startDraw}
-                onTouchMove={moveDraw}
-                onTouchEnd={endDraw}
-                style={{ touchAction: 'none' }}
-                className="w-full h-36 block cursor-crosshair"
-              />
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-[#F2F7F6] border border-[#C8DEDB] text-[11px] text-[#0F3D3E] space-y-0.5 font-mono">
-            <div className="font-sans font-bold uppercase tracking-wider text-[10px]">{w.auditTitle}</div>
-            <div>Version: {WAIVER_VERSION} • Lang: {lang.toUpperCase()} • Booking: {booking.id}</div>
-            <div>Timestamp (UTC): {existing?.signedAtIso || 'Stamped upon submission'}</div>
-          </div>
-
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-[#FDF2EE] border border-[#F3C8B8] text-xs font-bold text-[#9B3B21]">{errorMsg}</div>
-          )}
-
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 py-2.5 rounded-full border border-[#D8D1C5] text-xs font-bold text-[#5C564E] hover:bg-[#FAF8F5] cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button type="submit" className="px-6 py-2.5 rounded-full bg-[#0F3D3E] text-white text-xs font-bold hover:opacity-95 cursor-pointer">
-              {w.submitBtn}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
+    const url = `${window.location.origin}/?operator=1&checkin=${encodeURIComponent(bookingId)}`;
+    QRCode.toDataURL(url, { width: size * 3, margin: 1, color: { dark: '#0F3D3E', light: '#FFFFFF' } })
+      .then(setSrc)
+      .catch(() => setSrc(''));
+  }, [bookingId, size]);
+  if (!src) return null;
+  return <img src={src} width={size} height={size} alt={`Check-in QR for ${bookingId}`} className="rounded-lg border border-[#E7E2D8] bg-white" />;
 }
 
 // ============================================================================
@@ -1330,7 +893,8 @@ function WheelzBookingWidget({
       paymentIntentId: paymentIntent.id,
       paymentStatus: paymentIntent.status === 'succeeded' ? 'paid' : 'processing',
       wheelzPassCreated: createWheelzPass,
-      waiverRecord: null,
+      waiverToken: s.waiverToken,
+      waiversSigned: 0,
       affiliateId,
       emailDispatched: true,
       dispatchChannel: 'Confirmation email on its way',
@@ -1999,7 +1563,7 @@ function WheelzBookingWidget({
                 <div className="text-[10px] uppercase tracking-wider text-[#7A7469]">Experience</div>
                 <div className="font-bold text-[#142324] text-sm">{confirmedBooking.title}</div>
               </div>
-              <IconQrCode />
+              <CheckInQr bookingId={confirmedBooking.id} />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -2042,15 +1606,15 @@ function WheelzBookingWidget({
           <div className="max-w-md mx-auto pt-1 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               type="button"
-              onClick={() => onOpenWaiverModal(confirmedBooking.id)}
+              onClick={() => onOpenWaiverModal({ id: confirmedBooking.id, token: confirmedBooking.waiverToken })}
               className={`px-5 py-2.5 rounded-full text-xs font-bold cursor-pointer flex items-center gap-2 border-2 ${
-                confirmedBooking.waiverRecord
+                confirmedBooking.waiversSigned >= confirmedBooking.quantity
                   ? 'bg-[#F2F7F6] text-[#0F3D3E] border-[#2A7B6F]'
                   : 'bg-[#D95D39] text-white border-[#D95D39] shadow-xs hover:opacity-95'
               }`}
             >
               <IconShield />
-              <span>{confirmedBooking.waiverRecord ? t.waiverDoneBadge : t.completeWaiverCta}</span>
+              <span>{confirmedBooking.waiversSigned >= confirmedBooking.quantity ? t.waiverDoneBadge : t.completeWaiverCta}</span>
             </button>
 
             <button
@@ -2261,6 +1825,73 @@ function OperatorSignIn({ notice }) {
   );
 }
 
+// ============================================================================
+// CHANGE REQUEST CARD (operator suggestion → admin approval)
+// ============================================================================
+function ChangeRequestCard({ request: r, isAdmin, liveOfferings, busy, onReview }) {
+  const [note, setNote] = useState('');
+  const statusStyle = {
+    pending: 'bg-[#FDF2EE] text-[#9B3B21]',
+    approved: 'bg-[#2A7B6F] text-white',
+    rejected: 'bg-[#EFECE6] text-[#5C564E]'
+  }[r.status];
+  // What approving would change compared with the prices live right now
+  const vsLive = r.status === 'pending' && liveOfferings ? describeCatalogChanges(liveOfferings, r.proposedOfferings) : r.summary;
+  return (
+    <div className="bg-white p-4 rounded-2xl border-2 border-[#E7E2D8] space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs">
+          <strong className="text-[#142324]">{r.requestedBy}</strong>
+          <span className="text-[#6E675F]"> • {new Date(r.createdAt).toLocaleString()}</span>
+        </div>
+        <span className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full ${statusStyle}`}>{r.status}</span>
+      </div>
+      {r.note && <div className="text-xs text-[#142324] bg-[#FAF8F5] border border-[#E7E2D8] rounded-xl p-2.5">“{r.note}”</div>}
+      <ul className="list-disc pl-5 text-xs text-[#142324] space-y-0.5">
+        {(vsLive.length ? vsLive : ['Already matches the live catalog']).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      {r.status !== 'pending' && (
+        <div className="text-[11px] text-[#6E675F]">
+          {r.status === 'approved' ? 'Approved' : 'Declined'} by {r.reviewedBy}
+          {r.reviewedAt && ` • ${new Date(r.reviewedAt).toLocaleString()}`}
+          {r.reviewNote && ` • “${r.reviewNote}”`}
+        </div>
+      )}
+      {isAdmin && r.status === 'pending' && (
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Optional reply to the operator"
+            className="flex-1 px-3 py-2 rounded-xl border border-[#D8D1C5] text-xs"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onReview(r.id, 'reject', note)}
+              className="px-4 py-2 rounded-full border border-[#D8D1C5] text-xs font-bold text-[#5C564E] disabled:opacity-50 cursor-pointer"
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onReview(r.id, 'approve', note)}
+              className="px-4 py-2 rounded-full bg-[#0F3D3E] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+            >
+              {busy ? 'Saving…' : 'Approve & publish'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
     try {
@@ -2293,8 +1924,35 @@ export default function WheelzApp() {
   const { session: operatorSession } = useOperatorSession();
   const [liveStatus, setLiveStatus] = useState({ loading: false, error: '', loadedAt: null });
   const [signInNotice, setSignInNotice] = useState('');
-  const [operatorTab, setOperatorTab] = useState('manifest');
-  const [activeWaiverBookingId, setActiveWaiverBookingId] = useState(null);
+  // Links from emails: ?waiver=ID&t=TOKEN (rider form), ?checkin=ID (QR scan), ?tab=requests (approvals)
+  const [deepLink] = useState(() => {
+    const p = new URLSearchParams(window.location.search);
+    const checkin = p.get('checkin');
+    try {
+      if (checkin) window.sessionStorage.setItem('wheelz_checkin', checkin); // survives the sign-in redirect
+    } catch {
+      // Ignore storage errors
+    }
+    return { waiverId: p.get('waiver'), waiverToken: p.get('t'), tab: p.get('tab') };
+  });
+  const [operatorTab, setOperatorTab] = useState(deepLink.tab === 'requests' ? 'requests' : 'manifest');
+  const [checkinId, setCheckinId] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('wheelz_checkin');
+    } catch {
+      return null;
+    }
+  });
+  const [role, setRole] = useState(null); // 'admin' | 'operator'
+  const [liveOfferings, setLiveOfferings] = useState(null);
+  const [changeRequests, setChangeRequests] = useState([]);
+  const [draftNote, setDraftNote] = useState('');
+  const [portalNotice, setPortalNotice] = useState({ type: '', text: '' });
+  const [portalBusy, setPortalBusy] = useState('');
+  const [waiverSign, setWaiverSign] = useState(() =>
+    deepLink.waiverId && deepLink.waiverToken ? { id: deepLink.waiverId, token: deepLink.waiverToken } : null
+  );
+  const [waiverReviewId, setWaiverReviewId] = useState(null);
   const t = I18N[lang] || I18N.en;
 
   const [bookings, setBookings] = useState(() => {
@@ -2356,22 +2014,96 @@ export default function WheelzApp() {
     }
   }, [lang]);
 
-  const activeWaiverBooking = useMemo(
-    () => bookings.find((b) => b.id === activeWaiverBookingId) || null,
-    [bookings, activeWaiverBookingId]
+  useEffect(() => {
+    if (deepLink.waiverId) window.history.replaceState({}, '', window.location.pathname);
+  }, [deepLink.waiverId]);
+
+  // Storefront shows the live catalog — the same prices the server charges
+  useEffect(() => {
+    fetchCatalog()
+      .then((d) => {
+        setLiveOfferings(d.offerings);
+        setConfig((prev) => ({ ...prev, offerings: d.offerings }));
+      })
+      .catch(() => {});
+  }, []);
+
+  const waiverReviewBooking = useMemo(() => bookings.find((b) => b.id === waiverReviewId) || null, [bookings, waiverReviewId]);
+
+  // Edits in "Pricing & Offerings" are a draft until published (admin) or approved (operator suggestion)
+  const draftChanges = useMemo(
+    () => (liveOfferings ? describeCatalogChanges(liveOfferings, config.offerings) : []),
+    [liveOfferings, config.offerings]
   );
 
-  const handleSaveWaiver = (bookingId, waiverRecord) => {
-    setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, waiverRecord } : b)));
+  const notify = (type, text) => {
+    setPortalNotice({ type, text });
+    if (type === 'ok') setTimeout(() => setPortalNotice((n) => (n.text === text ? { type: '', text: '' } : n)), 5000);
   };
 
-  const handleToggleDockVerify = (bookingId) => {
+  const runPortalAction = async (key, action, payload) => {
+    setPortalBusy(key);
+    try {
+      return await portalAction(operatorSession.access_token, action, payload);
+    } catch (err) {
+      notify('error', err.message);
+      return null;
+    } finally {
+      setPortalBusy('');
+    }
+  };
+
+  const applyLiveCatalog = (offerings) => {
+    setLiveOfferings(offerings);
+    setConfig((prev) => ({ ...prev, offerings }));
+  };
+
+  const handlePublishDraft = async () => {
+    const res = await runPortalAction('publish', 'publishCatalog', { offerings: config.offerings });
+    if (!res) return;
+    applyLiveCatalog(res.catalog.offerings);
+    notify('ok', 'Published. Customers now see and pay the new prices.');
+  };
+
+  const handleSubmitDraft = async () => {
+    const res = await runPortalAction('suggest', 'suggestChanges', { offerings: config.offerings, note: draftNote });
+    if (!res) return;
+    setChangeRequests((prev) => [res.request, ...prev]);
+    setDraftNote('');
+    applyLiveCatalog(liveOfferings);
+    notify('ok', 'Sent to the admins for approval. You will get an email when they decide.');
+  };
+
+  const handleDiscardDraft = () => liveOfferings && applyLiveCatalog(liveOfferings);
+
+  const handleReviewRequest = async (requestId, decision, note) => {
+    const res = await runPortalAction(`review-${requestId}`, 'reviewRequest', { requestId, decision, note });
+    if (!res) return;
+    setChangeRequests((prev) => prev.map((r) => (r.id === requestId ? res.request : r)));
+    if (res.catalog) applyLiveCatalog(res.catalog.offerings);
+    notify('ok', decision === 'approve' ? 'Approved and published.' : 'Request declined.');
+  };
+
+  const handleToggleDockVerify = async (waiverId, verified) => {
+    const res = await runPortalAction(waiverId, 'verifyDock', { waiverId, verified });
+    if (!res) return;
+    const stamp = verified ? { dockVerifiedAt: new Date().toISOString(), dockVerifiedBy: operatorSession.user?.email } : { dockVerifiedAt: null, dockVerifiedBy: null };
     setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id !== bookingId || !b.waiverRecord) return b;
-        return { ...b, waiverRecord: { ...b.waiverRecord, dockVerified: !b.waiverRecord.dockVerified } };
-      })
+      prev.map((b) => ({ ...b, waivers: (b.waivers || []).map((w) => (w.id === waiverId ? { ...w, ...stamp } : w)) }))
     );
+  };
+
+  const handleWaiverSigned = (summary) => {
+    setBookings((prev) => prev.map((b) => (b.id === summary.id ? { ...b, waiversSigned: summary.signedCount } : b)));
+  };
+
+  const clearCheckin = () => {
+    setCheckinId(null);
+    try {
+      window.sessionStorage.removeItem('wheelz_checkin');
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const handleDeleteOffering = (offeringId) => {
@@ -2434,8 +2166,8 @@ export default function WheelzApp() {
     setConfig((prev) => ({ ...prev, offerings: [...prev.offerings, created] }));
     setNewTitleEn('');
     setNewHighlightEn('');
-    setTemplateAddedBanner(`Added "${created.titleEn}" to live storefront!`);
-    setTimeout(() => setTemplateAddedBanner(''), 3500);
+    setTemplateAddedBanner(`Added "${created.titleEn}" to your draft. ${role === 'admin' ? 'Publish' : 'Submit'} it at the top to go live.`);
+    setTimeout(() => setTemplateAddedBanner(''), 5000);
   };
 
   const embedSnippet = `<!-- Wheelz Coastal Tours & Rentals Widget -->
@@ -2459,15 +2191,22 @@ export default function WheelzApp() {
     }
   };
 
-  // Load real paid bookings from Supabase once an operator is signed in
+  // Load bookings, waivers, catalog and change requests once an operator is signed in
   const loadLiveBookings = async () => {
     if (!operatorSession) return;
     setLiveStatus((s) => ({ ...s, loading: true, error: '' }));
     try {
-      const live = await fetchLiveBookings(operatorSession.access_token);
-      setBookings((prev) =>
-        live.map((b) => ({ ...b, waiverRecord: prev.find((p) => p.id === b.id)?.waiverRecord ?? null }))
+      const data = await fetchPortal(operatorSession.access_token);
+      setRole(data.role);
+      setBookings(data.bookings);
+      setChangeRequests(data.requests);
+      // Keep an unsaved draft; otherwise show the latest live catalog
+      setConfig((prev) =>
+        !liveOfferings || JSON.stringify(prev.offerings) === JSON.stringify(liveOfferings)
+          ? { ...prev, offerings: data.catalog.offerings }
+          : prev
       );
+      setLiveOfferings(data.catalog.offerings);
       setLiveStatus({ loading: false, error: '', loadedAt: new Date() });
     } catch (err) {
       if (err.code === 403) {
@@ -2485,13 +2224,35 @@ export default function WheelzApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [operatorSession?.access_token, operatorMode]);
 
+  // A scanned check-in QR opens that booking's riders straight away
+  const checkinOpenedRef = useRef(false);
+  useEffect(() => {
+    if (checkinOpenedRef.current || !checkinId) return;
+    if (bookings.some((b) => b.id === checkinId && b.waivers)) {
+      checkinOpenedRef.current = true;
+      setWaiverReviewId(checkinId);
+      try {
+        window.sessionStorage.removeItem('wheelz_checkin'); // open once, not on every reload
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [checkinId, bookings]);
+
   const handleOperatorSignOut = async () => {
     await signOutOperator();
     setBookings([]);
+    setRole(null);
+    setChangeRequests([]);
     setOperatorMode(false);
   };
 
   const totalRevenue = useMemo(() => bookings.reduce((sum, b) => sum + b.totalAmount, 0), [bookings]);
+  const pendingRequests = changeRequests.filter((r) => r.status === 'pending').length;
+  const sortedBookings = useMemo(
+    () => (checkinId ? [...bookings].sort((a, b) => (a.id === checkinId ? -1 : b.id === checkinId ? 1 : 0)) : bookings),
+    [bookings, checkinId]
+  );
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#142324] flex flex-col justify-between">
@@ -2562,7 +2323,7 @@ export default function WheelzApp() {
               config={config}
               bookings={bookings}
               onCreateBooking={(b) => setBookings((prev) => [b, ...prev])}
-              onOpenWaiverModal={(id) => setActiveWaiverBookingId(id)}
+              onOpenWaiverModal={(ref) => setWaiverSign(ref)}
               affiliateId="direct"
               accentColor="#0F3D3E"
               lang={lang}
@@ -2575,23 +2336,38 @@ export default function WheelzApp() {
             <div className="bg-white p-5 rounded-3xl border-2 border-[#0F3D3E]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-widest text-[#D95D39]">Wheelz Back-Office</span>
-                <h2 className="font-display text-2xl font-bold text-[#0F3D3E]">Operator Command & Partner Widgets</h2>
+                <h2 className="font-display text-2xl font-bold text-[#0F3D3E]">Operator Portal</h2>
+                <div className="text-[11px] text-[#6E675F] mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span>{operatorSession.user?.email}</span>
+                  {role && (
+                    <span className={`font-bold uppercase px-2 py-0.5 rounded-full ${role === 'admin' ? 'bg-[#0F3D3E] text-white' : 'bg-[#FDF2EE] text-[#9B3B21]'}`}>
+                      {role === 'admin' ? 'Admin' : 'Operator'}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div className="inline-flex bg-[#FAF8F5] p-1 rounded-full border border-[#E7E2D8]">
+              <div className="inline-flex flex-wrap bg-[#FAF8F5] p-1 rounded-2xl sm:rounded-full border border-[#E7E2D8]">
                 <button
                   type="button"
                   onClick={() => setOperatorTab('manifest')}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'manifest' ? 'bg-[#0F3D3E] text-white' : 'text-[#5C564E]'}`}
                 >
-                  Manifest ({bookings.length})
+                  Bookings ({bookings.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setOperatorTab('params')}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'params' ? 'bg-[#0F3D3E] text-white' : 'text-[#5C564E]'}`}
                 >
-                  Pricing & Templates
+                  Pricing & Offerings{draftChanges.length > 0 ? ' •' : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOperatorTab('requests')}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'requests' ? 'bg-[#0F3D3E] text-white' : 'text-[#5C564E]'}`}
+                >
+                  {role === 'admin' ? 'Approvals' : 'My Suggestions'}{pendingRequests > 0 ? ` (${pendingRequests})` : ''}
                 </button>
                 <button
                   type="button"
@@ -2603,11 +2379,24 @@ export default function WheelzApp() {
               </div>
             </div>
 
+            {portalNotice.text && (
+              <div
+                className={`p-3 rounded-xl border-2 text-xs font-bold flex items-center justify-between gap-3 ${
+                  portalNotice.type === 'error' ? 'bg-[#FDF2EE] border-[#D95D39] text-[#9B3B21]' : 'bg-[#F2F7F6] border-[#2A7B6F] text-[#0F3D3E]'
+                }`}
+              >
+                <span>{portalNotice.text}</span>
+                <button type="button" onClick={() => setPortalNotice({ type: '', text: '' })} className="cursor-pointer" aria-label="Dismiss">
+                  ✕
+                </button>
+              </div>
+            )}
+
             {operatorTab === 'manifest' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6E675F]">
                   <span>
-                    Live paid bookings • signed in as <strong className="text-[#142324]">{operatorSession.user?.email}</strong>
+                    Live paid bookings
                     {liveStatus.loadedAt && ` • updated ${liveStatus.loadedAt.toLocaleTimeString()}`}
                   </span>
                   <button
@@ -2632,68 +2421,74 @@ export default function WheelzApp() {
                     <div className="font-display text-2xl font-bold text-[#2A7B6F] tabular-nums mt-1">${totalRevenue.toFixed(2)}</div>
                   </div>
                   <div className="col-span-2 sm:col-span-1 bg-white p-4 rounded-2xl border-2 border-[#D95D39]/30">
-                    <div className="text-[11px] font-bold uppercase text-[#6E675F]">Waivers Signed</div>
+                    <div className="text-[11px] font-bold uppercase text-[#6E675F]">Waivers Complete</div>
                     <div className="font-display text-2xl font-bold text-[#D95D39] tabular-nums mt-1">
-                      {bookings.filter((b) => Boolean(b.waiverRecord)).length} / {bookings.length}
+                      {bookings.filter((b) => (b.waivers || []).length >= b.quantity).length} / {bookings.length}
                     </div>
                   </div>
                 </div>
 
+                {bookings.length === 0 && !liveStatus.loading && (
+                  <div className="p-6 rounded-2xl border border-dashed border-[#D8D1C5] text-center text-xs text-[#6E675F]">No paid bookings yet.</div>
+                )}
+
                 <div className="space-y-2.5">
-                  {bookings.map((b) => {
-                    const wr = b.waiverRecord;
+                  {sortedBookings.map((b) => {
+                    const waivers = b.waivers || [];
+                    const signed = waivers.length;
+                    const verified = waivers.filter((w) => w.dockVerifiedAt).length;
+                    const isCheckin = b.id === checkinId;
                     return (
-                      <div key={b.id} className="bg-white p-4 rounded-2xl border-2 border-[#E7E2D8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div
+                        key={b.id}
+                        className={`bg-white p-4 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                          isCheckin ? 'border-[#D95D39] shadow-md' : 'border-[#E7E2D8]'
+                        }`}
+                      >
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
+                            {isCheckin && (
+                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#D95D39] text-white">
+                                Scanned check-in{' '}
+                                <button type="button" onClick={clearCheckin} className="ml-1 cursor-pointer" aria-label="Clear check-in">
+                                  ✕
+                                </button>
+                              </span>
+                            )}
                             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#FAF8F5] border border-[#E7E2D8]">{b.id}</span>
                             <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FDF2EE] text-[#D95D39]">{b.affiliateId}</span>
-                            {b.cardLast4 && (
-                              <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#FAF8F5] text-[#142324] border border-[#D8D1C5]">
-                                •••• {b.cardLast4}
-                              </span>
-                            )}
-                            {wr ? (
-                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F2F7F6] text-[#0F3D3E] border border-[#C8DEDB]">
-                                Waiver & ID ({wr.waiverVersion})
-                              </span>
-                            ) : (
-                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF8F5] text-[#6E675F] border border-[#E7E2D8]">
-                                Pending ID & Waiver
-                              </span>
-                            )}
-                            {wr?.dockVerified && (
-                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#2A7B6F] text-white">
-                                Dock Verified
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                signed >= b.quantity ? 'bg-[#F2F7F6] text-[#0F3D3E] border-[#C8DEDB]' : 'bg-[#FAF8F5] text-[#6E675F] border-[#E7E2D8]'
+                              }`}
+                            >
+                              Waivers {signed}/{b.quantity}
+                            </span>
+                            {signed > 0 && (
+                              <span
+                                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                                  verified >= b.quantity ? 'bg-[#2A7B6F] text-white' : 'bg-[#FAF8F5] text-[#6E675F] border border-[#E7E2D8]'
+                                }`}
+                              >
+                                Dock verified {verified}/{b.quantity}
                               </span>
                             )}
                           </div>
-                          <div className="font-bold text-sm">{b.guestName} <span className="font-normal text-xs text-[#6E675F]">({b.guestEmail})</span></div>
+                          <div className="font-bold text-sm">
+                            {b.guestName} <span className="font-normal text-xs text-[#6E675F]">({b.guestEmail}{b.guestPhone ? ` • ${b.guestPhone}` : ''})</span>
+                          </div>
                           <div className="text-xs text-[#5C564E] tabular-nums"><strong>{b.title}</strong> • {b.scheduleSummary} • Qty: {b.quantity}</div>
                         </div>
 
                         <div className="flex flex-wrap sm:flex-col items-end justify-between gap-2 shrink-0">
                           <div className="font-display text-lg font-bold text-[#0F3D3E] tabular-nums">${b.totalAmount.toFixed(2)}</div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setActiveWaiverBookingId(b.id)}
-                              className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-[#FAF8F5] hover:border-[#0F3D3E] text-[11px] font-bold text-[#142324] cursor-pointer"
-                            >
-                              {wr ? 'View ID & Waiver' : 'Capture ID & Waiver'}
-                            </button>
-                            {wr && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleDockVerify(b.id)}
-                                className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${
-                                  wr.dockVerified ? 'bg-[#F2F7F6] text-[#0F3D3E] border border-[#C8DEDB]' : 'bg-[#0F3D3E] text-white'
-                                }`}
-                              >
-                                {wr.dockVerified ? 'Unverify' : 'Verify ID at Dock'}
-                              </button>
-                            )}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setWaiverReviewId(b.id)}
+                            className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-[#FAF8F5] hover:border-[#0F3D3E] text-[11px] font-bold text-[#142324] cursor-pointer"
+                          >
+                            {signed > 0 ? 'View IDs & Waivers' : 'Waivers & Check-in'}
+                          </button>
                         </div>
                       </div>
                     );
@@ -2704,6 +2499,69 @@ export default function WheelzApp() {
 
             {operatorTab === 'params' && (
               <div className="bg-white p-6 rounded-3xl border-2 border-[#E7E2D8] space-y-6">
+                <div
+                  className={`p-4 rounded-2xl border-2 space-y-3 ${
+                    draftChanges.length ? 'bg-[#FDF2EE] border-[#D95D39]' : 'bg-[#F2F7F6] border-[#C8DEDB]'
+                  }`}
+                >
+                  {draftChanges.length === 0 ? (
+                    <div className="text-xs text-[#0F3D3E]">
+                      <strong>These are the live prices customers pay.</strong>{' '}
+                      {role === 'admin'
+                        ? 'Edit anything below, then publish it here.'
+                        : 'Edit anything below to suggest a change. An admin approves it before customers see it.'}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="text-xs font-bold text-[#9B3B21]">
+                        Unpublished changes ({draftChanges.length}). Customers still see the live prices.
+                      </div>
+                      <ul className="list-disc pl-5 text-xs text-[#142324] space-y-0.5">
+                        {draftChanges.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                      {role !== 'admin' && (
+                        <input
+                          type="text"
+                          value={draftNote}
+                          onChange={(e) => setDraftNote(e.target.value)}
+                          placeholder="Why this change? (optional note for the admins)"
+                          className="w-full px-3 py-2 rounded-xl border border-[#D8D1C5] bg-white text-xs"
+                        />
+                      )}
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDiscardDraft}
+                          className="px-4 py-2 rounded-full border border-[#D8D1C5] bg-white text-xs font-bold text-[#5C564E] cursor-pointer"
+                        >
+                          Discard
+                        </button>
+                        {role === 'admin' ? (
+                          <button
+                            type="button"
+                            onClick={handlePublishDraft}
+                            disabled={portalBusy === 'publish'}
+                            className="px-4 py-2 rounded-full bg-[#0F3D3E] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                          >
+                            {portalBusy === 'publish' ? 'Publishing…' : 'Publish live'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleSubmitDraft}
+                            disabled={portalBusy === 'suggest'}
+                            className="px-4 py-2 rounded-full bg-[#D95D39] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                          >
+                            {portalBusy === 'suggest' ? 'Sending…' : 'Submit for admin approval'}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
                 <form onSubmit={handleCreateOfferingFromTemplate} className="p-5 rounded-2xl bg-[#FAF8F5] border-2 border-[#0F3D3E]/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
@@ -2787,7 +2645,7 @@ export default function WheelzApp() {
                     )}
                     <div className="sm:col-span-4 flex items-end">
                       <button type="submit" className="w-full py-2.5 px-4 rounded-xl bg-[#0F3D3E] text-white font-bold text-xs cursor-pointer">
-                        + Publish to Storefront
+                        + Add to Draft
                       </button>
                     </div>
                   </div>
@@ -2946,6 +2804,31 @@ export default function WheelzApp() {
               </div>
             )}
 
+            {operatorTab === 'requests' && (
+              <div className="space-y-3">
+                <div className="text-[11px] text-[#6E675F]">
+                  {role === 'admin'
+                    ? 'Operator suggestions. Approving one publishes it to the live storefront right away.'
+                    : 'Changes you suggested and what the admins decided.'}
+                </div>
+                {changeRequests.length === 0 && (
+                  <div className="p-6 rounded-2xl border border-dashed border-[#D8D1C5] bg-white text-center text-xs text-[#6E675F]">
+                    {role === 'admin' ? 'No suggestions yet.' : 'No suggestions yet. Edit prices or add an offering under Pricing & Offerings.'}
+                  </div>
+                )}
+                {changeRequests.map((r) => (
+                  <ChangeRequestCard
+                    key={r.id}
+                    request={r}
+                    isAdmin={role === 'admin'}
+                    liveOfferings={liveOfferings}
+                    busy={portalBusy === `review-${r.id}`}
+                    onReview={handleReviewRequest}
+                  />
+                ))}
+              </div>
+            )}
+
             {operatorTab === 'embed' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 <div className="lg:col-span-5 bg-white p-5 rounded-3xl border-2 border-[#E7E2D8] space-y-4">
@@ -3035,7 +2918,7 @@ export default function WheelzApp() {
                     config={config}
                     bookings={bookings}
                     onCreateBooking={(b) => setBookings((prev) => [b, ...prev])}
-                    onOpenWaiverModal={(id) => setActiveWaiverBookingId(id)}
+                    onOpenWaiverModal={(ref) => setWaiverSign(ref)}
                     affiliateId={affiliateSlug || 'descubre-catano'}
                     accentColor={widgetAccent}
                     lang={lang}
@@ -3062,12 +2945,27 @@ export default function WheelzApp() {
         </div>
       </footer>
 
-      {activeWaiverBooking && (
-        <WaiverIdModal
-          booking={activeWaiverBooking}
+      {waiverSign && (
+        <WaiverSignModal
+          key={`${waiverSign.id}-${waiverSign.token}`}
+          bookingId={waiverSign.id}
+          token={waiverSign.token}
           lang={lang}
-          onClose={() => setActiveWaiverBookingId(null)}
-          onSaveWaiver={handleSaveWaiver}
+          onClose={() => {
+            setWaiverSign(null);
+            if (operatorMode && operatorSession) loadLiveBookings();
+          }}
+          onSigned={handleWaiverSigned}
+        />
+      )}
+
+      {waiverReviewBooking && !waiverSign && (
+        <WaiverReviewModal
+          booking={waiverReviewBooking}
+          busyId={portalBusy}
+          onClose={() => setWaiverReviewId(null)}
+          onToggleVerify={handleToggleDockVerify}
+          onSignAtDock={() => setWaiverSign({ id: waiverReviewBooking.id, token: waiverReviewBooking.waiverToken })}
         />
       )}
     </div>

@@ -89,3 +89,62 @@ alter table public.bookings enable row level security;
 -- The browser roles (anon, authenticated) intentionally get nothing.
 grant usage on schema public to service_role;
 grant select, insert, update, delete on table public.bookings to service_role;
+
+-- ============================================================================
+-- WAIVERS, ID PHOTOS, CATALOG & CHANGE REQUESTS (safe to re-run)
+-- ============================================================================
+
+-- Private link token for each booking's waiver form
+alter table public.bookings add column if not exists waiver_token text;
+
+-- One row per rider who signs (a booking for 4 guests collects 4 waivers)
+create table if not exists public.booking_waivers (
+  id                uuid primary key default gen_random_uuid(),
+  booking_id        text not null references public.bookings(id) on delete cascade,
+  created_at        timestamptz not null default now(),
+  signer_name       text not null,
+  waiver_version    text not null,
+  lang              text not null default 'en',
+  terms_text        text not null,          -- exact wording the rider agreed to
+  signature_path    text not null,          -- file in the private "waivers" bucket
+  id_photo_path     text not null,          -- file in the private "waivers" bucket
+  ip_address        text,
+  user_agent        text,
+  dock_verified_at  timestamptz,
+  dock_verified_by  text
+);
+create index if not exists booking_waivers_booking_idx on public.booking_waivers (booking_id);
+
+-- Live offerings + prices (one row, id = 'live'). Empty until an admin first publishes.
+create table if not exists public.catalog (
+  id          text primary key,
+  offerings   jsonb not null,
+  updated_at  timestamptz not null default now(),
+  updated_by  text
+);
+
+-- Operator suggestions waiting for admin approval
+create table if not exists public.change_requests (
+  id                 uuid primary key default gen_random_uuid(),
+  created_at         timestamptz not null default now(),
+  requested_by       text not null,
+  note               text,
+  summary            jsonb not null default '[]'::jsonb,
+  proposed_offerings jsonb not null,
+  status             text not null default 'pending' check (status in ('pending','approved','rejected')),
+  reviewed_by        text,
+  reviewed_at        timestamptz,
+  review_note        text
+);
+
+alter table public.booking_waivers enable row level security;
+alter table public.catalog         enable row level security;
+alter table public.change_requests enable row level security;
+grant select, insert, update, delete on table public.booking_waivers to service_role;
+grant select, insert, update, delete on table public.catalog         to service_role;
+grant select, insert, update, delete on table public.change_requests to service_role;
+
+-- Private storage bucket for ID photos + signatures (max 5 MB, images only)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('waivers', 'waivers', false, 5242880, array['image/png', 'image/jpeg', 'image/webp'])
+on conflict (id) do update set public = false;

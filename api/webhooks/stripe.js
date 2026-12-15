@@ -2,7 +2,9 @@
 // Stripe calls this after a payment succeeds or fails. This is the ONLY place a
 // booking becomes "paid" and the only place confirmation emails are sent.
 import { stripe, supabase } from '../../server/clients.js';
+import crypto from 'node:crypto';
 import { sendConfirmationEmails } from '../../server/emails.js';
+import { siteOrigin } from '../../server/links.js';
 
 export async function POST(request) {
   const signature = request.headers.get('stripe-signature');
@@ -37,7 +39,12 @@ export async function POST(request) {
 
       // Send emails once. If Resend fails we return 500 so Stripe retries later.
       if (!booking.confirmation_email_sent_at) {
-        const sent = await sendConfirmationEmails(booking);
+        if (!booking.waiver_token) {
+          // Bookings made before waivers existed get a waiver link now
+          booking.waiver_token = crypto.randomBytes(18).toString('base64url');
+          await supabase.from('bookings').update({ waiver_token: booking.waiver_token }).eq('id', bookingId);
+        }
+        const sent = await sendConfirmationEmails(booking, siteOrigin(request));
         if (sent) {
           await supabase
             .from('bookings')

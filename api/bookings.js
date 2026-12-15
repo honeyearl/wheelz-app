@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { stripe, supabase } from '../server/clients.js';
 import { buildQuote, BookingError } from '../server/pricing.js';
 import { assertCapacity } from '../server/capacity.js';
+import { getCatalog } from '../server/catalog.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -32,10 +33,12 @@ export async function POST(request) {
     if (!guestName) throw new BookingError('Please enter your name');
     if (!EMAIL_RE.test(guestEmail)) throw new BookingError('Please enter a valid email');
 
-    const quote = buildQuote(body);
+    const { offerings } = await getCatalog();
+    const quote = buildQuote(body, offerings);
     await assertCapacity(body.offeringId, quote);
 
     const bookingId = newBookingId();
+    const waiverToken = crypto.randomBytes(18).toString('base64url'); // private link for the waiver form
     const amountInCents = Math.round(quote.totalAmount * 100);
 
     // 1. Create the PaymentIntent (charged only when the customer confirms on the page)
@@ -74,7 +77,8 @@ export async function POST(request) {
       total_amount: quote.totalAmount,
       affiliate_id: affiliateId,
       payment_intent_id: paymentIntent.id,
-      payment_status: 'pending_payment'
+      payment_status: 'pending_payment',
+      waiver_token: waiverToken
     });
 
     if (dbError) {
@@ -87,6 +91,7 @@ export async function POST(request) {
     return Response.json({
       ok: true,
       bookingId,
+      waiverToken,
       clientSecret: paymentIntent.client_secret,
       title: quote.title,
       meetingPoint: quote.offering.meetingPoint,

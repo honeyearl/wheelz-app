@@ -91,8 +91,9 @@ Copy its signing secret into Vercel `STRIPE_WEBHOOK_SECRET` → Redeploy.
 4. Redeploy, make one small real booking, refund it in Stripe.
 
 ## Changing prices
-The admin panel only changes what the page displays. What customers are charged comes from
-`server/catalog.js`. Update both (or move the catalog into Supabase later).
+Prices and offerings live in the Supabase `catalog` table. Until an admin publishes for the
+first time, the defaults in `shared/catalog.js` apply. Checkout always charges the published
+catalog, so the storefront and Stripe always match.
 
 ## Operator Portal sign-in
 
@@ -109,8 +110,27 @@ Setup (one time):
    VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
    OPERATOR_ALLOWED_EMAILS=jkhalif@kreschpr.com,akresch@kreschpr.com,nveintimilla@kreschpr.com,kevin.ortiz@vcm-pr.com
    ```
-   Plain text, comma-separated, no spaces. To add or remove an admin, edit this list and redeploy.
+   Plain text, comma-separated, no spaces. To add or remove an operator, edit this list and redeploy.
 2. Supabase → Authentication → URL Configuration:
    - Site URL: `https://YOUR-DOMAIN`
    - Redirect URLs: add `https://YOUR-DOMAIN/**` and `http://localhost:3000/**`
 3. Test: click "Operator Portal" in the footer, enter an allowed email, open the link.
+
+## Roles: admin vs operator
+- `ADMIN_EMAILS` (comma-separated) = admins. They see everything, publish price and offering
+  changes live, approve or decline suggestions, and verify IDs at the dock.
+- Everyone else in `OPERATOR_ALLOWED_EMAILS` = operators. They see the bookings dashboard and
+  waivers, verify IDs at the dock, and can only submit suggestions (price changes, new
+  offerings). Admins get an email for each suggestion, and the operator gets an email with the decision.
+
+## Waivers, ID uploads and signatures
+1. Re-run `supabase/schema.sql` in the SQL Editor. It is safe to re-run, and it adds `waiver_token`,
+   the `booking_waivers`, `catalog` and `change_requests` tables, and a private `waivers` storage bucket.
+2. Add `PUBLIC_SITE_URL=https://YOUR-DOMAIN` in Vercel. Email links and QR codes use it.
+3. Flow: the confirmation email has a "Sign waiver" button plus a check-in QR code. Each rider
+   opens the link, uploads a photo of their ID, accepts the terms and signs. The rider (or
+   booking contact) gets a copy, and operators get an alert showing progress (for example, 1 of 2 signed).
+4. At the dock: scan the QR code (it opens the portal on that booking). Then compare the ID photo,
+   click "Mark ID verified at dock" or "Sign a rider here" for anyone who has not signed yet.
+5. ID photos and signatures are private and are only shown to signed-in staff through
+   1-hour links.

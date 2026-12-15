@@ -1,0 +1,177 @@
+// Default offerings (used until an admin publishes a catalog to Supabase).
+// Shared by the storefront and the server so prices can never drift apart.
+const createFee = (id, name, amount, refundable = false, active = true) => ({ id, name, amount, refundable, active });
+
+export const DEFAULT_OFFERINGS = [
+  {
+    id: 'tour-catano',
+    type: 'fixed_slot_activity',
+    titleEn: 'Cataño Waterfront Guided Scooter Tour',
+    titleEs: 'Tour Guiado en Scooter • Malecón de Cataño',
+    durationEn: '90 mins',
+    durationEs: '90 mins',
+    pricePerGuest: 89,
+    maxCapacityPerSlot: 8,
+    meetingPoint: 'Cataño Waterfront • Pier 2 Kiosk',
+    highlightEn: 'Guided electric scooter ride & safety briefing along the bayfront boardwalk and murals.',
+    highlightEs: 'Recorrido guiado en scooter eléctrico y orientación de seguridad por el malecón y murales.',
+    badgeEn: 'Guided Scooter',
+    badgeEs: 'Scooter Guiado',
+    visualGradient: 'linear-gradient(135deg, #0F3D3E 0%, #1C5D5E 55%, #2D7A78 100%)',
+    tagPattern: 'CATAÑO SCOOTER RIDE',
+    fees: [
+      createFee('fee-cat-1', 'Security Deposit', 50, true, false),
+      createFee('fee-cat-2', 'Damage Waiver', 15, false, false)
+    ]
+  },
+  {
+    id: 'tour-osj',
+    type: 'fixed_slot_activity',
+    titleEn: 'Old San Juan Historic Guided Scooter Tour',
+    titleEs: 'Tour Guiado en Scooter • Viejo San Juan',
+    durationEn: '90 mins',
+    durationEs: '90 mins',
+    pricePerGuest: 89,
+    maxCapacityPerSlot: 8,
+    meetingPoint: 'Old San Juan Pier 1 Plaza',
+    highlightEn: 'Guided electric scooter ride & safety briefing past historic fortress walls and pastel plazas.',
+    highlightEs: 'Recorrido guiado en scooter eléctrico y orientación de seguridad por las murallas y plazas históricas.',
+    badgeEn: 'Guided Scooter',
+    badgeEs: 'Scooter Guiado',
+    visualGradient: 'linear-gradient(135deg, #9B3B21 0%, #D95D39 60%, #E68A5C 100%)',
+    tagPattern: 'OSJ SCOOTER RIDE',
+    fees: [
+      createFee('fee-osj-1', 'Security Deposit', 50, true, false),
+      createFee('fee-osj-2', 'Damage Waiver', 15, false, false)
+    ]
+  },
+  {
+    id: 'tour-joint',
+    type: 'multi_leg_bundle',
+    titleEn: 'Cataño + Old San Juan Joint Guided Scooter Tour',
+    titleEs: 'Tour Combinado en Scooter Cataño + Viejo San Juan',
+    durationEn: '3.5 hours',
+    durationEs: '3.5 horas',
+    pricePerGuest: 133.5,
+    maxCapacityPerSlot: 8,
+    meetingPoint: 'Cataño Ferry Terminal / Old San Juan Pier 1',
+    highlightEn: 'Includes ferry ride plus two guided electric scooter rides (Cataño waterfront + Old San Juan) with independent scheduling.',
+    highlightEs: 'Incluye viaje en ferry más dos recorridos guiados en scooter eléctrico (malecón de Cataño + Viejo San Juan) con horario independiente.',
+    badgeEn: 'Ferry + 2 Guided Rides',
+    badgeEs: 'Ferry + 2 Tours Guiados',
+    visualGradient: 'linear-gradient(135deg, #0F3D3E 0%, #1E4E5F 48%, #D95D39 100%)',
+    tagPattern: 'CROSS-BAY SCOOTERS',
+    fees: [
+      createFee('fee-jnt-1', 'Security Deposit', 75, true, false),
+      createFee('fee-jnt-2', 'Damage Waiver', 20, false, false)
+    ]
+  },
+  {
+    id: 'rental-scooter',
+    type: 'duration_rental',
+    titleEn: 'Stand-Alone Scooter Rental',
+    titleEs: 'Alquiler Independiente de Scooter',
+    durationEn: 'Hourly or Multi-Day',
+    durationEs: 'Por Hora o Multi-Día',
+    hourlyRate: 25,
+    firstDayRate: 125,
+    additionalDayRate: 75,
+    maxFleetCount: 12,
+    meetingPoint: 'Wheelz Cataño Hub (Waterfront)',
+    highlightEn: '$25/hr under 24h • $125 for 24h (1 day) • +$75 each additional day.',
+    highlightEs: '$25/hr (<24h) • $125 por 24h (1 día) • +$75 cada día adicional.',
+    badgeEn: 'Flexible Duration',
+    badgeEs: 'Duración Flexible',
+    visualGradient: 'linear-gradient(135deg, #2C3639 0%, #3F4E4F 55%, #A27B5C 100%)',
+    tagPattern: 'FREEDOM RIDE',
+    fees: [
+      createFee('fee-rnt-1', 'Security Deposit', 100, true, true),
+      createFee('fee-rnt-2', 'Damage Waiver', 19, false, true)
+    ]
+  }
+];
+
+// ---------------------------------------------------------------------------
+// Catalog validation (server uses this before saving; anything unknown is dropped)
+// ---------------------------------------------------------------------------
+export const OFFERING_TYPES = ['fixed_slot_activity', 'multi_leg_bundle', 'duration_rental', 'open_day_pass'];
+const TEXT_FIELDS = ['titleEn', 'titleEs', 'durationEn', 'durationEs', 'meetingPoint', 'highlightEn', 'highlightEs', 'badgeEn', 'badgeEs', 'tagPattern'];
+const NUMBER_FIELDS = ['pricePerGuest', 'maxCapacityPerSlot', 'hourlyRate', 'firstDayRate', 'additionalDayRate', 'maxFleetCount'];
+const ID_RE = /^[a-z0-9-]{1,60}$/;
+const GRADIENT_RE = /^[#0-9a-zA-Z(),.%\s-]{0,200}$/;
+
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= 100000 ? Math.round(n * 100) / 100 : 0;
+};
+const text = (v, max = 300) => String(v ?? '').trim().slice(0, max);
+
+// Validation errors are safe to show to the portal user
+const invalid = (message) => Object.assign(new Error(message), { expose: true });
+
+/** Returns a clean offerings array, or throws Error with a readable message. */
+export function sanitizeOfferings(input) {
+  if (!Array.isArray(input) || input.length === 0) throw invalid('At least one offering is required');
+  if (input.length > 50) throw invalid('Too many offerings');
+  const seen = new Set();
+  return input.map((o, i) => {
+    const id = String(o?.id || '');
+    if (!ID_RE.test(id)) throw invalid(`Offering #${i + 1} has an invalid id`);
+    if (seen.has(id)) throw invalid(`Duplicate offering id: ${id}`);
+    seen.add(id);
+    if (!OFFERING_TYPES.includes(o.type)) throw invalid(`Offering ${id} has an invalid type`);
+    const clean = { id, type: o.type };
+    for (const f of TEXT_FIELDS) clean[f] = text(o[f]);
+    for (const f of NUMBER_FIELDS) clean[f] = num(o[f]);
+    if (!clean.titleEn) throw invalid(`Offering ${id} needs an English title`);
+    clean.titleEs = clean.titleEs || clean.titleEn;
+    clean.visualGradient = GRADIENT_RE.test(o.visualGradient || '') ? o.visualGradient : '';
+    clean.fees = (Array.isArray(o.fees) ? o.fees : []).slice(0, 10).map((f, j) => ({
+      id: ID_RE.test(String(f?.id || '')) ? f.id : `fee-${id}-${j + 1}`,
+      name: text(f?.name, 80) || 'Fee',
+      amount: num(f?.amount),
+      refundable: Boolean(f?.refundable),
+      active: Boolean(f?.active)
+    }));
+    return clean;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Human-readable summary of what changed between two catalogs
+// ---------------------------------------------------------------------------
+const LABELS = {
+  pricePerGuest: 'price / guest', maxCapacityPerSlot: 'spots / slot', hourlyRate: 'hourly rate',
+  firstDayRate: 'day-1 rate', additionalDayRate: 'extra-day rate', maxFleetCount: 'fleet size',
+  titleEn: 'title (EN)', titleEs: 'title (ES)', highlightEn: 'description (EN)', highlightEs: 'description (ES)',
+  meetingPoint: 'meeting point'
+};
+const MONEY = new Set(['pricePerGuest', 'hourlyRate', 'firstDayRate', 'additionalDayRate']);
+const show = (k, v) => (MONEY.has(k) ? `$${Number(v || 0).toFixed(2)}` : `"${v ?? ''}"`);
+
+export function describeCatalogChanges(before = [], after = []) {
+  const lines = [];
+  const prev = new Map(before.map((o) => [o.id, o]));
+  const next = new Map(after.map((o) => [o.id, o]));
+  for (const o of after) {
+    const old = prev.get(o.id);
+    if (!old) {
+      lines.push(`New offering: ${o.titleEn}`);
+      continue;
+    }
+    for (const k of Object.keys(LABELS)) {
+      if ((old[k] ?? '') !== (o[k] ?? '') && !(old[k] == null && o[k] === 0)) {
+        lines.push(`${o.titleEn}: ${LABELS[k]} ${show(k, old[k])} → ${show(k, o[k])}`);
+      }
+    }
+    const feeKey = (f) => `${f.name}|${f.amount}|${f.refundable}|${f.active}`;
+    const oldFees = (old.fees || []).map(feeKey).join(',');
+    const newFees = (o.fees || []).map(feeKey).join(',');
+    if (oldFees !== newFees) {
+      const fmt = (fees) => (fees || []).filter((f) => f.active).map((f) => `${f.name} $${Number(f.amount).toFixed(2)}`).join(', ') || 'none';
+      lines.push(`${o.titleEn}: active fees ${fmt(old.fees)} → ${fmt(o.fees)}`);
+    }
+  }
+  for (const o of before) if (!next.has(o.id)) lines.push(`Removed offering: ${o.titleEn}`);
+  return lines;
+}
