@@ -73,6 +73,9 @@ alter table public.bookings add column if not exists id_status                  
 alter table public.bookings add column if not exists created_at                 timestamptz default now();
 alter table public.bookings alter column payment_status set default 'pending_payment';
 
+-- Prices/tours live in server/catalog.js, so drop any old link to an offerings table.
+alter table public.bookings drop constraint if exists bookings_offering_id_fkey;
+
 create unique index if not exists bookings_payment_intent_idx on public.bookings (payment_intent_id);
 
 create index if not exists bookings_slot_idx on public.bookings (offering_id, booking_date, booking_time);
