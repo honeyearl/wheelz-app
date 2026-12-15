@@ -160,6 +160,7 @@ const changeList = (lines) => `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>
 
 export async function sendChangeRequestEmail({ request, changes, origin }) {
   const admins = adminEmails();
+  if (admins.length === 0) console.warn('Change request email skipped: ADMIN_EMAILS is empty in .env.local / Vercel');
   if (!emailConfigured() || admins.length === 0) return false;
   await send({
     to: admins,
