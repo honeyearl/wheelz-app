@@ -4,7 +4,11 @@ import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
-import { fetchCatalog, fetchPortal, portalAction } from './api.js';
+import { fetchCatalog, fetchPortal, portalAction, checkPartnerCode } from './api.js';
+import { captureReferral, savedReferral } from './referral.js';
+import PartnersPanel from './PartnersPanel.jsx';
+
+captureReferral(); // ?ref=CODE partner links, before anything reads the URL
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
 
 // Publishable key is safe in the browser. Set VITE_STRIPE_PUBLISHABLE_KEY in .env.local and Vercel.
@@ -94,15 +98,6 @@ function IconLock({ className = 'w-3.5 h-3.5' }) {
   );
 }
 
-function IconCopy({ className = 'w-3.5 h-3.5' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </svg>
-  );
-}
-
 function IconTrash({ className = 'w-3.5 h-3.5' }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -151,6 +146,9 @@ const I18N = {
     fullName: 'Full Name',
     emailLabel: 'Email (Boarding Pass & Receipt)',
     phoneLabel: 'Mobile (SMS / WhatsApp / RCS Alert)',
+    partnerCodeLabel: 'Partner code (optional)',
+    partnerOk: (name) => `Referred by ${name}`,
+    partnerBad: 'We could not find that code. You can still book without it.',
     wheelzPassTitle: 'Save details & create Wheelz Express Pass',
     wheelzPassDesc:
       'Zero password friction—sign in anytime via 1-tap magic link to view passes or reschedule rides.',
@@ -199,6 +197,9 @@ const I18N = {
     fullName: 'Nombre Completo',
     emailLabel: 'Correo Electrónico (Pase de Abordar)',
     phoneLabel: 'Teléfono Móvil (Alertas)',
+    partnerCodeLabel: 'Código de socio (opcional)',
+    partnerOk: (name) => `Referido por ${name}`,
+    partnerBad: 'No encontramos ese código. Puede reservar sin él.',
     wheelzPassTitle: 'Guardar datos y crear Wheelz Express Pass',
     wheelzPassDesc:
       'Sin contraseñas—accede con un enlace mágico para consultar tu pase o reprogramar tu salida.',
@@ -654,6 +655,25 @@ function WheelzBookingWidget({
   const [guestName, setGuestName] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
+  const [partnerCode, setPartnerCode] = useState(() => savedReferral());
+  const [partnerCheck, setPartnerCheck] = useState({ status: '', name: '' }); // '', 'ok', 'bad'
+
+  // Confirm a remembered or typed partner code so the customer sees who referred them
+  const verifyPartnerCode = async (code = partnerCode) => {
+    const c = code.trim();
+    if (!c) return setPartnerCheck({ status: '', name: '' });
+    try {
+      const { partner } = await checkPartnerCode(c);
+      setPartnerCode(partner.code);
+      setPartnerCheck({ status: 'ok', name: partner.name });
+    } catch {
+      setPartnerCheck({ status: 'bad', name: '' });
+    }
+  };
+  useEffect(() => {
+    if (partnerCode) verifyPartnerCode(partnerCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [createWheelzPass, setCreateWheelzPass] = useState(true);
   const [paymentSession, setPaymentSession] = useState(null);
   const [returnNotice, setReturnNotice] = useState('');
@@ -838,6 +858,7 @@ function WheelzBookingWidget({
       quantity,
       lang,
       affiliateId,
+      partnerCode: partnerCheck.status === 'ok' ? partnerCode : '',
       guestName: guestName.trim(),
       guestEmail: guestEmail.trim(),
       guestPhone: guestPhone.trim(),
@@ -1460,6 +1481,23 @@ function WheelzBookingWidget({
                 className="w-full px-4 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm"
               />
             </div>
+            <div>
+              <label className="block text-xs font-bold text-[#142324] mb-1">{t.partnerCodeLabel}</label>
+              <input
+                type="text"
+                placeholder="MARIA10"
+                value={partnerCode}
+                disabled={Boolean(paymentSession)}
+                onChange={(e) => {
+                  setPartnerCode(e.target.value.toUpperCase());
+                  setPartnerCheck({ status: '', name: '' });
+                }}
+                onBlur={() => verifyPartnerCode()}
+                className="w-full px-4 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm font-mono uppercase"
+              />
+              {partnerCheck.status === 'ok' && <p className="text-[11px] font-bold text-[#2A7B6F] mt-1">{t.partnerOk(partnerCheck.name)}</p>}
+              {partnerCheck.status === 'bad' && <p className="text-[11px] font-bold text-[#9B3B21] mt-1">{t.partnerBad}</p>}
+            </div>
           </div>
 
           <label
@@ -2076,6 +2114,28 @@ export default function WheelzApp() {
 
   const handleDiscardDraft = () => liveOfferings && applyLiveCatalog(liveOfferings);
 
+  const applyPartnerData = (data) => {
+    setPartners(data.partners);
+    setPayouts(data.payouts);
+  };
+
+  const handleSavePartner = async (partner, busyKey = 'partner-save') => {
+    const data = await runPortalAction(busyKey, 'savePartner', { partner });
+    if (!data) return false;
+    applyPartnerData(data);
+    notify('ok', partner.isNew ? `Partner ${partner.code} created. Copy their link below.` : 'Partner updated.');
+    return true;
+  };
+
+  const handleRecordPayout = async (partnerCode, expectedAmount, reference) => {
+    const data = await runPortalAction(`partner-${partnerCode}`, 'recordPayout', { partnerCode, expectedAmount, reference });
+    if (!data) return false;
+    applyPartnerData(data);
+    const emailed = partners.find((p) => p.code === partnerCode)?.email;
+    notify('ok', emailed ? 'Payment recorded. The partner was emailed a statement.' : 'Payment recorded.');
+    return true;
+  };
+
   const handleReviewRequest = async (requestId, decision, note) => {
     const res = await runPortalAction(`review-${requestId}`, 'reviewRequest', { requestId, decision, note });
     if (!res) return;
@@ -2116,10 +2176,8 @@ export default function WheelzApp() {
     });
   };
 
-  const [affiliateSlug, setAffiliateSlug] = useState('descubre-catano');
-  const [embedMode, setEmbedMode] = useState('inline');
-  const [widgetAccent, setWidgetAccent] = useState('#0F3D3E');
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [partners, setPartners] = useState([]);
+  const [payouts, setPayouts] = useState([]);
 
   const [newTemplateType, setNewTemplateType] = useState('fixed_slot_activity');
   const [newTitleEn, setNewTitleEn] = useState('');
@@ -2170,26 +2228,6 @@ export default function WheelzApp() {
     setTimeout(() => setTemplateAddedBanner(''), 5000);
   };
 
-  const embedSnippet = `<!-- Wheelz Coastal Tours & Rentals Widget -->
-<div id="wheelz-booking-root"
-  data-affiliate="${affiliateSlug}"
-  data-mode="${embedMode}"
-  data-accent="${widgetAccent}">
-</div>
-<script src="https://widget.descubrecatano.com/embed.js" async><\/script>`;
-
-  const handleCopySnippet = () => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(embedSnippet).catch(() => {});
-      }
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
-    }
-  };
 
   // Load bookings, waivers, catalog and change requests once an operator is signed in
   const loadLiveBookings = async () => {
@@ -2200,6 +2238,8 @@ export default function WheelzApp() {
       setRole(data.role);
       setBookings(data.bookings);
       setChangeRequests(data.requests);
+      setPartners(data.partners || []);
+      setPayouts(data.payouts || []);
       // Keep an unsaved draft; otherwise show the latest live catalog
       setConfig((prev) =>
         !liveOfferings || JSON.stringify(prev.offerings) === JSON.stringify(liveOfferings)
@@ -2369,13 +2409,15 @@ export default function WheelzApp() {
                 >
                   {role === 'admin' ? 'Approvals' : 'My Suggestions'}{pendingRequests > 0 ? ` (${pendingRequests})` : ''}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setOperatorTab('embed')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'embed' ? 'bg-[#0F3D3E] text-white' : 'text-[#5C564E]'}`}
-                >
-                  Partner Widget
-                </button>
+                {role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => setOperatorTab('partners')}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'partners' ? 'bg-[#0F3D3E] text-white' : 'text-[#5C564E]'}`}
+                  >
+                    Partners
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2829,103 +2871,15 @@ export default function WheelzApp() {
               </div>
             )}
 
-            {operatorTab === 'embed' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div className="lg:col-span-5 bg-white p-5 rounded-3xl border-2 border-[#E7E2D8] space-y-4">
-                  <div>
-                    <h3 className="font-display text-lg font-bold text-[#0F3D3E]">Embed on Partner Sites</h3>
-                    <p className="text-xs text-[#5C564E] mt-1">Deploy across <strong>descubrecatano.com</strong> and <strong>descubreosj.com</strong>.</p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {['descubre-catano', 'descubre-osj'].map((slug) => (
-                      <button
-                        key={slug}
-                        type="button"
-                        onClick={() => setAffiliateSlug(slug)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border-2 cursor-pointer ${
-                          affiliateSlug === slug ? 'bg-[#0F3D3E] text-white border-[#D95D39]' : 'bg-[#FAF8F5] text-[#142324] border-[#E7E2D8]'
-                        }`}
-                      >
-                        {slug}
-                      </button>
-                    ))}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold mb-1">Affiliate ID</label>
-                    <input
-                      type="text"
-                      value={affiliateSlug}
-                      onChange={(e) => setAffiliateSlug(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#D8D1C5] text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold mb-1">Display Mode</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEmbedMode('inline')}
-                        className={`py-2 px-3 rounded-xl border-2 text-xs font-bold cursor-pointer ${
-                          embedMode === 'inline' ? 'border-[#D95D39] bg-[#0F3D3E] text-white' : 'border-[#E7E2D8] text-[#5C564E]'
-                        }`}
-                      >
-                        Inline
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEmbedMode('modal')}
-                        className={`py-2 px-3 rounded-xl border-2 text-xs font-bold cursor-pointer ${
-                          embedMode === 'modal' ? 'border-[#D95D39] bg-[#0F3D3E] text-white' : 'border-[#E7E2D8] text-[#5C564E]'
-                        }`}
-                      >
-                        Modal
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold mb-1">Accent Color</label>
-                    <div className="flex items-center gap-2">
-                      {['#0F3D3E', '#D95D39', '#1E4E5F', '#2C3639'].map((hex) => (
-                        <button
-                          key={hex}
-                          type="button"
-                          onClick={() => setWidgetAccent(hex)}
-                          className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                            widgetAccent === hex ? 'border-[#D95D39] ring-2 ring-[#D95D39]/30 scale-110' : 'border-transparent'
-                          }`}
-                          style={{ backgroundColor: hex }}
-                          aria-label={`Select accent color ${hex}`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold">HTML Snippet</span>
-                      <button type="button" onClick={handleCopySnippet} className="text-xs font-bold text-[#0F3D3E] flex items-center gap-1 cursor-pointer">
-                        {copiedCode ? <><IconCheck /> Copied</> : <><IconCopy /> Copy</>}
-                      </button>
-                    </div>
-                    <pre className="bg-[#142324] text-[#FAF8F5] p-3.5 rounded-2xl text-[11px] font-mono overflow-x-auto">{embedSnippet}</pre>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-7 bg-white rounded-3xl border-2 border-[#E7E2D8] p-5 space-y-3">
-                  <div className="text-xs font-bold text-[#D95D39] uppercase tracking-wider">
-                    Live Embed Preview ({affiliateSlug} • {embedMode})
-                  </div>
-                  <WheelzBookingWidget
-                    config={config}
-                    bookings={bookings}
-                    onCreateBooking={(b) => setBookings((prev) => [b, ...prev])}
-                    onOpenWaiverModal={(ref) => setWaiverSign(ref)}
-                    affiliateId={affiliateSlug || 'descubre-catano'}
-                    accentColor={widgetAccent}
-                    lang={lang}
-                    compact
-                  />
-                </div>
-              </div>
+            {operatorTab === 'partners' && role === 'admin' && (
+              <PartnersPanel
+                partners={partners}
+                payouts={payouts}
+                origin={window.location.origin}
+                busyKey={portalBusy}
+                onSave={handleSavePartner}
+                onPayout={handleRecordPayout}
+              />
             )}
           </div>
         )}

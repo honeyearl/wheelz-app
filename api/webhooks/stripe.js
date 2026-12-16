@@ -5,6 +5,7 @@ import { stripe, supabase } from '../../server/clients.js';
 import crypto from 'node:crypto';
 import { sendConfirmationEmails } from '../../server/emails.js';
 import { siteOrigin } from '../../server/links.js';
+import { commissionFor } from '../../server/partners.js';
 
 export async function POST(request) {
   const signature = request.headers.get('stripe-signature');
@@ -19,6 +20,17 @@ export async function POST(request) {
   } catch (err) {
     console.error('Webhook signature verification failed:', err.message);
     return new Response(`Webhook Error: ${err.message}`, { status: 400 });
+  }
+
+  // Refunds made in the Stripe dashboard: update the booking and its partner commission
+  if (event.type === 'charge.refunded') {
+    try {
+      await handleRefund(event.data.object);
+    } catch (err) {
+      console.error('Refund processing error:', err);
+      return new Response('Webhook handler failed', { status: 500 });
+    }
+    return Response.json({ received: true });
   }
 
   const intent = event.data.object;
@@ -67,4 +79,18 @@ export async function POST(request) {
   }
 
   return Response.json({ received: true });
+}
+
+async function handleRefund(charge) {
+  const { data: booking } = await supabase.from('bookings').select('*').eq('payment_intent_id', charge.payment_intent).maybeSingle();
+  if (!booking) return;
+  const refunded = charge.amount_refunded / 100;
+  const fullRefund = charge.refunded || charge.amount_refunded >= charge.amount;
+  const update = { amount_refunded: refunded };
+  if (fullRefund) update.payment_status = 'refunded';
+  if (booking.commission_percent != null) {
+    update.commission_amount = fullRefund ? 0 : commissionFor(booking.base_subtotal, booking.commission_percent, refunded / (charge.amount / 100));
+  }
+  await supabase.from('bookings').update(update).eq('id', booking.id);
+  if (booking.payout_id) console.warn(`Booking ${booking.id} was refunded after its partner commission was paid out`);
 }

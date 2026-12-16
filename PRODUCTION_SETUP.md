@@ -134,3 +134,15 @@ Setup (one time):
    click "Mark ID verified at dock" or "Sign a rider here" for anyone who has not signed yet.
 5. ID photos and signatures are private and are only shown to signed-in staff through
    1-hour links.
+
+## Partner (affiliate) codes
+1. Re-run `supabase/schema.sql` (adds `partners`, `partner_payouts` and commission columns on `bookings`).
+2. Add `charge.refunded` to your Stripe webhook events (dashboard webhook and the local
+   `stripe listen --events ...` command) so refunds remove commission automatically.
+3. Portal → Partners (admins only) → Add partner. Default commission is 10% of the experience
+   price (no taxes or deposits). Each partner gets a link (`/?ref=CODE`, remembered 30 days)
+   and a code customers can type at checkout.
+4. Monthly: the "Owed now" amount only counts paid bookings whose tour date has passed. Send the
+   money (ATH Móvil, Zelle, ACH), then click "Record payment" and enter the reference. The partner
+   gets an email statement. Changing a partner's % only affects new bookings.
+5. Collect a W-9 from each partner and ask your accountant which Puerto Rico informative return applies.

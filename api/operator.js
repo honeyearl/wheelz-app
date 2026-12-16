@@ -8,7 +8,8 @@ import { supabase, resend } from '../server/clients.js';
 import { isOperatorEmail, operatorFromRequest, createOperatorSignInLink } from '../server/operators.js';
 import { getCatalog, publishCatalog } from '../server/catalog.js';
 import { waiversForBookings } from '../server/waivers.js';
-import { sendChangeRequestEmail, sendChangeDecisionEmail } from '../server/emails.js';
+import { sendChangeRequestEmail, sendChangeDecisionEmail, sendPayoutStatement } from '../server/emails.js';
+import { normalizeCode, isPayable, bookingEndDate, todayInPR, DEFAULT_COMMISSION_PERCENT } from '../server/partners.js';
 import { siteOrigin, portalLink } from '../server/links.js';
 import { sanitizeOfferings, describeCatalogChanges } from '../shared/catalog.js';
 
@@ -70,11 +71,63 @@ const mapBooking = (b, waivers) => ({
   guestEmail: b.guest_email,
   guestPhone: b.guest_phone,
   affiliateId: b.affiliate_id,
+  partnerCode: b.partner_code,
+  commissionAmount: b.commission_amount == null ? null : Number(b.commission_amount),
   paymentStatus: b.payment_status,
   paidAt: b.paid_at,
   waiverToken: b.waiver_token,
   waivers: waivers || []
 });
+
+// Admin-only partner summary: what each partner is owed, upcoming, and already paid
+async function loadPartners() {
+  const [partners, bookings, payouts] = await Promise.all([
+    supabase.from('partners').select('*').order('created_at', { ascending: true }),
+    supabase
+      .from('bookings')
+      .select('id, partner_code, title, guest_name, base_subtotal, commission_amount, payment_status, payout_id, booking_date, leg2_date, dropoff_date')
+      .not('partner_code', 'is', null)
+      .in('payment_status', ['paid', 'refunded'])
+      .order('booking_date', { ascending: false })
+      .limit(2000),
+    supabase.from('partner_payouts').select('*').order('created_at', { ascending: false }).limit(500)
+  ]);
+  for (const r of [partners, bookings, payouts]) if (r.error) throw r.error;
+
+  const today = todayInPR();
+  return {
+    partners: partners.data.map((p) => {
+      const mine = bookings.data.filter((b) => b.partner_code === p.code);
+      const sum = (list) => Math.round(list.reduce((s, b) => s + Number(b.commission_amount || 0), 0) * 100) / 100;
+      const owed = mine.filter((b) => isPayable(b, today));
+      const upcoming = mine.filter((b) => b.payment_status === 'paid' && !b.payout_id && bookingEndDate(b) >= today);
+      return {
+        code: p.code,
+        name: p.name,
+        email: p.email,
+        commissionPercent: Number(p.commission_percent),
+        payoutMethod: p.payout_method,
+        active: p.active,
+        paidBookings: mine.filter((b) => b.payment_status === 'paid').length,
+        sales: Math.round(mine.filter((b) => b.payment_status === 'paid').reduce((s, b) => s + Number(b.base_subtotal), 0) * 100) / 100,
+        owed: sum(owed),
+        owedCount: owed.length,
+        upcoming: sum(upcoming),
+        upcomingCount: upcoming.length,
+        paidOut: Math.round(payouts.data.filter((x) => x.partner_code === p.code).reduce((s, x) => s + Number(x.amount), 0) * 100) / 100
+      };
+    }),
+    payouts: payouts.data.map((x) => ({
+      id: x.id,
+      createdAt: x.created_at,
+      partnerCode: x.partner_code,
+      amount: Number(x.amount),
+      bookingCount: x.booking_count,
+      paidBy: x.paid_by,
+      reference: x.reference
+    }))
+  };
+}
 
 const mapRequest = (r) => ({
   id: r.id,
@@ -110,6 +163,7 @@ export async function GET(request) {
       requestsQuery
     ]);
     if (requests.error) throw requests.error;
+    const partnerData = user.role === 'admin' ? await loadPartners() : { partners: [], payouts: [] };
 
     return Response.json({
       ok: true,
@@ -117,7 +171,8 @@ export async function GET(request) {
       role: user.role,
       bookings: data.map((b) => mapBooking(b, waivers[b.id])),
       catalog,
-      requests: requests.data.map(mapRequest)
+      requests: requests.data.map(mapRequest),
+      ...partnerData
     });
   } catch (err) {
     console.error('/api/operator load error:', err);
@@ -183,6 +238,64 @@ const ACTIONS = {
     return { request: mapRequest(data), catalog };
   }
 };
+
+// Partner management (admin only)
+Object.assign(ACTIONS, {
+  async savePartner(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage partners.' };
+    const p = body.partner || {};
+    const code = normalizeCode(p.code);
+    const name = String(p.name || '').trim().slice(0, 120);
+    const email = String(p.email || '').trim().toLowerCase().slice(0, 200) || null;
+    const percent = p.commissionPercent === '' || p.commissionPercent == null ? DEFAULT_COMMISSION_PERCENT : Number(p.commissionPercent);
+    if (code.length < 3) return { status: 400, error: 'Code must be at least 3 letters or numbers (for example MARIA10).' };
+    if (!name) return { status: 400, error: 'Enter the partner name.' };
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: 400, error: 'Enter a valid partner email.' };
+    if (!(percent >= 0 && percent <= 50)) return { status: 400, error: 'Commission must be between 0% and 50%.' };
+
+    const row = { code, name, email, commission_percent: percent, payout_method: String(p.payoutMethod || '').trim().slice(0, 200) || null, active: p.active !== false };
+    const { error } = p.isNew
+      ? await supabase.from('partners').insert(row)
+      : await supabase.from('partners').update(row).eq('code', code);
+    if (error?.code === '23505') return { status: 409, error: `The code ${code} is already taken.` };
+    if (error) throw error;
+    return loadPartners();
+  },
+
+  // Records that the admin paid a partner everything owed for completed tours
+  async recordPayout(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can record payouts.' };
+    const code = normalizeCode(body.partnerCode);
+    const { data: partner } = await supabase.from('partners').select('*').eq('code', code).maybeSingle();
+    if (!partner) return { status: 404, error: 'Partner not found' };
+
+    const { data: rows, error } = await supabase
+      .from('bookings')
+      .select('*')
+      .eq('partner_code', code)
+      .eq('payment_status', 'paid')
+      .is('payout_id', null);
+    if (error) throw error;
+    const due = rows.filter((b) => isPayable(b));
+    const amount = Math.round(due.reduce((s, b) => s + Number(b.commission_amount), 0) * 100) / 100;
+    if (!due.length || amount <= 0) return { status: 400, error: 'Nothing is owed to this partner right now.' };
+    if (Math.abs(amount - Number(body.expectedAmount)) > 0.009) {
+      return { status: 409, error: 'The amount owed changed. Refresh and try again.' };
+    }
+
+    const { data: payout, error: payoutError } = await supabase
+      .from('partner_payouts')
+      .insert({ partner_code: code, amount, booking_count: due.length, paid_by: user.email, reference: String(body.reference || '').trim().slice(0, 200) || null })
+      .select()
+      .single();
+    if (payoutError) throw payoutError;
+    const { error: linkError } = await supabase.from('bookings').update({ payout_id: payout.id }).in('id', due.map((b) => b.id)).is('payout_id', null);
+    if (linkError) throw linkError;
+
+    await sendPayoutStatement({ partner, payout, bookings: due }).catch((e) => console.error('Payout statement email failed:', e));
+    return loadPartners();
+  }
+});
 
 export async function POST(request) {
   const body = await request.json().catch(() => ({}));

@@ -148,3 +148,38 @@ grant select, insert, update, delete on table public.change_requests to service_
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('waivers', 'waivers', false, 5242880, array['image/png', 'image/jpeg', 'image/webp'])
 on conflict (id) do update set public = false;
+
+-- ============================================================================
+-- PARTNERS (AFFILIATE CODES) & COMMISSION PAYOUTS (safe to re-run)
+-- ============================================================================
+create table if not exists public.partners (
+  code                text primary key check (code ~ '^[A-Z0-9-]{3,30}$'),
+  created_at          timestamptz not null default now(),
+  name                text not null,
+  email               text,
+  commission_percent  numeric(5,2) not null default 10 check (commission_percent >= 0 and commission_percent <= 50),
+  payout_method       text,                     -- e.g. "ATH Móvil 787-555-0101" or "Zelle maria@example.com"
+  active              boolean not null default true
+);
+
+create table if not exists public.partner_payouts (
+  id             uuid primary key default gen_random_uuid(),
+  created_at     timestamptz not null default now(),
+  partner_code   text not null references public.partners(code),
+  amount         numeric(10,2) not null,
+  booking_count  integer not null,
+  paid_by        text,
+  reference      text                           -- e.g. ATH Móvil / Zelle / ACH confirmation number
+);
+
+alter table public.bookings add column if not exists partner_code       text;
+alter table public.bookings add column if not exists commission_percent numeric(5,2);
+alter table public.bookings add column if not exists commission_amount  numeric(10,2);
+alter table public.bookings add column if not exists amount_refunded    numeric(10,2) not null default 0;
+alter table public.bookings add column if not exists payout_id          uuid;
+create index if not exists bookings_partner_idx on public.bookings (partner_code);
+
+alter table public.partners        enable row level security;
+alter table public.partner_payouts enable row level security;
+grant select, insert, update, delete on table public.partners        to service_role;
+grant select, insert, update, delete on table public.partner_payouts to service_role;

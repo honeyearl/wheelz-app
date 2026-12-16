@@ -7,6 +7,7 @@ import { stripe, supabase } from '../server/clients.js';
 import { buildQuote, BookingError } from '../server/pricing.js';
 import { assertCapacity } from '../server/capacity.js';
 import { getCatalog } from '../server/catalog.js';
+import { findPartner, commissionFor } from '../server/partners.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -29,13 +30,16 @@ export async function POST(request) {
     const guestName = clean(body.guestName, 120);
     const guestEmail = clean(body.guestEmail, 200).toLowerCase();
     const guestPhone = clean(body.guestPhone, 40) || null;
-    const affiliateId = clean(body.affiliateId || 'direct', 60);
     if (!guestName) throw new BookingError('Please enter your name');
     if (!EMAIL_RE.test(guestEmail)) throw new BookingError('Please enter a valid email');
 
     const { offerings } = await getCatalog();
     const quote = buildQuote(body, offerings);
     await assertCapacity(body.offeringId, quote);
+
+    // Partner code (from a ?ref= link or typed at checkout). Unknown codes are ignored.
+    const partner = await findPartner(body.partnerCode || body.affiliateId);
+    const affiliateId = partner ? partner.code : 'direct';
 
     const bookingId = newBookingId();
     const waiverToken = crypto.randomBytes(18).toString('base64url'); // private link for the waiver form
@@ -76,6 +80,9 @@ export async function POST(request) {
       non_refundable_fees_total: quote.nonRefundableTotal,
       total_amount: quote.totalAmount,
       affiliate_id: affiliateId,
+      partner_code: partner?.code || null,
+      commission_percent: partner ? partner.commission_percent : null,
+      commission_amount: partner ? commissionFor(quote.baseSubtotal, partner.commission_percent) : null,
       payment_intent_id: paymentIntent.id,
       payment_status: 'pending_payment',
       waiver_token: waiverToken
@@ -99,7 +106,8 @@ export async function POST(request) {
       baseSubtotal: quote.baseSubtotal,
       taxAmount: quote.taxAmount,
       fees: quote.fees,
-      totalAmount: quote.totalAmount
+      totalAmount: quote.totalAmount,
+      partner: partner ? { code: partner.code, name: partner.name } : null
     });
   } catch (err) {
     if (err instanceof BookingError) {

@@ -193,3 +193,28 @@ export async function sendChangeDecisionEmail({ request, origin }) {
   });
   return true;
 }
+
+// ---------------------------------------------------------------------------
+// Partner payout statement
+// ---------------------------------------------------------------------------
+export async function sendPayoutStatement({ partner, payout, bookings }) {
+  if (!emailConfigured() || !partner.email) return false;
+  const rows = bookings
+    .map((b) => `<tr><td>${escapeHtml(b.id)}</td><td>${escapeHtml(b.title)}</td><td>${escapeHtml(b.booking_date)}</td><td align="right">${money(b.base_subtotal)}</td><td align="right">${money(b.commission_amount)}</td></tr>`)
+    .join('');
+  await send({
+    to: partner.email,
+    subject: `Wheelz commission payment: ${money(payout.amount)}`,
+    html: wrap(`
+      <h2 style="color:#0F3D3E">Your Wheelz commission payment</h2>
+      <p>Hi ${escapeHtml(partner.name)}, we sent you <strong>${money(payout.amount)}</strong> for ${payout.booking_count} completed booking(s) with code <strong>${escapeHtml(partner.code)}</strong>.</p>
+      ${payout.reference ? `<p><strong>Payment reference:</strong> ${escapeHtml(payout.reference)}</p>` : ''}
+      <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:13px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Booking</th><th>Experience</th><th>Date</th><th align="right">Price</th><th align="right">Commission</th></tr>
+        ${rows}
+      </table>
+      <p style="font-size:13px;color:#5C564E">Commission is ${escapeHtml(partner.commission_percent)}% of the experience price (taxes and deposits excluded). Thank you for sending riders our way.</p>`),
+    key: `payout-${payout.id}`
+  });
+  return true;
+}
