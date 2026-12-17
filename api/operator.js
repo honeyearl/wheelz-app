@@ -25,7 +25,8 @@ async function sendSignInLink(request, email) {
   if (!isOperatorEmail(normalized)) return reply;
 
   try {
-    const link = await createOperatorSignInLink(normalized, portalLink(siteOrigin(request)));
+    // Send them back to the same site they asked from (localhost while testing, the live site in production).
+    const link = await createOperatorSignInLink(normalized, portalLink(new URL(request.url).origin));
     if (!resend || !process.env.EMAIL_FROM) throw new Error('Resend is not configured');
     const { error } = await resend.emails.send({
       from: process.env.EMAIL_FROM,

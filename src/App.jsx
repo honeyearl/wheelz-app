@@ -1992,7 +1992,7 @@ export default function WheelzApp() {
   const [operatorMode, setOperatorMode] = useState(
     () => new URLSearchParams(window.location.search).get('operator') === '1'
   );
-  const { session: operatorSession } = useOperatorSession();
+  const { session: operatorSession, linkError } = useOperatorSession();
   const [liveStatus, setLiveStatus] = useState({ loading: false, error: '', loadedAt: null });
   const [signInNotice, setSignInNotice] = useState('');
   // Links from emails: ?waiver=ID&t=TOKEN (rider form), ?checkin=ID (QR scan), ?tab=requests (approvals)
@@ -2418,7 +2418,7 @@ export default function WheelzApp() {
             />
           </div>
         ) : !operatorSession ? (
-          <OperatorSignIn key={signInNotice} notice={signInNotice} />
+          <OperatorSignIn key={signInNotice || linkError} notice={signInNotice || linkError} />
         ) : (
           <div className="space-y-6">
             <div className="bg-white p-5 rounded-3xl border-2 border-[#0F3D3E]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
