@@ -60,7 +60,7 @@ Fill these into `.env.local`, then make `.env` an identical copy (Part 4 shows h
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` | Supabase → Project Settings → API Keys |
 | `RESEND_API_KEY` | `re_...` | Resend → API Keys → Create |
 | `EMAIL_FROM` | `Wheelz Bookings <bookings@yourdomain.com>` | Any address on your verified Resend domain |
-| `OPERATOR_ALERT_EMAIL` | where new-booking alerts go | Your choice |
+| `OPERATOR_ALERT_EMAIL` | where staff alerts go: one address, or several separated by commas | Your choice |
 | `ADMIN_EMAILS` | admins, comma-separated, no spaces | Your choice |
 | `OPERATOR_ALLOWED_EMAILS` | other staff, comma-separated, no spaces | Your choice |
 | `PUBLIC_SITE_URL` | `https://yourdomain.com` (on your Mac: `http://localhost:3000`) | Your website address |

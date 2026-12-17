@@ -10,6 +10,17 @@ const button = (href, label, color = '#0F3D3E') =>
   `<a href="${escapeHtml(href)}" style="display:inline-block;background:${color};color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">${escapeHtml(label)}</a>`;
 const wrap = (inner) => `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#142324">${inner}</div>`;
 
+// OPERATOR_ALERT_EMAIL may hold one or more addresses. Accepts commas, semicolons or spaces,
+// and tolerates pasted formats like [a@x.com](mailto:a@x.com) or <a@x.com>.
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+export function alertEmails() {
+  const raw = process.env.OPERATOR_ALERT_EMAIL || '';
+  const found = [...new Set((raw.match(EMAIL_RE) || []).map((e) => e.toLowerCase()))];
+  if (raw.trim() && found.length === 0) console.warn('OPERATOR_ALERT_EMAIL has no valid email address. Staff alerts are skipped.');
+  return found;
+}
+const alertReplyTo = () => alertEmails()[0];
+
 export const emailConfigured = () => Boolean(resend && process.env.EMAIL_FROM);
 
 /** Sends one email; throws on Resend errors. */
@@ -87,17 +98,17 @@ export async function sendConfirmationEmails(booking, origin) {
   const sends = [
     send({
       to: booking.guest_email,
-      replyTo: process.env.OPERATOR_ALERT_EMAIL,
+      replyTo: alertReplyTo(),
       subject: `Your Wheelz booking is confirmed (${booking.id})`,
       html: customerHtml(booking, origin),
       attachments: [{ filename: `wheelz-${booking.id}.png`, content: qrPng, contentType: 'image/png', contentId: 'wheelz-qr' }],
       key: `customer-v2-${booking.id}`
     })
   ];
-  if (process.env.OPERATOR_ALERT_EMAIL) {
+  if (alertEmails().length) {
     sends.push(
       send({
-        to: process.env.OPERATOR_ALERT_EMAIL,
+        to: alertEmails(),
         subject: `New Wheelz booking: ${booking.id} — ${booking.guest_name} (${money(booking.total_amount)})`,
         html: operatorHtml(booking, origin),
         key: `operator-${booking.id}`
@@ -119,7 +130,7 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
 
   const customer = send({
     to: booking.guest_email,
-    replyTo: process.env.OPERATOR_ALERT_EMAIL,
+    replyTo: alertReplyTo(),
     subject: `Waiver received: ${waiver.signer_name} (${booking.id})`,
     html: wrap(`
       <h2 style="color:#0F3D3E">Signed waiver received</h2>
@@ -136,10 +147,10 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
   });
 
   const sends = [customer];
-  if (process.env.OPERATOR_ALERT_EMAIL) {
+  if (alertEmails().length) {
     sends.push(
       send({
-        to: process.env.OPERATOR_ALERT_EMAIL,
+        to: alertEmails(),
         subject: `${allDone ? 'All waivers complete' : 'Waiver signed'}: ${booking.id} — ${waiver.signer_name} (${progress})`,
         html: wrap(`
           <h3>Waiver + ID received for ${escapeHtml(booking.id)}</h3>
@@ -229,7 +240,7 @@ export async function sendCashReceipt(b) {
   if (!emailConfigured()) return false;
   await send({
     to: b.guest_email,
-    replyTo: process.env.OPERATOR_ALERT_EMAIL,
+    replyTo: alertReplyTo(),
     subject: `Wheelz receipt: ${money(b.total_amount)} paid in cash (${b.id})`,
     html: wrap(`
       <h2 style="color:#0F3D3E">Payment received, thank you</h2>
