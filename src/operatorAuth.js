@@ -25,18 +25,31 @@ export const supabaseBrowser = makeClient();
 export function useOperatorSession() {
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(!supabaseBrowser);
+  const [linkError, setLinkError] = useState('');
 
   useEffect(() => {
     if (!supabaseBrowser) return undefined;
-    supabaseBrowser.auth.getSession().then(({ data }) => {
+    const params = new URLSearchParams(window.location.search);
+    const tokenHash = params.get('signin');
+    const start = async () => {
+      if (tokenHash) {
+        params.delete('signin'); // one-time: remove it from the address bar right away
+        const rest = params.toString();
+        window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+        let { error } = await supabaseBrowser.auth.verifyOtp({ token_hash: tokenHash, type: 'email' });
+        if (error) ({ error } = await supabaseBrowser.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' }));
+        if (error) setLinkError('That sign-in link has expired or was already used. Enter your email to get a new one.');
+      }
+      const { data } = await supabaseBrowser.auth.getSession();
       setSession(data.session);
       setReady(true);
-    });
+    };
+    start();
     const { data: sub } = supabaseBrowser.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  return { session, ready };
+  return { session, ready, linkError };
 }
 
 export async function requestOperatorLink(email) {
