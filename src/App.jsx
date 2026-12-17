@@ -158,9 +158,6 @@ const I18N = {
     cashDueNote: (amt) => `Please bring ${amt} in cash to check-in. You will get a receipt by email once paid.`,
     partnerOk: (name) => `Referred by ${name}`,
     partnerBad: 'We could not find that code. You can still book without it.',
-    wheelzPassTitle: 'Save details & create Wheelz Express Pass',
-    wheelzPassDesc:
-      'Zero password friction—sign in anytime via 1-tap magic link to view passes or reschedule rides.',
     paymentMethod: 'Payment Method',
     payButton: 'Complete Reservation',
     trustNote: 'Free rescheduling up to 24h prior • Guided electric scooter & safety briefing included',
@@ -217,9 +214,6 @@ const I18N = {
     cashDueNote: (amt) => `Traiga ${amt} en efectivo al check-in. Recibirá un recibo por email al pagar.`,
     partnerOk: (name) => `Referido por ${name}`,
     partnerBad: 'No encontramos ese código. Puede reservar sin él.',
-    wheelzPassTitle: 'Guardar datos y crear Wheelz Express Pass',
-    wheelzPassDesc:
-      'Sin contraseñas—accede con un enlace mágico para consultar tu pase o reprogramar tu salida.',
     paymentMethod: 'Método de Pago',
     payButton: 'Confirmar y Pagar',
     trustNote: 'Reprogramación gratis hasta 24h antes • Scooter eléctrico guiado y orientación de seguridad incluidos',
@@ -693,7 +687,6 @@ function WheelzBookingWidget({
     if (partnerCode) verifyPartnerCode(partnerCode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [createWheelzPass, setCreateWheelzPass] = useState(true);
   const [paymentSession, setPaymentSession] = useState(null);
   const [returnNotice, setReturnNotice] = useState('');
 
@@ -939,7 +932,6 @@ function WheelzBookingWidget({
       paymentMethod: s.paymentMethod || 'card',
       paymentIntentId: paymentIntent.id,
       paymentStatus: paymentIntent.status === 'cash_due' ? 'cash_due' : paymentIntent.status === 'succeeded' ? 'paid' : 'processing',
-      wheelzPassCreated: createWheelzPass,
       waiverToken: s.waiverToken,
       waiversSigned: 0,
       affiliateId,
@@ -1526,23 +1518,6 @@ function WheelzBookingWidget({
             </div>
           </div>
 
-          <label
-            className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-colors ${
-              createWheelzPass ? 'border-[#0F3D3E] bg-[#F2F7F6]' : 'border-[#E7E2D8] bg-[#FAF8F5]'
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={createWheelzPass}
-              onChange={(e) => setCreateWheelzPass(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[#0F3D3E]"
-            />
-            <div className="text-xs">
-              <div className="font-bold text-[#142324]">{t.wheelzPassTitle}</div>
-              <p className="text-[11px] text-[#5C564E] mt-0.5">{t.wheelzPassDesc}</p>
-            </div>
-          </label>
-
           {checkoutError && (
             <div className="p-3 rounded-xl bg-[#FDF2EE] border-2 border-[#D95D39] text-xs font-bold text-[#9B3B21]">
               {checkoutError}
@@ -2079,7 +2054,6 @@ export default function WheelzApp() {
         time: '12:00 PM',
         guestName: 'Camila Ortiz',
         guestEmail: 'camila@example.com',
-        wheelzPassCreated: true,
         waiverRecord: null,
         affiliateId: 'descubre-catano'
       }
