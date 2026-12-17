@@ -29,8 +29,11 @@ function customerHtml(b, origin) {
     .map((f) => `<tr><td>${escapeHtml(f.name)} (${f.refundable ? 'Refundable' : 'Non-refundable'})</td><td align="right">${money(f.amount)}</td></tr>`)
     .join('');
   return wrap(`
-    <h2 style="color:#0F3D3E">You're booked! Wheelz confirmation &amp; receipt</h2>
-    <p>Hi ${escapeHtml(b.guest_name)}, your payment was received and your reservation is confirmed.</p>
+    <h2 style="color:#0F3D3E">You're booked! Wheelz confirmation${b.payment_status === 'cash_due' ? '' : ' &amp; receipt'}</h2>
+    ${b.payment_status === 'cash_due'
+      ? `<p>Hi ${escapeHtml(b.guest_name)}, your reservation is confirmed.</p>
+         <div style="background:#FFF7E6;border:1px solid #F0D49A;border-radius:12px;padding:12px 16px;margin:12px 0"><strong>Pay ${money(b.total_amount)} in cash at check-in.</strong><br/><span style="font-size:13px;color:#5C564E">Exact change is appreciated. You will get a receipt by email once paid.</span></div>`
+      : `<p>Hi ${escapeHtml(b.guest_name)}, your payment was received and your reservation is confirmed.</p>`}
     <table cellpadding="0" cellspacing="0" style="margin:16px 0"><tr>
       <td style="padding-right:16px"><img src="cid:wheelz-qr" width="160" height="160" alt="Check-in QR code" style="display:block;border:1px solid #E7E2D8;border-radius:8px"/></td>
       <td style="font-size:14px"><strong style="font-size:18px">${escapeHtml(b.id)}</strong><br/>
@@ -51,7 +54,7 @@ function customerHtml(b, origin) {
       <tr><td>PR State IVU (10.5%)</td><td align="right">${money(b.tax1_amount)}</td></tr>
       <tr><td>Municipal IVU (1%)</td><td align="right">${money(b.tax2_amount)}</td></tr>
       ${fees}
-      <tr><td style="border-top:1px solid #ccc"><strong>Total paid</strong></td>
+      <tr><td style="border-top:1px solid #ccc"><strong>${b.payment_status === 'cash_due' ? 'Total due in cash at check-in' : 'Total paid'}</strong></td>
           <td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
     </table>
     <p style="font-size:13px;color:#5C564E">Please arrive 15 minutes early and bring the same photo ID you upload.
@@ -60,13 +63,13 @@ function customerHtml(b, origin) {
 
 function operatorHtml(b, origin) {
   return wrap(`
-    <h3>New PAID booking: ${escapeHtml(b.id)}</h3>
+    <h3>${b.payment_status === 'cash_due' ? `New CASH booking (collect ${money(b.total_amount)} at check-in)` : 'New PAID booking'}: ${escapeHtml(b.id)}</h3>
     <p><strong>Guest:</strong> ${escapeHtml(b.guest_name)} (${escapeHtml(b.guest_email)}${b.guest_phone ? ` • ${escapeHtml(b.guest_phone)}` : ''})<br/>
        <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
        <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
        <strong>Qty:</strong> ${escapeHtml(b.quantity)} • <strong>Channel:</strong> ${escapeHtml(b.affiliate_id)}<br/>
        <strong>Total:</strong> ${money(b.total_amount)} USD<br/>
-       <strong>Stripe:</strong> ${escapeHtml(b.payment_intent_id)}</p>
+       <strong>Payment:</strong> ${b.payment_intent_id ? `Card (Stripe ${escapeHtml(b.payment_intent_id)})` : 'Cash at check-in'}</p>
     <p>Waivers: 0 of ${escapeHtml(b.quantity)} signed. You'll get an email as each rider completes theirs.</p>
     <p>${button(checkinLink(origin, b.id), 'Open in Operator Portal')}</p>`);
 }
@@ -215,6 +218,31 @@ export async function sendPayoutStatement({ partner, payout, bookings }) {
       </table>
       <p style="font-size:13px;color:#5C564E">Commission is ${escapeHtml(partner.commission_percent)}% of the experience price (taxes and deposits excluded). Thank you for sending riders our way.</p>`),
     key: `payout-${payout.id}`
+  });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Cash collected at the dock → customer receipt
+// ---------------------------------------------------------------------------
+export async function sendCashReceipt(b) {
+  if (!emailConfigured()) return false;
+  await send({
+    to: b.guest_email,
+    replyTo: process.env.OPERATOR_ALERT_EMAIL,
+    subject: `Wheelz receipt: ${money(b.total_amount)} paid in cash (${b.id})`,
+    html: wrap(`
+      <h2 style="color:#0F3D3E">Payment received, thank you</h2>
+      <p>Hi ${escapeHtml(b.guest_name)}, we received your cash payment for booking <strong>${escapeHtml(b.id)}</strong>.</p>
+      <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:14px">
+        <tr><td>${escapeHtml(b.title)} (${escapeHtml(b.schedule_summary)})</td><td align="right">${money(b.base_subtotal)}</td></tr>
+        <tr><td>PR State IVU (10.5%)</td><td align="right">${money(b.tax1_amount)}</td></tr>
+        <tr><td>Municipal IVU (1%)</td><td align="right">${money(b.tax2_amount)}</td></tr>
+        ${(b.fees || []).map((f) => `<tr><td>${escapeHtml(f.name)}</td><td align="right">${money(f.amount)}</td></tr>`).join('')}
+        <tr><td style="border-top:1px solid #ccc"><strong>Total paid (cash)</strong></td><td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
+      </table>
+      <p style="font-size:13px;color:#5C564E">Paid ${new Date(b.paid_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })}.</p>`),
+    key: `cash-receipt-${b.id}`
   });
   return true;
 }

@@ -35,7 +35,7 @@ create table if not exists public.bookings (
   affiliate_id               text not null default 'direct',
   payment_intent_id          text unique,
   payment_status             text not null default 'pending_payment'
-                             check (payment_status in ('pending_payment','paid','payment_failed','canceled','refunded')),
+                             check (payment_status in ('pending_payment','paid','cash_due','payment_failed','canceled','refunded')),
   paid_at                    timestamptz,
   confirmation_email_sent_at timestamptz,
 
@@ -183,3 +183,14 @@ alter table public.partners        enable row level security;
 alter table public.partner_payouts enable row level security;
 grant select, insert, update, delete on table public.partners        to service_role;
 grant select, insert, update, delete on table public.partner_payouts to service_role;
+
+-- ============================================================================
+-- CASH PAYMENTS (safe to re-run)
+-- ============================================================================
+alter table public.bookings add column if not exists payment_method    text not null default 'card';  -- 'card' | 'cash'
+alter table public.bookings add column if not exists cash_collected_by text;
+alter table public.bookings add column if not exists canceled_by       text;
+alter table public.bookings alter column payment_intent_id drop not null;  -- cash bookings have no Stripe payment
+alter table public.bookings drop constraint if exists bookings_payment_status_check;
+alter table public.bookings add constraint bookings_payment_status_check
+  check (payment_status in ('pending_payment','paid','cash_due','payment_failed','canceled','refunded'));

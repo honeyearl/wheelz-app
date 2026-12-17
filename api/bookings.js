@@ -6,7 +6,9 @@ import crypto from 'node:crypto';
 import { stripe, supabase } from '../server/clients.js';
 import { buildQuote, BookingError } from '../server/pricing.js';
 import { assertCapacity } from '../server/capacity.js';
-import { getCatalog } from '../server/catalog.js';
+import { getCatalog, cashEnabled } from '../server/catalog.js';
+import { sendConfirmationEmails } from '../server/emails.js';
+import { siteOrigin } from '../server/links.js';
 import { findPartner, commissionFor } from '../server/partners.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -32,6 +34,9 @@ export async function POST(request) {
     const guestPhone = clean(body.guestPhone, 40) || null;
     if (!guestName) throw new BookingError('Please enter your name');
     if (!EMAIL_RE.test(guestEmail)) throw new BookingError('Please enter a valid email');
+    const payCash = body.paymentMethod === 'cash';
+    if (payCash && !cashEnabled()) throw new BookingError('Cash payments are not available right now.');
+    if (payCash && String(guestPhone || '').replace(/\D/g, '').length < 7) throw new BookingError('Please add a mobile number for cash bookings.');
 
     const { offerings } = await getCatalog();
     const quote = buildQuote(body, offerings);
@@ -45,8 +50,9 @@ export async function POST(request) {
     const waiverToken = crypto.randomBytes(18).toString('base64url'); // private link for the waiver form
     const amountInCents = Math.round(quote.totalAmount * 100);
 
-    // 1. Create the PaymentIntent (charged only when the customer confirms on the page)
-    const paymentIntent = await stripe.paymentIntents.create(
+    // 1. Card: create the PaymentIntent (charged only when the customer confirms on the page).
+    //    Cash: no Stripe at all; the booking is confirmed now and paid at check-in.
+    const paymentIntent = payCash ? null : await stripe.paymentIntents.create(
       {
         amount: amountInCents,
         currency: 'usd',
@@ -58,8 +64,8 @@ export async function POST(request) {
       { idempotencyKey: `booking-${bookingId}` }
     );
 
-    // 2. Save the booking as "pending_payment" (holds the seats for 30 minutes)
-    const { error: dbError } = await supabase.from('bookings').insert({
+    // 2. Save the booking. Card = "pending_payment" (holds seats for 30 minutes). Cash = "cash_due".
+    const row = {
       id: bookingId,
       offering_id: body.offeringId,
       offering_type: quote.offering.type,
@@ -83,15 +89,26 @@ export async function POST(request) {
       partner_code: partner?.code || null,
       commission_percent: partner ? partner.commission_percent : null,
       commission_amount: partner ? commissionFor(quote.baseSubtotal, partner.commission_percent) : null,
-      payment_intent_id: paymentIntent.id,
-      payment_status: 'pending_payment',
+      payment_intent_id: paymentIntent?.id || null,
+      payment_method: payCash ? 'cash' : 'card',
+      payment_status: payCash ? 'cash_due' : 'pending_payment',
       waiver_token: waiverToken
-    });
+    };
+    const { error: dbError } = await supabase.from('bookings').insert(row);
 
     if (dbError) {
       console.error('Supabase insert error:', dbError);
-      await stripe.paymentIntents.cancel(paymentIntent.id).catch(() => {});
+      if (paymentIntent) await stripe.paymentIntents.cancel(paymentIntent.id).catch(() => {});
       return Response.json({ ok: false, error: 'Could not save booking. Please try again.' }, { status: 500 });
+    }
+
+    // Cash bookings are confirmed right away (card bookings get their emails from the Stripe webhook)
+    if (payCash) {
+      const sent = await sendConfirmationEmails({ ...row, created_at: new Date().toISOString() }, siteOrigin(request)).catch((e) => {
+        console.error('Cash booking email failed:', e);
+        return false;
+      });
+      if (sent) await supabase.from('bookings').update({ confirmation_email_sent_at: new Date().toISOString() }).eq('id', bookingId);
     }
 
     // 3. Return the server-calculated totals so the page shows exactly what will be charged
@@ -99,7 +116,8 @@ export async function POST(request) {
       ok: true,
       bookingId,
       waiverToken,
-      clientSecret: paymentIntent.client_secret,
+      clientSecret: paymentIntent?.client_secret || null,
+      paymentMethod: row.payment_method,
       title: quote.title,
       meetingPoint: quote.offering.meetingPoint,
       scheduleSummary: quote.scheduleSummary,

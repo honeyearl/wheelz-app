@@ -19,6 +19,9 @@ export const RENTAL_HOURS = [
   '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM'
 ];
 
+/** "Pay cash at check-in" is on unless CASH_PAYMENTS=off */
+export const cashEnabled = () => String(process.env.CASH_PAYMENTS || 'on').toLowerCase() !== 'off';
+
 /** Live catalog: { offerings, updatedAt, updatedBy } */
 export async function getCatalog() {
   const { data, error } = await supabase.from('catalog').select('offerings, updated_at, updated_by').eq('id', 'live').maybeSingle();

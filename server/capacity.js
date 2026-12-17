@@ -8,13 +8,13 @@ async function activeBookings(applyFilters) {
   let query = supabase
     .from('bookings')
     .select('offering_id, quantity, payment_status, created_at, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date')
-    .in('payment_status', ['paid', 'pending_payment']);
+    .in('payment_status', ['paid', 'pending_payment', 'cash_due']);
   query = applyFilters(query);
   const { data, error } = await query;
   if (error) throw new Error(`Capacity lookup failed: ${error.message}`);
   const cutoff = Date.now() - HOLD_MINUTES * 60000;
   return (data || []).filter(
-    (b) => b.payment_status === 'paid' || new Date(b.created_at).getTime() > cutoff
+    (b) => b.payment_status !== 'pending_payment' || new Date(b.created_at).getTime() > cutoff
   );
 }
 

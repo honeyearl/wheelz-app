@@ -8,7 +8,7 @@ import { WAIVER_BUCKET, tokenMatches, parseImageDataUrl } from '../server/waiver
 import { sendWaiverEmails } from '../server/emails.js';
 import { siteOrigin } from '../server/links.js';
 
-const SIGNABLE = ['paid', 'pending_payment']; // pending = webhook may still be a second behind
+const SIGNABLE = ['paid', 'pending_payment', 'cash_due']; // pending = webhook may still be a second behind
 const fail = (error, status = 400) => Response.json({ ok: false, error }, { status });
 
 async function loadBooking(bookingId, token) {

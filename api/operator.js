@@ -8,7 +8,7 @@ import { supabase, resend } from '../server/clients.js';
 import { isOperatorEmail, operatorFromRequest, createOperatorSignInLink } from '../server/operators.js';
 import { getCatalog, publishCatalog } from '../server/catalog.js';
 import { waiversForBookings } from '../server/waivers.js';
-import { sendChangeRequestEmail, sendChangeDecisionEmail, sendPayoutStatement } from '../server/emails.js';
+import { sendChangeRequestEmail, sendChangeDecisionEmail, sendPayoutStatement, sendCashReceipt } from '../server/emails.js';
 import { normalizeCode, isPayable, bookingEndDate, todayInPR, DEFAULT_COMMISSION_PERCENT } from '../server/partners.js';
 import { siteOrigin, portalLink } from '../server/links.js';
 import { sanitizeOfferings, describeCatalogChanges } from '../shared/catalog.js';
@@ -74,6 +74,8 @@ const mapBooking = (b, waivers) => ({
   partnerCode: b.partner_code,
   commissionAmount: b.commission_amount == null ? null : Number(b.commission_amount),
   paymentStatus: b.payment_status,
+  paymentMethod: b.payment_method || 'card',
+  cashCollectedBy: b.cash_collected_by,
   paidAt: b.paid_at,
   waiverToken: b.waiver_token,
   waivers: waivers || []
@@ -150,7 +152,7 @@ export async function GET(request) {
     const { data, error } = await supabase
       .from('bookings')
       .select('*')
-      .eq('payment_status', 'paid')
+      .in('payment_status', ['paid', 'cash_due'])
       .order('booking_date', { ascending: false })
       .limit(500);
     if (error) throw error;
@@ -238,6 +240,76 @@ const ACTIONS = {
     return { request: mapRequest(data), catalog };
   }
 };
+
+// Cash at the dock + reports (any signed-in staff)
+Object.assign(ACTIONS, {
+  async collectCash(user, body) {
+    const { data: b, error } = await supabase
+      .from('bookings')
+      .update({ payment_status: 'paid', paid_at: new Date().toISOString(), cash_collected_by: user.email })
+      .eq('id', String(body.bookingId || ''))
+      .eq('payment_status', 'cash_due')
+      .select()
+      .maybeSingle();
+    if (error) throw error;
+    if (!b) return { status: 409, error: 'This booking is not waiting for cash (it may already be paid).' };
+    await sendCashReceipt(b).catch((e) => console.error('Cash receipt email failed:', e));
+    return { booking: { id: b.id, paymentStatus: b.payment_status, paidAt: b.paid_at, cashCollectedBy: b.cash_collected_by } };
+  },
+
+  // Frees the seats of an unpaid cash booking (no-show or duplicate)
+  async cancelCashBooking(user, body) {
+    const { data: b, error } = await supabase
+      .from('bookings')
+      .update({ payment_status: 'canceled', canceled_by: user.email })
+      .eq('id', String(body.bookingId || ''))
+      .eq('payment_status', 'cash_due')
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!b) return { status: 409, error: 'Only unpaid cash bookings can be canceled here. Refund card payments in Stripe.' };
+    return { canceled: b.id };
+  },
+
+  // Bookings whose tour starts within [from, to] (PR dates), for the Reports tab
+  async report(user, body) {
+    const DATE = /^\d{4}-\d{2}-\d{2}$/;
+    if (!DATE.test(body.from || '') || !DATE.test(body.to || '') || body.from > body.to) return { status: 400, error: 'Pick a valid date range.' };
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('*')
+      .in('payment_status', ['paid', 'cash_due', 'refunded'])
+      .gte('booking_date', body.from)
+      .lte('booking_date', body.to)
+      .order('booking_date', { ascending: true })
+      .limit(5000);
+    if (error) throw error;
+    const isAdmin = user.role === 'admin';
+    return {
+      rows: data.filter((b) => b.booking_date >= body.from && b.booking_date <= body.to).map((b) => ({
+        id: b.id,
+        date: b.booking_date,
+        time: b.booking_time || b.leg1_time || '',
+        experience: b.title,
+        guest: b.guest_name,
+        email: b.guest_email,
+        phone: b.guest_phone || '',
+        guests: b.quantity,
+        status: b.payment_status,
+        method: b.payment_method || 'card',
+        price: Number(b.base_subtotal),
+        stateIvu: Number(b.tax1_amount),
+        municipalIvu: Number(b.tax2_amount),
+        fees: Number(b.refundable_fees_total || 0) + Number(b.non_refundable_fees_total || 0),
+        total: Number(b.total_amount),
+        refunded: Number(b.amount_refunded || 0),
+        partner: b.partner_code || '',
+        commission: isAdmin ? Number(b.commission_amount || 0) : null,
+        bookedAt: b.created_at
+      }))
+    };
+  }
+});
 
 // Partner management (admin only)
 Object.assign(ACTIONS, {

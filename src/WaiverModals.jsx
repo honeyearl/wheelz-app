@@ -424,7 +424,7 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
 // ----------------------------------------------------------------------------
 // Operator view: every rider's ID + signature, and the dock check
 // ----------------------------------------------------------------------------
-export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDock, busyId }) {
+export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDock, busyId, onCollectCash, onCancelCash }) {
   const waivers = booking.waivers || [];
   const fmt = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' }) : '');
   return (
@@ -435,6 +435,7 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
       onClose={onClose}
     >
       <div className="space-y-4">
+        <CashDueBar booking={booking} busy={busyId === `cash-${booking.id}`} onCollect={onCollectCash} onCancel={onCancelCash} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             className={`text-xs font-bold px-3 py-1 rounded-full ${
@@ -503,5 +504,43 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
         ))}
       </div>
     </ModalShell>
+  );
+}
+
+// Cash booking controls (manifest card + check-in window). Two taps so cash is never marked by accident.
+export function CashDueBar({ booking, busy, onCollect, onCancel, compact = false }) {
+  const [confirming, setConfirming] = useState('');
+  if (booking.paymentStatus !== 'cash_due') return null;
+  const amount = `$${Number(booking.totalAmount).toFixed(2)}`;
+  return (
+    <div className={`rounded-2xl border-2 border-[#F0D49A] bg-[#FFF7E6] ${compact ? 'p-2.5' : 'p-3.5'} space-y-2`}>
+      <div className="text-xs font-bold text-[#7A5410]">Cash due at check-in: {amount}</div>
+      {confirming === 'collect' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-[#7A5410]">Received {amount} in cash?</span>
+          <button type="button" disabled={busy} onClick={() => onCollect(booking.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#0F3D3E] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+            {busy ? 'Saving…' : 'Yes, mark paid'}
+          </button>
+          <button type="button" onClick={() => setConfirming('')} className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-white text-[11px] font-bold cursor-pointer">Back</button>
+        </div>
+      ) : confirming === 'cancel' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-[#9B3B21]">Cancel this unpaid booking and free its seats?</span>
+          <button type="button" disabled={busy} onClick={() => onCancel(booking.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#9B3B21] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+            {busy ? 'Saving…' : 'Yes, cancel'}
+          </button>
+          <button type="button" onClick={() => setConfirming('')} className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-white text-[11px] font-bold cursor-pointer">Back</button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setConfirming('collect')} className="px-3.5 py-1.5 rounded-full bg-[#0F3D3E] text-white text-[11px] font-bold cursor-pointer">
+            Collect {amount} cash
+          </button>
+          <button type="button" onClick={() => setConfirming('cancel')} className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-white text-[11px] font-bold text-[#9B3B21] cursor-pointer">
+            No-show / cancel
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

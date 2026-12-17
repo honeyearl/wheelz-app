@@ -7,9 +7,10 @@ import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrows
 import { fetchCatalog, fetchPortal, portalAction, checkPartnerCode } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
 import PartnersPanel from './PartnersPanel.jsx';
+import ReportsPanel from './ReportsPanel.jsx';
 
 captureReferral(); // ?ref=CODE partner links, before anything reads the URL
-import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
+import { WaiverSignModal, WaiverReviewModal, CashDueBar } from './WaiverModals.jsx';
 
 // Publishable key is safe in the browser. Set VITE_STRIPE_PUBLISHABLE_KEY in .env.local and Vercel.
 const STRIPE_PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
@@ -147,6 +148,14 @@ const I18N = {
     emailLabel: 'Email (Boarding Pass & Receipt)',
     phoneLabel: 'Mobile (SMS / WhatsApp / RCS Alert)',
     partnerCodeLabel: 'Partner code (optional)',
+    payByCard: 'Card / Apple Pay',
+    payByCardSub: 'Pay securely now',
+    payByCash: 'Cash at check-in',
+    payByCashSub: 'Reserve now, pay at the dock',
+    reserveCash: 'Reserve, pay cash at check-in',
+    reserving: 'Reserving…',
+    cashPhoneNeeded: 'Please add a mobile number so we can reach you about your cash booking.',
+    cashDueNote: (amt) => `Please bring ${amt} in cash to check-in. You will get a receipt by email once paid.`,
     partnerOk: (name) => `Referred by ${name}`,
     partnerBad: 'We could not find that code. You can still book without it.',
     wheelzPassTitle: 'Save details & create Wheelz Express Pass',
@@ -198,6 +207,14 @@ const I18N = {
     emailLabel: 'Correo Electrónico (Pase de Abordar)',
     phoneLabel: 'Teléfono Móvil (Alertas)',
     partnerCodeLabel: 'Código de socio (opcional)',
+    payByCard: 'Tarjeta / Apple Pay',
+    payByCardSub: 'Pague ahora de forma segura',
+    payByCash: 'Efectivo al llegar',
+    payByCashSub: 'Reserve ahora, pague en el muelle',
+    reserveCash: 'Reservar, pagar en efectivo al llegar',
+    reserving: 'Reservando…',
+    cashPhoneNeeded: 'Añada un número móvil para poder contactarle sobre su reserva en efectivo.',
+    cashDueNote: (amt) => `Traiga ${amt} en efectivo al check-in. Recibirá un recibo por email al pagar.`,
     partnerOk: (name) => `Referido por ${name}`,
     partnerBad: 'No encontramos ese código. Puede reservar sin él.',
     wheelzPassTitle: 'Guardar datos y crear Wheelz Express Pass',
@@ -656,6 +673,8 @@ function WheelzBookingWidget({
   const [guestEmail, setGuestEmail] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [partnerCode, setPartnerCode] = useState(() => savedReferral());
+  const [payMethod, setPayMethod] = useState('card'); // 'card' | 'cash'
+  const payCash = payMethod === 'cash' && config.cashEnabled !== false;
   const [partnerCheck, setPartnerCheck] = useState({ status: '', name: '' }); // '', 'ok', 'bad'
 
   // Confirm a remembered or typed partner code so the customer sees who referred them
@@ -847,7 +866,11 @@ function WheelzBookingWidget({
     e.preventDefault();
     setCheckoutError('');
     if (!guestName.trim() || !guestEmail.trim() || !selectionSummary.canProceed) return;
-    if (!stripePromise) {
+    if (payCash && guestPhone.replace(/\D/g, '').length < 7) {
+      setCheckoutError(t.cashPhoneNeeded);
+      return;
+    }
+    if (!payCash && !stripePromise) {
       setCheckoutError('Payments are not configured yet (missing VITE_STRIPE_PUBLISHABLE_KEY).');
       return;
     }
@@ -859,6 +882,7 @@ function WheelzBookingWidget({
       lang,
       affiliateId,
       partnerCode: partnerCheck.status === 'ok' ? partnerCode : '',
+      paymentMethod: payCash ? 'cash' : 'card',
       guestName: guestName.trim(),
       guestEmail: guestEmail.trim(),
       guestPhone: guestPhone.trim(),
@@ -874,7 +898,8 @@ function WheelzBookingWidget({
       if (Math.abs(session.totalAmount - selectionSummary.totalAmount) > 0.01) {
         console.warn('Server total differs from on-screen total', session.totalAmount, selectionSummary.totalAmount);
       }
-      setPaymentSession({ ...session, selection });
+      if (session.paymentMethod === 'cash') finalizeBooking(session, { id: null, status: 'cash_due' });
+      else setPaymentSession({ ...session, selection });
     } catch (err) {
       setCheckoutError(err.message);
     } finally {
@@ -883,8 +908,9 @@ function WheelzBookingWidget({
   };
 
   // Step B: Stripe confirmed the payment → show confirmation (the webhook sends the emails)
-  const handlePaymentSucceeded = (paymentIntent) => {
-    const s = paymentSession;
+  const handlePaymentSucceeded = (paymentIntent) => finalizeBooking(paymentSession, paymentIntent);
+
+  const finalizeBooking = (s, paymentIntent) => {
     const type = selectedOffering.type;
     const finalizedBooking = {
       id: s.bookingId,
@@ -910,9 +936,9 @@ function WheelzBookingWidget({
       guestName: guestName.trim(),
       guestEmail: guestEmail.trim(),
       guestPhone: guestPhone.trim(),
-      paymentMethod: 'stripe',
+      paymentMethod: s.paymentMethod || 'card',
       paymentIntentId: paymentIntent.id,
-      paymentStatus: paymentIntent.status === 'succeeded' ? 'paid' : 'processing',
+      paymentStatus: paymentIntent.status === 'cash_due' ? 'cash_due' : paymentIntent.status === 'succeeded' ? 'paid' : 'processing',
       wheelzPassCreated: createWheelzPass,
       waiverToken: s.waiverToken,
       waiversSigned: 0,
@@ -1523,6 +1549,31 @@ function WheelzBookingWidget({
             </div>
           )}
 
+          {!paymentSession && config.cashEnabled !== false && (
+            <div>
+              <label className="block text-xs font-bold text-[#142324] mb-1.5">{t.paymentMethod} *</label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  ['card', t.payByCard, t.payByCardSub],
+                  ['cash', t.payByCash, t.payByCashSub]
+                ].map(([value, label, sub]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setPayMethod(value)}
+                    aria-pressed={payMethod === value}
+                    className={`p-3 rounded-2xl border-2 text-left cursor-pointer transition-colors ${
+                      payMethod === value ? 'border-[#0F3D3E] bg-[#F2F7F6]' : 'border-[#E7E2D8] bg-white hover:border-[#D8D1C5]'
+                    }`}
+                  >
+                    <div className="text-sm font-bold text-[#142324]">{label}</div>
+                    <div className="text-[11px] text-[#5C564E]">{sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {!paymentSession ? (
             <button
               type="submit"
@@ -1530,7 +1581,9 @@ function WheelzBookingWidget({
               className="w-full py-3.5 rounded-full text-white font-bold text-sm shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
               style={{ backgroundColor: accentColor }}
             >
-              {isSubmittingPayment ? 'Preparing secure checkout…' : `Continue to payment • ${formatMoney(selectionSummary.totalAmount)}`}
+              {isSubmittingPayment
+                ? payCash ? t.reserving : 'Preparing secure checkout…'
+                : payCash ? `${t.reserveCash} • ${formatMoney(selectionSummary.totalAmount)}` : `Continue to payment • ${formatMoney(selectionSummary.totalAmount)}`}
             </button>
           ) : (
             <div className="space-y-2">
@@ -1595,6 +1648,11 @@ function WheelzBookingWidget({
             )}
           </div>
 
+          {confirmedBooking.paymentStatus === 'cash_due' && (
+            <div className="max-w-md mx-auto mb-3 p-3 rounded-xl bg-[#FFF7E6] border border-[#F0D49A] text-xs font-bold text-[#7A5410] text-center">
+              {t.cashDueNote(formatMoney(confirmedBooking.totalAmount))}
+            </div>
+          )}
           <div className="bg-[#FAF8F5] border-2 border-[#0F3D3E]/25 rounded-2xl p-4 text-left text-xs space-y-2.5 max-w-md mx-auto">
             <div className="flex items-center justify-between border-b border-dashed border-[#D8D1C5] pb-2.5">
               <div>
@@ -2061,7 +2119,7 @@ export default function WheelzApp() {
     fetchCatalog()
       .then((d) => {
         setLiveOfferings(d.offerings);
-        setConfig((prev) => ({ ...prev, offerings: d.offerings }));
+        setConfig((prev) => ({ ...prev, offerings: d.offerings, cashEnabled: d.cashEnabled !== false }));
       })
       .catch(() => {});
   }, []);
@@ -2113,6 +2171,21 @@ export default function WheelzApp() {
   };
 
   const handleDiscardDraft = () => liveOfferings && applyLiveCatalog(liveOfferings);
+
+  const handleCollectCash = async (bookingId) => {
+    const data = await runPortalAction(`cash-${bookingId}`, 'collectCash', { bookingId });
+    if (!data) return;
+    setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...data.booking } : b)));
+    notify('ok', `Cash recorded for ${bookingId}. The guest was emailed a receipt.`);
+  };
+
+  const handleCancelCash = async (bookingId) => {
+    const data = await runPortalAction(`cash-${bookingId}`, 'cancelCashBooking', { bookingId });
+    if (!data) return;
+    setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    if (waiverReviewId === bookingId) setWaiverReviewId(null);
+    notify('ok', `Booking ${bookingId} canceled. Its seats are open again.`);
+  };
 
   const applyPartnerData = (data) => {
     setPartners(data.partners);
@@ -2287,7 +2360,8 @@ export default function WheelzApp() {
     setOperatorMode(false);
   };
 
-  const totalRevenue = useMemo(() => bookings.reduce((sum, b) => sum + b.totalAmount, 0), [bookings]);
+  const totalRevenue = useMemo(() => bookings.filter((b) => b.paymentStatus === 'paid').reduce((sum, b) => sum + b.totalAmount, 0), [bookings]);
+  const cashDue = useMemo(() => bookings.filter((b) => b.paymentStatus === 'cash_due'), [bookings]);
   const pendingRequests = changeRequests.filter((r) => r.status === 'pending').length;
   const sortedBookings = useMemo(
     () => (checkinId ? [...bookings].sort((a, b) => (a.id === checkinId ? -1 : b.id === checkinId ? 1 : 0)) : bookings),
@@ -2409,6 +2483,13 @@ export default function WheelzApp() {
                 >
                   {role === 'admin' ? 'Approvals' : 'My Suggestions'}{pendingRequests > 0 ? ` (${pendingRequests})` : ''}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setOperatorTab('reports')}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'reports' ? 'bg-[#0F3D3E] text-white' : 'text-[#5C564E]'}`}
+                >
+                  Reports
+                </button>
                 {role === 'admin' && (
                   <button
                     type="button"
@@ -2461,6 +2542,11 @@ export default function WheelzApp() {
                   <div className="bg-white p-4 rounded-2xl border-2 border-[#2A7B6F]/30">
                     <div className="text-[11px] font-bold uppercase text-[#6E675F]">Gross Revenue</div>
                     <div className="font-display text-2xl font-bold text-[#2A7B6F] tabular-nums mt-1">${totalRevenue.toFixed(2)}</div>
+                    {cashDue.length > 0 && (
+                      <div className="text-[11px] font-bold text-[#7A5410] mt-0.5">
+                        + ${cashDue.reduce((s, b) => s + b.totalAmount, 0).toFixed(2)} cash due ({cashDue.length})
+                      </div>
+                    )}
                   </div>
                   <div className="col-span-2 sm:col-span-1 bg-white p-4 rounded-2xl border-2 border-[#D95D39]/30">
                     <div className="text-[11px] font-bold uppercase text-[#6E675F]">Waivers Complete</div>
@@ -2471,7 +2557,7 @@ export default function WheelzApp() {
                 </div>
 
                 {bookings.length === 0 && !liveStatus.loading && (
-                  <div className="p-6 rounded-2xl border border-dashed border-[#D8D1C5] text-center text-xs text-[#6E675F]">No paid bookings yet.</div>
+                  <div className="p-6 rounded-2xl border border-dashed border-[#D8D1C5] text-center text-xs text-[#6E675F]">No bookings yet.</div>
                 )}
 
                 <div className="space-y-2.5">
@@ -2520,10 +2606,14 @@ export default function WheelzApp() {
                             {b.guestName} <span className="font-normal text-xs text-[#6E675F]">({b.guestEmail}{b.guestPhone ? ` • ${b.guestPhone}` : ''})</span>
                           </div>
                           <div className="text-xs text-[#5C564E] tabular-nums"><strong>{b.title}</strong> • {b.scheduleSummary} • Qty: {b.quantity}</div>
+                          <CashDueBar booking={b} compact busy={portalBusy === `cash-${b.id}`} onCollect={handleCollectCash} onCancel={handleCancelCash} />
                         </div>
 
                         <div className="flex flex-wrap sm:flex-col items-end justify-between gap-2 shrink-0">
                           <div className="font-display text-lg font-bold text-[#0F3D3E] tabular-nums">${b.totalAmount.toFixed(2)}</div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#6E675F]">
+                            {b.paymentMethod === 'cash' ? (b.paymentStatus === 'paid' ? 'Cash • paid' : 'Cash • due') : 'Card • paid'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => setWaiverReviewId(b.id)}
@@ -2871,6 +2961,14 @@ export default function WheelzApp() {
               </div>
             )}
 
+            {operatorTab === 'reports' && (
+              <ReportsPanel
+                isAdmin={role === 'admin'}
+                generatedBy={operatorSession.user?.email}
+                runReport={(from, to) => runPortalAction('report', 'report', { from, to })}
+              />
+            )}
+
             {operatorTab === 'partners' && role === 'admin' && (
               <PartnersPanel
                 partners={partners}
@@ -2920,6 +3018,8 @@ export default function WheelzApp() {
           onClose={() => setWaiverReviewId(null)}
           onToggleVerify={handleToggleDockVerify}
           onSignAtDock={() => setWaiverSign({ id: waiverReviewBooking.id, token: waiverReviewBooking.waiverToken })}
+          onCollectCash={handleCollectCash}
+          onCancelCash={handleCancelCash}
         />
       )}
     </div>

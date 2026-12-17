@@ -146,3 +146,29 @@ Setup (one time):
    money (ATH Móvil, Zelle, ACH), then click "Record payment" and enter the reference. The partner
    gets an email statement. Changing a partner's % only affects new bookings.
 5. Collect a W-9 from each partner and ask your accountant which Puerto Rico informative return applies.
+
+## Cash at check-in
+
+1. Re-run `supabase/schema.sql` in the Supabase SQL editor. It is safe to run again, and it adds the cash columns.
+2. At checkout, customers choose **Card / Apple Pay** or **Cash at check-in**. Cash needs a mobile number. The booking is saved as "Cash due," and the confirmation and QR emails go out right away.
+3. At the dock, staff open the booking from the QR code or the Bookings list and tap **Collect $X cash**, then **Yes, mark paid**. The guest is emailed a receipt. If they don't show, tap **No-show / cancel** to free the seats.
+4. Revenue, reports and partner commission count cash only once it is collected.
+5. To turn cash off, set `CASH_PAYMENTS=off` in Vercel (and `.env`), then redeploy.
+
+## Reports
+
+Operator Portal → **Reports**. Pick a range (This month, Last month, Year to date, Next 30 days, or custom tour dates).
+
+- **Download Excel**: a Summary sheet that uses live formulas over the Bookings sheet (one row per booking, with filters). If you edit or remove rows, the totals update.
+- **Download PDF**: opens the print window. Choose "Save as PDF."
+- Operators see everything except partner commission. Admins see commission too.
+
+## Switching to a new Stripe account
+
+1. Run `~/stripe login` and approve the new account in the browser.
+2. In the new account, go to Developers → API keys. Copy the publishable (`pk_`) and secret (`sk_`) keys into `.env` and `.env.local`: `VITE_STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`.
+3. Run `~/stripe listen --forward-to localhost:3000/api/webhooks/stripe --events payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,charge.refunded`. Paste the new `whsec_` into `STRIPE_WEBHOOK_SECRET` in `.env`, then restart `npx vercel dev`.
+4. Test with card 4242 4242 4242 4242.
+5. For production, update the same three variables in Vercel. In the new account, add a webhook endpoint at `https://YOUR-DOMAIN/api/webhooks/stripe` with the 4 events above, put its signing secret in Vercel, and redeploy.
+6. Register your domain for Apple Pay in the new account (Settings → Payment methods → Apple Pay).
+7. Refunds for bookings paid under the old account must be issued in the old account's dashboard.
