@@ -53,110 +53,85 @@ export function summarize(rows) {
 // Excel
 // ---------------------------------------------------------------------------
 const TEAL = 'FF0F3D3E';
-const USD = '"$"#,##0.00';
 
 export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
-  const { default: ExcelJS } = await import('exceljs'); // loaded only when someone exports
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Wheelz';
-  wb.created = new Date();
-
-  const sm = wb.addWorksheet('Summary', { properties: { tabColor: { argb: TEAL } }, views: [{ showGridLines: false }] });
-  const ws = wb.addWorksheet('Bookings', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const { buildXlsx, S } = await import('./xlsx.js');
 
   // --- Bookings (data) ---
   const cols = [
-    ['Booking ID', 'id', 13], ['Tour date', 'date', 11], ['Time', 'time', 10], ['Experience', 'experience', 38],
-    ['Guest', 'guest', 22], ['Email', 'email', 28], ['Phone', 'phone', 16], ['Guests', 'guests', 8],
-    ['Payment', 'method', 9], ['Status', 'status', 10], ['Experience price', 'price', 15], ['State IVU (10.5%)', 'stateIvu', 15],
-    ['Municipal IVU (1%)', 'municipalIvu', 16], ['Fees & deposits', 'fees', 14], ['Total charged', 'total', 14], ['Refunded', 'refunded', 11],
-    ['Net collected', null, 14], ['Partner', 'partner', 12]
+    ['Booking ID', 13], ['Tour date', 11], ['Time', 10], ['Experience', 38], ['Guest', 22], ['Email', 28], ['Phone', 16],
+    ['Guests', 8], ['Payment', 9], ['Status', 10], ['Experience price', 15], ['State IVU (10.5%)', 15], ['Municipal IVU (1%)', 16],
+    ['Fees & deposits', 14], ['Total charged', 14], ['Refunded', 11], ['Net collected', 14], ['Partner', 12]
   ];
-  if (isAdmin) cols.push(['Partner commission', 'commission', 17]);
-  ws.columns = cols.map(([header, key, width]) => ({ header, key: key || 'net', width }));
-
+  if (isAdmin) cols.push(['Partner commission', 17]);
+  const usd = (v) => ({ v: Number(v) || 0, s: S.usd });
+  const dataRows = [{ cells: cols.map(([h]) => h), s: S.header, height: 30 }];
   rows.forEach((row, i) => {
     const n = i + 2;
-    ws.addRow({
-      ...row,
-      date: row.date,
-      method: METHOD_LABEL[row.method] || row.method,
-      status: STATUS_LABEL[row.status] || row.status,
-      partner: row.partner || 'Direct',
-      net: { formula: `IF(J${n}="Cash due",0,O${n}-P${n})`, result: collected(row) }
-    });
+    const cells = [
+      row.id, row.date, row.time, row.experience, row.guest, row.email, row.phone, Number(row.guests) || 0,
+      METHOD_LABEL[row.method] || row.method, STATUS_LABEL[row.status] || row.status,
+      usd(row.price), usd(row.stateIvu), usd(row.municipalIvu), usd(row.fees), usd(row.total), usd(row.refunded),
+      { f: `IF(J${n}="Cash due",0,O${n}-P${n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
+    ];
+    if (isAdmin) cells.push(usd(row.commission));
+    dataRows.push({ cells });
   });
   const last = rows.length + 1;
-  ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'S'].forEach((c) => (ws.getColumn(c).numFmt = USD));
-  const head = ws.getRow(1);
-  head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TEAL } };
-  head.alignment = { vertical: 'middle', wrapText: true };
-  head.height = 30;
-  ws.autoFilter = { from: 'A1', to: `${isAdmin ? 'S' : 'R'}1` };
+  const lastCol = isAdmin ? 'S' : 'R';
 
   // --- Summary (formulas over the Bookings sheet) ---
-  sm.columns = [{ width: 34 }, { width: 14 }, { width: 12 }, { width: 18 }, { width: 18 }];
   const R = (col) => `Bookings!$${col}$2:$${col}$${Math.max(last, 2)}`;
   const s = summarize(rows);
-
-  sm.addRow(['Wheelz booking report']).font = { bold: true, size: 16, color: { argb: TEAL } };
-  sm.addRow([`Tour dates ${from} to ${to}`]).font = { color: { argb: 'FF5C564E' } };
-  sm.addRow([`Generated ${new Date().toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })} by ${generatedBy}`]).font = { size: 9, color: { argb: 'FF6E675F' } };
-  sm.addRow([]);
-
-  const metric = (label, formula, result, fmt, note) => {
-    const row = sm.addRow([label, { formula, result }, note || '']);
-    row.getCell(2).numFmt = fmt || USD;
-    row.getCell(2).font = { bold: true };
-    row.getCell(3).font = { size: 9, color: { argb: 'FF6E675F' } };
-    return row;
-  };
-  const section = (title) => {
-    const row = sm.addRow([title]);
-    row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TEAL } };
-  };
+  const sm = [
+    { cells: [{ v: 'Wheelz booking report', s: S.title }], height: 24 },
+    { cells: [{ v: `Tour dates ${from} to ${to}`, s: S.muted }] },
+    { cells: [{ v: `Generated ${new Date().toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })} by ${generatedBy}`, s: S.small }] },
+    { cells: [] }
+  ];
+  const section = (title) => sm.push({ cells: [title, '', '', ''], s: S.section });
+  const metric = (label, f, v, int, note) => sm.push({ cells: [label, { f, v, s: int ? S.boldInt : S.boldUsd }, note ? { v: note, s: S.small } : ''] });
 
   section('At a glance');
-  metric('Bookings (not refunded)', `COUNTIFS(${R('J')},"<>Refunded")`, s.bookings, '0');
-  metric('Guests', `SUMIFS(${R('H')},${R('J')},"<>Refunded")`, s.guests, '0');
-  metric('Money collected', `SUM(${R('Q')})`, s.collected, USD, 'card + cash, after refunds');
+  metric('Bookings (not refunded)', `COUNTIFS(${R('J')},"<>Refunded")`, s.bookings, true);
+  metric('Guests', `SUMIFS(${R('H')},${R('J')},"<>Refunded")`, s.guests, true);
+  metric('Money collected', `SUM(${R('Q')})`, s.collected, false, 'card + cash, after refunds');
   metric('   by card', `SUMIFS(${R('Q')},${R('I')},"Card")`, s.cardCollected);
   metric('   in cash', `SUMIFS(${R('Q')},${R('I')},"Cash")`, s.cashCollected);
-  metric('Cash still due', `SUMIFS(${R('O')},${R('J')},"Cash due")`, s.cashDue, USD, 'booked, not yet paid');
+  metric('Cash still due', `SUMIFS(${R('O')},${R('J')},"Cash due")`, s.cashDue, false, 'booked, not yet paid');
   metric('Refunded', `SUM(${R('P')})`, s.refunded);
-  sm.addRow([]);
+  sm.push({ cells: [] });
   section('Taxes & breakdown (paid bookings)');
   metric('Experience sales', `SUMIFS(${R('K')},${R('J')},"Paid")`, s.sales);
   metric('PR State IVU (10.5%)', `SUMIFS(${R('L')},${R('J')},"Paid")`, s.stateIvu);
   metric('Municipal IVU (1%)', `SUMIFS(${R('M')},${R('J')},"Paid")`, s.municipalIvu);
   metric('Fees & deposits', `SUMIFS(${R('N')},${R('J')},"Paid")`, s.fees);
   if (isAdmin) metric('Partner commission earned', `SUMIFS(${R('S')},${R('J')},"Paid")`, s.commission);
-  sm.addRow([]);
+  sm.push({ cells: [] });
 
   const breakdown = (title, groups, col) => {
     section(title);
-    const h = sm.addRow(['', 'Bookings', 'Guests', 'Collected']);
-    h.font = { bold: true };
+    sm.push({ cells: ['', 'Bookings', 'Guests', 'Collected'].map((v) => ({ v, s: S.bold })) });
     for (const g of groups) {
       const key = String(g.key).replace(/"/g, '""');
-      const row = sm.addRow([
-        g.key,
-        { formula: `COUNTIFS(${R(col)},"${key}",${R('J')},"<>Refunded")`, result: g.bookings },
-        { formula: `SUMIFS(${R('H')},${R(col)},"${key}",${R('J')},"<>Refunded")`, result: g.guests },
-        { formula: `SUMIFS(${R('Q')},${R(col)},"${key}")`, result: g.collected }
-      ]);
-      row.getCell(4).numFmt = USD;
+      sm.push({ cells: [
+        String(g.key),
+        { f: `COUNTIFS(${R(col)},"${key}",${R('J')},"<>Refunded")`, v: g.bookings },
+        { f: `SUMIFS(${R('H')},${R(col)},"${key}",${R('J')},"<>Refunded")`, v: g.guests },
+        { f: `SUMIFS(${R('Q')},${R(col)},"${key}")`, v: g.collected, s: S.usd }
+      ] });
     }
-    sm.addRow([]);
+    sm.push({ cells: [] });
   };
   breakdown('By experience', s.byExperience, 'D');
   breakdown('By payment method', s.byMethod, 'I');
   breakdown('By channel (partner code or direct)', s.byChannel, 'R');
 
-  const buf = await wb.xlsx.writeBuffer();
-  saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Wheelz-report-${from}-to-${to}.xlsx`);
+  const blob = buildXlsx([
+    { name: 'Summary', widths: [34, 14, 12, 18], rows: sm, hideGrid: true, tabColor: TEAL },
+    { name: 'Bookings', widths: cols.map(([, w]) => w), rows: dataRows, freezeHeader: true, autoFilter: `A1:${lastCol}${Math.max(last, 1)}` }
+  ]);
+  saveBlob(blob, `Wheelz-report-${from}-to-${to}.xlsx`);
 }
 
 function saveBlob(blob, filename) {
