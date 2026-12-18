@@ -2,13 +2,30 @@ import QRCode from 'qrcode';
 import { resend } from './clients.js';
 import { adminEmails } from './operators.js';
 import { waiverLink, checkinLink, portalLink } from './links.js';
+import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT } from './logo.js';
 
 const escapeHtml = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = (n) => `$${Number(n || 0).toFixed(2)}`;
-const button = (href, label, color = '#0F3D3E') =>
-  `<a href="${escapeHtml(href)}" style="display:inline-block;background:${color};color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">${escapeHtml(label)}</a>`;
-const wrap = (inner) => `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#142324">${inner}</div>`;
+// Brand colors (match the website): yellow, charcoal, orange, green, greys
+export const BRAND = { yellow: '#FEC008', charcoal: '#3D3D40', orange: '#F96015', green: '#5F7F16', red: '#D9251C', grey: '#636368', light: '#F6F6F6', line: '#ECECEC' };
+
+export const button = (href, label, color = BRAND.charcoal, text = '#FFFFFF') =>
+  `<a href="${escapeHtml(href)}" style="display:inline-block;background:${color};color:${text};padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">${escapeHtml(label)}</a>`;
+
+// Every email: yellow header with the wheelz logo, white card, small footer.
+// The logo is attached inline by send() whenever an email uses cid:wheelz-logo.
+export const wrap = (inner) => `<div style="background:${BRAND.light};padding:24px 12px;font-family:Poppins,Arial,Helvetica,sans-serif;color:${BRAND.charcoal}">
+  <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid ${BRAND.line}">
+    <div style="background:${BRAND.yellow};padding:18px 24px">
+      <img src="cid:wheelz-logo" width="${Math.round(LOGO_WIDTH / 2)}" height="${Math.round(LOGO_HEIGHT / 2)}" alt="wheelz" style="display:block;border:0"/>
+      <div style="font-size:12px;color:${BRAND.charcoal};margin-top:4px">by descubre cataño</div>
+    </div>
+    <div style="padding:8px 24px 20px;font-size:14px;line-height:1.5">${inner}</div>
+  </div>
+  <div style="max-width:560px;margin:12px auto 0;text-align:center;font-size:11px;color:${BRAND.grey}">wheelz by descubre cataño • Cataño, Puerto Rico</div>
+</div>`;
+const LOGO_ATTACHMENT = { filename: 'wheelz-logo.png', content: Buffer.from(LOGO_PNG_BASE64, 'base64'), contentType: 'image/png', contentId: 'wheelz-logo' };
 
 // OPERATOR_ALERT_EMAIL may hold one or more addresses. Accepts commas, semicolons or spaces,
 // and tolerates pasted formats like [a@x.com](mailto:a@x.com) or <a@x.com>.
@@ -24,9 +41,10 @@ const alertReplyTo = () => alertEmails()[0];
 export const emailConfigured = () => Boolean(resend && process.env.EMAIL_FROM);
 
 /** Sends one email; throws on Resend errors. */
-async function send({ to, subject, html, attachments, replyTo, key }) {
+export async function send({ to, subject, html, attachments, replyTo, key }) {
+  const files = html.includes('cid:wheelz-logo') ? [LOGO_ATTACHMENT, ...(attachments || [])] : attachments;
   const { error } = await resend.emails.send(
-    { from: process.env.EMAIL_FROM, to, subject, html, attachments, replyTo: replyTo || undefined },
+    { from: process.env.EMAIL_FROM, to, subject, html, attachments: files, replyTo: replyTo || undefined },
     key ? { idempotencyKey: key } : undefined
   );
   if (error) throw new Error(`Resend error: ${error.message}`);
@@ -40,20 +58,20 @@ function customerHtml(b, origin) {
     .map((f) => `<tr><td>${escapeHtml(f.name)} (${f.refundable ? 'Refundable' : 'Non-refundable'})</td><td align="right">${money(f.amount)}</td></tr>`)
     .join('');
   return wrap(`
-    <h2 style="color:#0F3D3E">You're booked! Wheelz confirmation${b.payment_status === 'cash_due' ? '' : ' &amp; receipt'}</h2>
+    <h2 style="color:#3D3D40">You're booked! Wheelz confirmation${b.payment_status === 'cash_due' ? '' : ' &amp; receipt'}</h2>
     ${b.payment_status === 'cash_due'
       ? `<p>Hi ${escapeHtml(b.guest_name)}, your reservation is confirmed.</p>
-         <div style="background:#FFF7E6;border:1px solid #F0D49A;border-radius:12px;padding:12px 16px;margin:12px 0"><strong>Pay ${money(b.total_amount)} in cash at check-in.</strong><br/><span style="font-size:13px;color:#5C564E">Exact change is appreciated. You will get a receipt by email once paid.</span></div>`
+         <div style="background:#FFF8E1;border:1px solid #FEC008;border-radius:12px;padding:12px 16px;margin:12px 0"><strong>Pay ${money(b.total_amount)} in cash at check-in.</strong><br/><span style="font-size:13px;color:#636368">Exact change is appreciated. You will get a receipt by email once paid.</span></div>`
       : `<p>Hi ${escapeHtml(b.guest_name)}, your payment was received and your reservation is confirmed.</p>`}
     <table cellpadding="0" cellspacing="0" style="margin:16px 0"><tr>
-      <td style="padding-right:16px"><img src="cid:wheelz-qr" width="160" height="160" alt="Check-in QR code" style="display:block;border:1px solid #E7E2D8;border-radius:8px"/></td>
+      <td style="padding-right:16px"><img src="cid:wheelz-qr" width="160" height="160" alt="Check-in QR code" style="display:block;border:1px solid #ECECEC;border-radius:8px"/></td>
       <td style="font-size:14px"><strong style="font-size:18px">${escapeHtml(b.id)}</strong><br/>
-        <span style="color:#5C564E">Show this QR code (or booking ID) at check-in.</span></td>
+        <span style="color:#636368">Show this QR code (or booking ID) at check-in.</span></td>
     </tr></table>
-    <div style="background:#FDF2EE;border:1px solid #F3C8B8;border-radius:12px;padding:14px 16px;margin:16px 0">
+    <div style="background:#FFF8E1;border:1px solid #FEC008;border-radius:12px;padding:14px 16px;margin:16px 0">
       <strong>Required before departure: ID &amp; safety waiver</strong><br/>
-      <span style="font-size:13px;color:#5C564E">Each rider (${escapeHtml(b.quantity)} total) signs once. You can forward this link to your group.</span><br/><br/>
-      ${button(waiverLink(origin, b), 'Complete ID & Waiver', '#D95D39')}
+      <span style="font-size:13px;color:#636368">Each rider (${escapeHtml(b.quantity)} total) signs once. You can forward this link to your group.</span><br/><br/>
+      ${button(waiverLink(origin, b), 'Complete ID & Waiver', '#F96015')}
     </div>
     <p><strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
        <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
@@ -68,7 +86,7 @@ function customerHtml(b, origin) {
       <tr><td style="border-top:1px solid #ccc"><strong>${b.payment_status === 'cash_due' ? 'Total due in cash at check-in' : 'Total paid'}</strong></td>
           <td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
     </table>
-    <p style="font-size:13px;color:#5C564E">Please arrive 15 minutes early and bring the same photo ID you upload.
+    <p style="font-size:13px;color:#636368">Please arrive 15 minutes early and bring the same photo ID you upload.
        Reply to this email if you need to make changes.</p>`);
 }
 
@@ -92,7 +110,7 @@ export async function sendConfirmationEmails(booking, origin) {
     return false;
   }
   const qrPng = await QRCode.toBuffer(checkinLink(origin, booking.id), {
-    width: 480, margin: 1, color: { dark: '#0F3D3E', light: '#FFFFFF' }
+    width: 480, margin: 1, color: { dark: '#3D3D40', light: '#FFFFFF' }
   });
 
   const sends = [
@@ -133,15 +151,15 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
     replyTo: alertReplyTo(),
     subject: `Waiver received: ${waiver.signer_name} (${booking.id})`,
     html: wrap(`
-      <h2 style="color:#0F3D3E">Signed waiver received</h2>
+      <h2 style="color:#3D3D40">Signed waiver received</h2>
       <p><strong>${escapeHtml(waiver.signer_name)}</strong> signed the Wheelz safety waiver and uploaded a photo ID for booking
          <strong>${escapeHtml(booking.id)}</strong> (${escapeHtml(booking.title)}, ${escapeHtml(booking.schedule_summary)}).</p>
       <p>Riders signed: <strong>${progress}</strong>.
-         ${allDone ? 'Your group is all set.' : `Riders still to sign can use this link: ${button(waiverLink(origin, booking), 'Complete ID & Waiver', '#D95D39')}`}</p>
-      <div style="background:#FAF8F5;border:1px solid #E7E2D8;border-radius:12px;padding:14px 16px;font-size:12px;color:#5C564E;white-space:pre-line">${escapeHtml(waiver.terms_text)}</div>
-      <p style="font-size:12px;color:#5C564E">Signed ${escapeHtml(signedAt)} (Puerto Rico time) • Version ${escapeHtml(waiver.waiver_version)}</p>
-      <img src="cid:wheelz-signature" alt="Signature" width="270" style="border:1px solid #E7E2D8;border-radius:8px"/>
-      <p style="font-size:12px;color:#5C564E">Keep this email as your copy of the signed waiver.</p>`),
+         ${allDone ? 'Your group is all set.' : `Riders still to sign can use this link: ${button(waiverLink(origin, booking), 'Complete ID & Waiver', '#F96015')}`}</p>
+      <div style="background:#F6F6F6;border:1px solid #ECECEC;border-radius:12px;padding:14px 16px;font-size:12px;color:#636368;white-space:pre-line">${escapeHtml(waiver.terms_text)}</div>
+      <p style="font-size:12px;color:#636368">Signed ${escapeHtml(signedAt)} (Puerto Rico time) • Version ${escapeHtml(waiver.waiver_version)}</p>
+      <img src="cid:wheelz-signature" alt="Signature" width="270" style="border:1px solid #ECECEC;border-radius:8px"/>
+      <p style="font-size:12px;color:#636368">Keep this email as your copy of the signed waiver.</p>`),
     attachments: [{ filename: 'signature.png', content: signaturePng, contentType: 'image/png', contentId: 'wheelz-signature' }],
     key: `waiver-customer-${waiver.id}`
   });
@@ -220,14 +238,14 @@ export async function sendPayoutStatement({ partner, payout, bookings }) {
     to: partner.email,
     subject: `Wheelz commission payment: ${money(payout.amount)}`,
     html: wrap(`
-      <h2 style="color:#0F3D3E">Your Wheelz commission payment</h2>
+      <h2 style="color:#3D3D40">Your Wheelz commission payment</h2>
       <p>Hi ${escapeHtml(partner.name)}, we sent you <strong>${money(payout.amount)}</strong> for ${payout.booking_count} completed booking(s) with code <strong>${escapeHtml(partner.code)}</strong>.</p>
       ${payout.reference ? `<p><strong>Payment reference:</strong> ${escapeHtml(payout.reference)}</p>` : ''}
       <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:13px">
         <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Booking</th><th>Experience</th><th>Date</th><th align="right">Price</th><th align="right">Commission</th></tr>
         ${rows}
       </table>
-      <p style="font-size:13px;color:#5C564E">Commission is ${escapeHtml(partner.commission_percent)}% of the experience price (taxes and deposits excluded). Thank you for sending riders our way.</p>`),
+      <p style="font-size:13px;color:#636368">Commission is ${escapeHtml(partner.commission_percent)}% of the experience price (taxes and deposits excluded). Thank you for sending riders our way.</p>`),
     key: `payout-${payout.id}`
   });
   return true;
@@ -243,7 +261,7 @@ export async function sendCashReceipt(b) {
     replyTo: alertReplyTo(),
     subject: `Wheelz receipt: ${money(b.total_amount)} paid in cash (${b.id})`,
     html: wrap(`
-      <h2 style="color:#0F3D3E">Payment received, thank you</h2>
+      <h2 style="color:#3D3D40">Payment received, thank you</h2>
       <p>Hi ${escapeHtml(b.guest_name)}, we received your cash payment for booking <strong>${escapeHtml(b.id)}</strong>.</p>
       <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:14px">
         <tr><td>${escapeHtml(b.title)} (${escapeHtml(b.schedule_summary)})</td><td align="right">${money(b.base_subtotal)}</td></tr>
@@ -252,8 +270,64 @@ export async function sendCashReceipt(b) {
         ${(b.fees || []).map((f) => `<tr><td>${escapeHtml(f.name)}</td><td align="right">${money(f.amount)}</td></tr>`).join('')}
         <tr><td style="border-top:1px solid #ccc"><strong>Total paid (cash)</strong></td><td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
       </table>
-      <p style="font-size:13px;color:#5C564E">Paid ${new Date(b.paid_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })}.</p>`),
+      <p style="font-size:13px;color:#636368">Paid ${new Date(b.paid_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })}.</p>`),
     key: `cash-receipt-${b.id}`
   });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Cancellations and refunds → customer + staff alert
+//   kind: 'canceled' (unpaid cash booking canceled by staff)
+//         'refunded' (card booking fully refunded = canceled)
+//         'partial_refund' (part of the payment returned, e.g. the deposit; booking stays active)
+// ---------------------------------------------------------------------------
+export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '' }) {
+  if (!emailConfigured()) return false;
+  const details = `<p><strong>Booking:</strong> ${escapeHtml(b.id)}<br/>
+       <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
+       <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
+       <strong>Guests / units:</strong> ${escapeHtml(b.quantity)}</p>`;
+  const cardNote = `<p style="font-size:13px;color:${BRAND.grey}">Refunds go back to the card you paid with. Most banks show it within 5–10 business days.</p>`;
+
+  const customer = {
+    canceled: {
+      subject: `Your Wheelz booking was canceled (${b.id})`,
+      body: `<h2>Your booking was canceled</h2>
+        <p>Hi ${escapeHtml(b.guest_name)}, your reservation below has been canceled. No payment was taken.</p>${details}
+        <p>Want to ride another day? Reply to this email and we'll help you rebook.</p>`
+    },
+    refunded: {
+      subject: `Your Wheelz booking was canceled and refunded (${b.id})`,
+      body: `<h2>Your booking was canceled and refunded</h2>
+        <p>Hi ${escapeHtml(b.guest_name)}, your reservation below has been canceled and we refunded <strong>${money(totalRefunded)}</strong>.</p>${details}${cardNote}
+        <p>Want to ride another day? Reply to this email and we'll help you rebook.</p>`
+    },
+    partial_refund: {
+      subject: `Wheelz refund issued: ${money(refundAmount)} (${b.id})`,
+      body: `<h2>Refund issued</h2>
+        <p>Hi ${escapeHtml(b.guest_name)}, we refunded <strong>${money(refundAmount)}</strong> for the booking below${totalRefunded > refundAmount ? ` (${money(totalRefunded)} refunded in total)` : ''}. Your booking is still active.</p>${details}${cardNote}`
+    }
+  }[kind];
+  if (!customer) throw new Error(`Unknown cancellation kind: ${kind}`);
+
+  const staffTitle = { canceled: 'Booking canceled', refunded: 'Booking refunded (canceled)', partial_refund: `Partial refund ${money(refundAmount)}` }[kind];
+  const key = `${kind}-${b.id}-${Math.round(totalRefunded * 100)}`;
+  const sends = [
+    send({ to: b.guest_email, replyTo: alertReplyTo(), subject: customer.subject, html: wrap(customer.body), key: `customer-${key}` })
+  ];
+  if (alertEmails().length) {
+    sends.push(
+      send({
+        to: alertEmails(),
+        subject: `${staffTitle}: ${b.id} — ${b.guest_name}`,
+        html: wrap(`<h3>${escapeHtml(staffTitle)}: ${escapeHtml(b.id)}</h3>
+          <p><strong>Guest:</strong> ${escapeHtml(b.guest_name)} (${escapeHtml(b.guest_email)}${b.guest_phone ? ` • ${escapeHtml(b.guest_phone)}` : ''})</p>${details}
+          <p>${by ? `<strong>By:</strong> ${escapeHtml(by)}<br/>` : ''}${kind === 'canceled' ? 'The seats are free again.' : `<strong>Refunded so far:</strong> ${money(totalRefunded)} of ${money(b.total_amount)}`}</p>`),
+        key: `staff-${key}`
+      })
+    );
+  }
+  await Promise.all(sends);
   return true;
 }

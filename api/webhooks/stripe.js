@@ -3,7 +3,7 @@
 // booking becomes "paid" and the only place confirmation emails are sent.
 import { stripe, supabase } from '../../server/clients.js';
 import crypto from 'node:crypto';
-import { sendConfirmationEmails } from '../../server/emails.js';
+import { sendConfirmationEmails, sendCancellationEmails } from '../../server/emails.js';
 import { siteOrigin } from '../../server/links.js';
 import { commissionFor } from '../../server/partners.js';
 
@@ -85,6 +85,7 @@ async function handleRefund(charge) {
   const { data: booking } = await supabase.from('bookings').select('*').eq('payment_intent_id', charge.payment_intent).maybeSingle();
   if (!booking) return;
   const refunded = charge.amount_refunded / 100;
+  const previouslyRefunded = Number(booking.amount_refunded || 0);
   const fullRefund = charge.refunded || charge.amount_refunded >= charge.amount;
   const update = { amount_refunded: refunded };
   if (fullRefund) update.payment_status = 'refunded';
@@ -92,5 +93,15 @@ async function handleRefund(charge) {
     update.commission_amount = fullRefund ? 0 : commissionFor(booking.base_subtotal, booking.commission_percent, refunded / (charge.amount / 100));
   }
   await supabase.from('bookings').update(update).eq('id', booking.id);
+
+  // Tell the customer and staff (only when the refunded amount actually went up, so retries don't resend)
+  const newlyRefunded = Math.round((refunded - previouslyRefunded) * 100) / 100;
+  if (newlyRefunded > 0) {
+    await sendCancellationEmails({ ...booking, ...update }, {
+      kind: fullRefund ? 'refunded' : 'partial_refund',
+      refundAmount: newlyRefunded,
+      totalRefunded: refunded
+    }).catch((e) => console.error('Refund email failed:', e));
+  }
   if (booking.payout_id) console.warn(`Booking ${booking.id} was refunded after its partner commission was paid out`);
 }
