@@ -12,7 +12,7 @@ const suggestCode = (name) =>
     .slice(0, 12);
 
 const EMPTY = { isNew: true, name: '', code: '', email: '', commissionPercent: 10, payoutMethod: '', active: true };
-const inputCls = 'w-full px-3 py-2 rounded-xl border-2 border-[#D9D9DB] focus:border-[#FEC008] focus:outline-none text-sm bg-white';
+const inputCls = 'w-full px-3 py-2 rounded-xl border border-[#D9D9DB] focus:border-[#FEC008] focus:outline-none text-sm bg-white';
 
 function PartnerForm({ initial, busy, onSave, onCancel }) {
   const [p, setP] = useState(initial);
@@ -25,11 +25,11 @@ function PartnerForm({ initial, busy, onSave, onCancel }) {
         e.preventDefault();
         onSave(p);
       }}
-      className="bg-white p-5 rounded-3xl border-2 border-[#FEC008]/25 space-y-3"
+      className="bg-white p-5 rounded-2xl border border-[#FEC008]/25 space-y-3"
     >
-      <h3 className="font-display text-lg font-bold text-[#3D3D40]">{p.isNew ? 'Add a partner' : `Edit ${initial.name}`}</h3>
+      <h3 className="font-display text-lg font-semibold text-[#3D3D40]">{p.isNew ? 'Add a partner' : `Edit ${initial.name}`}</h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label className="text-xs font-bold space-y-1">
+        <label className="text-xs font-semibold space-y-1">
           <span>Partner name *</span>
           <input
             required
@@ -42,7 +42,7 @@ function PartnerForm({ initial, busy, onSave, onCancel }) {
             }}
           />
         </label>
-        <label className="text-xs font-bold space-y-1">
+        <label className="text-xs font-semibold space-y-1">
           <span>Code *{!p.isNew && ' (cannot be changed)'}</span>
           <input
             required
@@ -56,15 +56,15 @@ function PartnerForm({ initial, busy, onSave, onCancel }) {
             }}
           />
         </label>
-        <label className="text-xs font-bold space-y-1">
+        <label className="text-xs font-semibold space-y-1">
           <span>Email (for payment statements)</span>
           <input type="email" className={inputCls} value={p.email || ''} placeholder="maria@example.com" onChange={set('email')} />
         </label>
-        <label className="text-xs font-bold space-y-1">
+        <label className="text-xs font-semibold space-y-1">
           <span>Commission (% of experience price)</span>
           <input type="number" min="0" max="50" step="0.5" className={inputCls} value={p.commissionPercent} onChange={set('commissionPercent')} />
         </label>
-        <label className="text-xs font-bold space-y-1 sm:col-span-2">
+        <label className="text-xs font-semibold space-y-1 sm:col-span-2">
           <span>How you pay them</span>
           <input className={inputCls} value={p.payoutMethod || ''} placeholder="ATH Móvil 787-555-0101, Zelle, or ACH" onChange={set('payoutMethod')} />
         </label>
@@ -73,10 +73,10 @@ function PartnerForm({ initial, busy, onSave, onCancel }) {
         <p className="text-[11px] text-[#636368]">A new commission % applies to new bookings only. Existing bookings keep the rate they were made at.</p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" onClick={onCancel} className="px-4 py-2 rounded-full border-2 border-[#ECECEC] text-xs font-bold cursor-pointer">
+        <button type="button" onClick={onCancel} className="px-4 py-2 rounded-full border border-[#ECECEC] text-xs font-semibold cursor-pointer">
           Cancel
         </button>
-        <button type="submit" disabled={busy} className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold cursor-pointer disabled:opacity-50">
+        <button type="submit" disabled={busy} className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer disabled:opacity-50">
           {busy ? 'Saving…' : p.isNew ? 'Create partner' : 'Save changes'}
         </button>
       </div>
@@ -97,23 +97,23 @@ function PartnerCard({ partner: p, origin, busy, onEdit, onToggle, onPayout }) {
   };
 
   return (
-    <div className={`bg-white p-5 rounded-3xl border-2 space-y-4 ${p.active ? 'border-[#ECECEC]' : 'border-dashed border-[#D9D9DB] opacity-75'}`}>
+    <div className={`bg-white p-5 rounded-2xl border space-y-4 ${p.active ? 'border-[#ECECEC]' : 'border-dashed border-[#D9D9DB] opacity-75'}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="font-bold text-[#3D3D40]">
-            {p.name} {!p.active && <span className="text-[10px] uppercase font-bold text-[#D9251C] ml-1">Paused</span>}
+          <div className="font-semibold text-[#3D3D40]">
+            {p.name} {!p.active && <span className="text-[10px] uppercase font-semibold text-[#D9251C] ml-1">Paused</span>}
           </div>
           <div className="text-[11px] text-[#636368]">
-            <span className="font-mono font-bold text-[#3D3D40]">{p.code}</span> • {p.commissionPercent}% commission
+            <span className="font-mono font-semibold text-[#3D3D40]">{p.code}</span> • {p.commissionPercent}% commission
             {p.email ? ` • ${p.email}` : ''}
             {p.payoutMethod ? ` • ${p.payoutMethod}` : ''}
           </div>
         </div>
         <div className="flex gap-1.5">
-          <button type="button" onClick={onEdit} className="px-3 py-1 rounded-full border-2 border-[#ECECEC] text-[11px] font-bold cursor-pointer">
+          <button type="button" onClick={onEdit} className="px-3 py-1 rounded-full border border-[#ECECEC] text-[11px] font-semibold cursor-pointer">
             Edit
           </button>
-          <button type="button" onClick={onToggle} disabled={busy} className="px-3 py-1 rounded-full border-2 border-[#ECECEC] text-[11px] font-bold cursor-pointer">
+          <button type="button" onClick={onToggle} disabled={busy} className="px-3 py-1 rounded-full border border-[#ECECEC] text-[11px] font-semibold cursor-pointer">
             {p.active ? 'Pause' : 'Reactivate'}
           </button>
         </div>
@@ -121,7 +121,7 @@ function PartnerCard({ partner: p, origin, busy, onEdit, onToggle, onPayout }) {
 
       <div className="flex items-center gap-2 bg-[#F6F6F6] border border-[#ECECEC] rounded-xl px-3 py-2">
         <code className="text-xs truncate flex-1">{link}</code>
-        <button type="button" onClick={copy} className="text-[11px] font-bold text-[#3D3D40] cursor-pointer shrink-0">
+        <button type="button" onClick={copy} className="text-[11px] font-semibold text-[#3D3D40] cursor-pointer shrink-0">
           {copied ? 'Copied' : 'Copy link'}
         </button>
       </div>
@@ -134,8 +134,8 @@ function PartnerCard({ partner: p, origin, busy, onEdit, onToggle, onPayout }) {
           ['Sales referred', money(p.sales), `${p.paidBookings} bookings`]
         ].map(([label, value, sub]) => (
           <div key={label} className={`rounded-2xl p-2.5 border ${label === 'Owed now' && p.owed > 0 ? 'bg-[#FDEDEB] border-[#F5C2BE]' : 'bg-[#F6F6F6] border-[#ECECEC]'}`}>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">{label}</div>
-            <div className="text-base font-bold text-[#3D3D40]">{value}</div>
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[#636368]">{label}</div>
+            <div className="text-base font-semibold text-[#3D3D40]">{value}</div>
             {sub && <div className="text-[10px] text-[#636368]">{sub}</div>}
           </div>
         ))}
@@ -143,7 +143,7 @@ function PartnerCard({ partner: p, origin, busy, onEdit, onToggle, onPayout }) {
 
       {p.owed > 0 &&
         (!paying ? (
-          <button type="button" onClick={() => setPaying(true)} className="w-full py-2.5 rounded-full bg-[#F96015] text-white text-xs font-bold cursor-pointer">
+          <button type="button" onClick={() => setPaying(true)} className="w-full py-2.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer">
             Record payment of {money(p.owed)}
           </button>
         ) : (
@@ -155,7 +155,7 @@ function PartnerCard({ partner: p, origin, busy, onEdit, onToggle, onPayout }) {
             </p>
             <input className={inputCls} value={reference} placeholder="Payment reference (optional), e.g. ATH Móvil #12345" onChange={(e) => setReference(e.target.value)} />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setPaying(false)} className="px-4 py-2 rounded-full border-2 border-[#ECECEC] bg-white text-xs font-bold cursor-pointer">
+              <button type="button" onClick={() => setPaying(false)} className="px-4 py-2 rounded-full border border-[#ECECEC] bg-white text-xs font-semibold cursor-pointer">
                 Cancel
               </button>
               <button
@@ -164,7 +164,7 @@ function PartnerCard({ partner: p, origin, busy, onEdit, onToggle, onPayout }) {
                 onClick={async () => {
                   if (await onPayout(p.code, p.owed, reference)) setPaying(false);
                 }}
-                className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 {busy ? 'Saving…' : 'Mark as paid'}
               </button>
@@ -192,7 +192,7 @@ export default function PartnersPanel({ partners, payouts, origin, busyKey, onSa
           {totalOwed > 0 && <strong className="text-[#D9251C]"> Total owed now: {money(totalOwed)}.</strong>}
         </p>
         {!editing && (
-          <button type="button" onClick={() => setEditing(EMPTY)} className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold cursor-pointer">
+          <button type="button" onClick={() => setEditing(EMPTY)} className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer">
             + Add partner
           </button>
         )}
@@ -201,7 +201,7 @@ export default function PartnersPanel({ partners, payouts, origin, busyKey, onSa
       {editing && <PartnerForm key={editing.code || 'new'} initial={editing} busy={busyKey === 'partner-save'} onSave={save} onCancel={() => setEditing(null)} />}
 
       {partners.length === 0 && !editing && (
-        <div className="bg-white p-6 rounded-3xl border-2 border-dashed border-[#D9D9DB] text-center text-sm text-[#636368]">
+        <div className="bg-white p-6 rounded-2xl border border-dashed border-[#D9D9DB] text-center text-sm text-[#636368]">
           No partners yet. Add one to get a referral link and code.
         </div>
       )}
@@ -219,8 +219,8 @@ export default function PartnersPanel({ partners, payouts, origin, busyKey, onSa
       ))}
 
       {payouts.length > 0 && (
-        <div className="bg-white p-5 rounded-3xl border-2 border-[#ECECEC]">
-          <h3 className="font-bold text-sm text-[#3D3D40] mb-2">Payout history</h3>
+        <div className="bg-white p-5 rounded-2xl border border-[#ECECEC]">
+          <h3 className="font-semibold text-sm text-[#3D3D40] mb-2">Payout history</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
@@ -241,7 +241,7 @@ export default function PartnersPanel({ partners, payouts, origin, busyKey, onSa
                     <td className="py-1.5 pr-3">{x.bookingCount}</td>
                     <td className="py-1.5 pr-3">{x.reference || '—'}</td>
                     <td className="py-1.5 pr-3">{x.paidBy}</td>
-                    <td className="py-1.5 text-right font-bold">{money(x.amount)}</td>
+                    <td className="py-1.5 text-right font-semibold">{money(x.amount)}</td>
                   </tr>
                 ))}
               </tbody>

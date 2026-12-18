@@ -10,7 +10,7 @@ import PartnersPanel from './PartnersPanel.jsx';
 import ReportsPanel from './ReportsPanel.jsx';
 
 captureReferral(); // ?ref=CODE partner links, before anything reads the URL
-import { WaiverSignModal, WaiverReviewModal, CashDueBar } from './WaiverModals.jsx';
+import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
 
 // Publishable key is safe in the browser. Set VITE_STRIPE_PUBLISHABLE_KEY in .env.local and Vercel.
 const STRIPE_PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
@@ -317,6 +317,13 @@ const WHEELZ_HEADS = [
 function wheelzHead(index = 0) {
   return WHEELZ_HEADS[index % WHEELZ_HEADS.length];
 }
+
+const OFFERING_TYPE_LABELS = {
+  fixed_slot_activity: 'Guided tour',
+  multi_leg_bundle: 'Combo',
+  duration_rental: 'Rental',
+  open_day_pass: 'Day pass'
+};
 
 function formatDateKey(date) {
   const y = date.getFullYear();
@@ -1742,21 +1749,21 @@ function MultiFeeEditor({ fees = [], onChangeFees }) {
   return (
     <div className="pt-3 border-t border-[#ECECEC] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-bold text-[#3D3D40]">
+        <span className="text-[11px] font-semibold text-[#3D3D40]">
           Fees & Deposits ({fees.filter((f) => f.active).length} active)
         </span>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => addFeeRow(true)}
-            className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#F3F8E6] text-[#3D3D40] border border-[#D9E8B0] hover:bg-[#FEC008] hover:text-[#3D3D40] transition-colors cursor-pointer"
+            className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[#F3F8E6] text-[#3D3D40] border border-[#D9E8B0] hover:bg-[#FEC008] hover:text-[#3D3D40] transition-colors cursor-pointer"
           >
             + Refundable Deposit
           </button>
           <button
             type="button"
             onClick={() => addFeeRow(false)}
-            className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FDEDEB] text-[#D9251C] border border-[#F5C2BE] hover:bg-[#D9251C] hover:text-white transition-colors cursor-pointer"
+            className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[#FDEDEB] text-[#D9251C] border border-[#F5C2BE] hover:bg-[#D9251C] hover:text-white transition-colors cursor-pointer"
           >
             + Non-Refundable Fee
           </button>
@@ -1777,7 +1784,7 @@ function MultiFeeEditor({ fees = [], onChangeFees }) {
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-[#3D3D40]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-[#3D3D40]">
                   <input
                     type="checkbox"
                     checked={Boolean(fee.active)}
@@ -1791,7 +1798,7 @@ function MultiFeeEditor({ fees = [], onChangeFees }) {
                   <button
                     type="button"
                     onClick={() => updateFee(fee.id, { refundable: !fee.refundable })}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer ${
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border cursor-pointer ${
                       fee.refundable ? 'bg-[#F3F8E6] text-[#3D3D40] border-[#D9E8B0]' : 'bg-[#FDEDEB] text-[#D9251C] border-[#F5C2BE]'
                     }`}
                   >
@@ -1818,14 +1825,14 @@ function MultiFeeEditor({ fees = [], onChangeFees }) {
                   />
                 </div>
                 <div className="col-span-4 relative">
-                  <span className="absolute left-2.5 top-1.5 text-xs font-bold text-[#636368]">$</span>
+                  <span className="absolute left-2.5 top-1.5 text-xs font-semibold text-[#636368]">$</span>
                   <input
                     type="number"
                     step="1"
                     min="0"
                     value={fee.amount}
                     onChange={(e) => updateFee(fee.id, { amount: Math.max(0, Number(e.target.value)) })}
-                    className="w-full pl-6 pr-2 py-1.5 rounded-lg border border-[#D9D9DB] bg-[#F6F6F6] text-xs font-bold tabular-nums text-[#3D3D40]"
+                    className="w-full pl-6 pr-2 py-1.5 rounded-lg border border-[#D9D9DB] bg-[#F6F6F6] text-xs font-medium tabular-nums text-[#3D3D40]"
                   />
                 </div>
               </div>
@@ -1921,13 +1928,13 @@ function ChangeRequestCard({ request: r, isAdmin, liveOfferings, busy, onReview 
   // What approving would change compared with the prices live right now
   const vsLive = r.status === 'pending' && liveOfferings ? describeCatalogChanges(liveOfferings, r.proposedOfferings) : r.summary;
   return (
-    <div className="bg-white p-4 rounded-2xl border-2 border-[#ECECEC] space-y-3">
+    <div className="bg-white p-4 rounded-2xl border border-[#ECECEC] space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs">
           <strong className="text-[#3D3D40]">{r.requestedBy}</strong>
           <span className="text-[#636368]"> • {new Date(r.createdAt).toLocaleString()}</span>
         </div>
-        <span className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full ${statusStyle}`}>{r.status}</span>
+        <span className={`text-[11px] font-semibold uppercase px-2.5 py-0.5 rounded-full ${statusStyle}`}>{r.status}</span>
       </div>
       {r.note && <div className="text-xs text-[#3D3D40] bg-[#F6F6F6] border border-[#ECECEC] rounded-xl p-2.5">“{r.note}”</div>}
       <ul className="list-disc pl-5 text-xs text-[#3D3D40] space-y-0.5">
@@ -1956,7 +1963,7 @@ function ChangeRequestCard({ request: r, isAdmin, liveOfferings, busy, onReview 
               type="button"
               disabled={busy}
               onClick={() => onReview(r.id, 'reject', note)}
-              className="px-4 py-2 rounded-full border border-[#D9D9DB] text-xs font-bold text-[#636368] disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 rounded-full border border-[#D9D9DB] text-xs font-semibold text-[#636368] disabled:opacity-50 cursor-pointer"
             >
               Decline
             </button>
@@ -1964,13 +1971,323 @@ function ChangeRequestCard({ request: r, isAdmin, liveOfferings, busy, onReview 
               type="button"
               disabled={busy}
               onClick={() => onReview(r.id, 'approve', note)}
-              className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
               {busy ? 'Saving…' : 'Approve & publish'}
             </button>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ============================================================================
+// OPERATOR BOOKINGS TABLE (wheelz): filters, search, one row per booking
+// ============================================================================
+function bookingDateKey(b) {
+  return b.leg1Date || b.date || '';
+}
+
+function bookingTime(b) {
+  return b.leg1Time || b.time || '';
+}
+
+function formatDayHeading(dateKey) {
+  if (!dateKey) return 'No date';
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+}
+
+function StatusChip({ tone = 'muted', children }) {
+  const tones = {
+    due: 'bg-[#FFF6D6] text-[#7A5A00]',
+    ok: 'bg-[#F3F8E6] text-[#4D6A10]',
+    muted: 'bg-[#F2F2F2] text-[#636368]',
+    bad: 'bg-[#FDEDEB] text-[#D9251C]'
+  };
+  const dots = { due: 'bg-[#F96015]', ok: 'bg-[#5F7F16]', muted: 'bg-[#B8B8BC]', bad: 'bg-[#D9251C]' };
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full whitespace-nowrap ${tones[tone]}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${dots[tone]}`} />
+      {children}
+    </span>
+  );
+}
+
+function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, onCancel, onOpenWaivers }) {
+  const [confirming, setConfirming] = useState(''); // '' | 'collect' | 'cancel'
+  const [menuOpen, setMenuOpen] = useState(false);
+  const waivers = b.waivers || [];
+  const signed = waivers.length;
+  const verified = waivers.filter((w) => w.dockVerifiedAt).length;
+  const cashDueNow = b.paymentStatus === 'cash_due';
+  const amount = `$${Number(b.totalAmount || 0).toFixed(2)}`;
+
+  const payment = cashDueNow
+    ? { tone: 'due', label: 'Cash due' }
+    : b.paymentStatus === 'processing'
+    ? { tone: 'muted', label: 'Processing' }
+    : { tone: 'ok', label: b.paymentMethod === 'cash' ? 'Cash paid' : 'Card paid' };
+
+  const waiver =
+    signed >= b.quantity
+      ? { tone: 'ok', label: verified >= b.quantity ? `${signed} / ${b.quantity} · dock ✓` : `${signed} / ${b.quantity} signed` }
+      : { tone: 'muted', label: `${signed} / ${b.quantity} signed` };
+
+  return (
+    <div
+      className={`px-4 md:px-5 py-3.5 border-b border-[#F0F0F0] last:border-0 flex flex-col gap-2 md:grid md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px] md:items-center md:gap-3 ${
+        isCheckin ? 'bg-[#FFFBEA]' : 'bg-white'
+      }`}
+    >
+      <div className="text-sm font-semibold tabular-nums">{bookingTime(b) || '—'}</div>
+
+      <div className="min-w-0">
+        <div className="text-sm font-semibold truncate">{b.guestName}</div>
+        <div className="text-[11px] text-[#636368] truncate">
+          <span className="font-mono">{b.id}</span>
+          {b.affiliateId && b.affiliateId !== 'direct' ? ` · via ${b.affiliateId}` : ''}
+        </div>
+        {isCheckin && (
+          <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#FEC008] text-[#3D3D40]">
+            Scanned check-in
+            <button type="button" onClick={onClearCheckin} className="cursor-pointer" aria-label="Clear check-in">
+              ✕
+            </button>
+          </span>
+        )}
+      </div>
+
+      <div className="min-w-0 text-[13px]">
+        <div className="truncate">{b.title}</div>
+        <div className="text-[11px] text-[#636368] truncate">{b.guestEmail}{b.guestPhone ? ` · ${b.guestPhone}` : ''}</div>
+      </div>
+
+      <div className="text-[13px] tabular-nums">
+        <span className="md:hidden text-[#636368]">Qty </span>
+        {b.quantity}
+      </div>
+
+      <div><StatusChip tone={payment.tone}>{payment.label}</StatusChip></div>
+      <div><StatusChip tone={waiver.tone}>{waiver.label}</StatusChip></div>
+
+      <div className="text-sm font-semibold tabular-nums md:text-right">{amount}</div>
+
+      <div className="relative flex items-center gap-2 md:justify-end">
+        {confirming === 'collect' ? (
+          <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+            <span className="text-[11px] text-[#636368]">Received {amount}?</span>
+            <button type="button" disabled={busy} onClick={() => onCollect(b.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-[11px] font-semibold cursor-pointer disabled:opacity-50">
+              {busy ? 'Saving…' : 'Yes, paid'}
+            </button>
+            <button type="button" onClick={() => setConfirming('')} className="px-2.5 py-1.5 rounded-full border border-[#D9D9DB] text-[11px] font-medium cursor-pointer">Back</button>
+          </div>
+        ) : confirming === 'cancel' ? (
+          <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+            <span className="text-[11px] text-[#D9251C]">Cancel &amp; free seats?</span>
+            <button type="button" disabled={busy} onClick={() => onCancel(b.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#D9251C] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50">
+              {busy ? 'Saving…' : 'Yes, cancel'}
+            </button>
+            <button type="button" onClick={() => setConfirming('')} className="px-2.5 py-1.5 rounded-full border border-[#D9D9DB] text-[11px] font-medium cursor-pointer">Back</button>
+          </div>
+        ) : (
+          <>
+            {cashDueNow ? (
+              <button type="button" onClick={() => setConfirming('collect')} className="px-4 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer hover:opacity-95">
+                Collect
+              </button>
+            ) : (
+              <button type="button" onClick={() => onOpenWaivers(b.id)} className="px-3.5 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer hover:border-[#3D3D40]">
+                {signed > 0 ? 'View IDs' : 'Check-in'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-[#636368] flex items-center justify-center cursor-pointer hover:border-[#3D3D40]"
+              aria-label="More actions"
+            >
+              ⋯
+            </button>
+            {menuOpen && (
+              <>
+                <button type="button" className="fixed inset-0 z-10 cursor-default" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
+                <div className="absolute right-0 top-10 z-20 w-52 bg-white border border-[#ECECEC] rounded-xl shadow-lg py-1 text-left">
+                  <button type="button" onClick={() => { setMenuOpen(false); onOpenWaivers(b.id); }} className="block w-full text-left px-3.5 py-2 text-xs hover:bg-[#F6F6F6] cursor-pointer">
+                    View IDs &amp; waivers
+                  </button>
+                  {cashDueNow && (
+                    <button type="button" onClick={() => { setMenuOpen(false); setConfirming('cancel'); }} className="block w-full text-left px-3.5 py-2 text-xs text-[#D9251C] hover:bg-[#FDEDEB] cursor-pointer">
+                      No-show / cancel booking
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue, onRefresh, onClearCheckin, onCollect, onCancel, onOpenWaivers }) {
+  const todayKey = formatDateKey(new Date());
+  const [filter, setFilter] = useState(null); // null = automatic (today if there is anything today)
+  const [query, setQuery] = useState('');
+
+  const isToday = (b) => bookingDateKey(b) === todayKey;
+  const isPast = (b) => bookingDateKey(b) && bookingDateKey(b) < todayKey;
+  const isUpcoming = (b) => !bookingDateKey(b) || bookingDateKey(b) > todayKey;
+
+  const counts = {
+    today: bookings.filter(isToday).length,
+    upcoming: bookings.filter(isUpcoming).length,
+    past: bookings.filter(isPast).length,
+    cash: bookings.filter((b) => b.paymentStatus === 'cash_due').length,
+    all: bookings.length
+  };
+  const active = filter || (checkinId ? 'all' : counts.today > 0 ? 'today' : 'all');
+
+  const todays = bookings.filter(isToday);
+  const cashDueList = bookings.filter((b) => b.paymentStatus === 'cash_due');
+  const riders = bookings.reduce((s, b) => s + Number(b.quantity || 0), 0);
+  const signedRiders = bookings.reduce((s, b) => s + Math.min((b.waivers || []).length, Number(b.quantity || 0)), 0);
+  const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const q = query.trim().toLowerCase();
+  const visible = bookings
+    .filter((b) =>
+      active === 'today' ? isToday(b) : active === 'upcoming' ? isUpcoming(b) : active === 'past' ? isPast(b) : active === 'cash' ? b.paymentStatus === 'cash_due' : true
+    )
+    .filter((b) => !q || [b.guestName, b.guestEmail, b.guestPhone, b.id, b.title].some((v) => String(v || '').toLowerCase().includes(q)))
+    .sort((a, b) => {
+      if (a.id === checkinId) return -1;
+      if (b.id === checkinId) return 1;
+      const byDate = bookingDateKey(a).localeCompare(bookingDateKey(b));
+      const order = active === 'past' ? -1 : 1;
+      if (byDate !== 0) return byDate * order;
+      return (parseTimeToMinutes(bookingTime(a)) - parseTimeToMinutes(bookingTime(b))) * order;
+    });
+
+  const groups = [];
+  visible.forEach((b) => {
+    const key = b.id === checkinId ? '__checkin' : bookingDateKey(b);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(b);
+    else groups.push({ key, items: [b] });
+  });
+
+  const tabs = [
+    ['today', 'Today'],
+    ['upcoming', 'Upcoming'],
+    ['past', 'Past'],
+    ['cash', 'Cash due'],
+    ['all', 'All']
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          ['Bookings today', todays.length, `${todays.reduce((s, b) => s + Number(b.quantity || 0), 0)} guests · ${bookings.length} total`],
+          ['Collected', money(totalRevenue), 'card + cash, after refunds'],
+          ['Cash due', money(cashDueList.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), `${cashDueList.length} ${cashDueList.length === 1 ? 'booking' : 'bookings'} to collect`],
+          ['Waivers signed', `${signedRiders} / ${riders}`, `${Math.max(0, riders - signedRiders)} riders still to sign`]
+        ].map(([label, value, sub]) => (
+          <div key={label} className="bg-white p-4 sm:p-5 rounded-2xl border border-[#ECECEC]">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[#636368]">{label}</div>
+            <div className="text-2xl font-semibold tabular-nums mt-1">{value}</div>
+            <div className="text-xs text-[#636368] mt-0.5">{sub}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1">
+          {tabs.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilter(key)}
+              className={`px-3.5 py-1.5 rounded-full text-xs cursor-pointer border ${
+                active === key ? 'bg-white border-[#D9D9DB] font-semibold text-[#3D3D40]' : 'border-transparent font-medium text-[#636368] hover:text-[#3D3D40]'
+              }`}
+            >
+              {label} · {counts[key]}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search guest, email or booking ID"
+            className="w-full lg:w-72 px-4 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs focus:outline-none focus:border-[#FEC008]"
+          />
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={liveStatus.loading}
+            className="px-3.5 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            {liveStatus.loading ? 'Refreshing…' : '↻ Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {liveStatus.error && (
+        <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-medium text-[#D9251C]">{liveStatus.error}</div>
+      )}
+
+      <div className="bg-white rounded-2xl border border-[#ECECEC] overflow-visible">
+        <div className="hidden md:grid md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px] gap-3 px-5 py-2.5 text-[11px] font-medium uppercase tracking-wider text-[#636368] border-b border-[#ECECEC]">
+          <div>Time</div>
+          <div>Guest</div>
+          <div>Experience</div>
+          <div>Qty</div>
+          <div>Payment</div>
+          <div>Waivers</div>
+          <div className="text-right">Total</div>
+          <div />
+        </div>
+
+        {visible.length === 0 && (
+          <div className="p-8 text-center text-xs text-[#636368]">
+            {liveStatus.loading ? 'Loading bookings…' : q ? 'No bookings match your search.' : 'No bookings here.'}
+          </div>
+        )}
+
+        {groups.map((g) => (
+          <div key={g.key}>
+            <div className="px-4 md:px-5 py-2 bg-[#FAFAFA] border-b border-[#ECECEC] flex justify-between text-[11px] font-semibold uppercase tracking-wider text-[#636368]">
+              <span>{g.key === '__checkin' ? 'Scanned at the dock' : formatDayHeading(g.key)}</span>
+              <span>
+                {g.items.length} {g.items.length === 1 ? 'booking' : 'bookings'} · {g.items.reduce((s, b) => s + Number(b.quantity || 0), 0)} guests
+              </span>
+            </div>
+            {g.items.map((b) => (
+              <BookingRow
+                key={b.id}
+                booking={b}
+                isCheckin={b.id === checkinId}
+                busy={busyKey === `cash-${b.id}`}
+                onClearCheckin={onClearCheckin}
+                onCollect={onCollect}
+                onCancel={onCancel}
+                onOpenWaivers={onOpenWaivers}
+              />
+            ))}
+          </div>
+        ))}
+
+        <div className="px-5 py-3 border-t border-[#ECECEC] flex justify-between text-xs text-[#636368]">
+          <span>Showing {visible.length} of {bookings.length} bookings</span>
+          <span>{liveStatus.loadedAt ? `Updated ${liveStatus.loadedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2347,17 +2664,12 @@ export default function WheelzApp() {
   };
 
   const totalRevenue = useMemo(() => bookings.filter((b) => b.paymentStatus === 'paid').reduce((sum, b) => sum + b.totalAmount, 0), [bookings]);
-  const cashDue = useMemo(() => bookings.filter((b) => b.paymentStatus === 'cash_due'), [bookings]);
   const pendingRequests = changeRequests.filter((r) => r.status === 'pending').length;
-  const sortedBookings = useMemo(
-    () => (checkinId ? [...bookings].sort((a, b) => (a.id === checkinId ? -1 : b.id === checkinId ? 1 : 0)) : bookings),
-    [bookings, checkinId]
-  );
 
   return (
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
       <header className="bg-[#FEC008] sticky top-0 z-30">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between`}>
           <button type="button" onClick={() => setOperatorMode(false)} className="flex items-center gap-3 text-left cursor-pointer">
             <img src="/wheelz-logo.svg" alt="wheelz" className="h-9 w-auto" />
             <div className="hidden sm:block">
@@ -2366,23 +2678,23 @@ export default function WheelzApp() {
             </div>
           </button>
 
-          <div className="flex items-center gap-2.5">
-            {operatorMode && operatorSession && (
-              <button
-                type="button"
-                onClick={handleOperatorSignOut}
-                className="px-3 py-1.5 rounded-full border-2 border-[#D9D9DB] text-[#3D3D40] text-xs font-bold cursor-pointer hover:border-[#FEC008]"
-              >
-                Sign out
-              </button>
-            )}
+          <div className="flex items-center gap-4">
             {operatorMode && (
               <button
                 type="button"
                 onClick={() => setOperatorMode(false)}
-                className="px-3 py-1.5 rounded-full bg-[#F96015] text-white text-xs font-bold cursor-pointer"
+                className="hidden sm:inline text-xs font-medium text-[#3D3D40]/85 hover:text-[#3D3D40] hover:underline cursor-pointer"
               >
-                {t.exitOperator}
+                {lang === 'es' ? 'Ver tienda ↗' : 'Customer storefront ↗'}
+              </button>
+            )}
+            {operatorMode && operatorSession && (
+              <button
+                type="button"
+                onClick={handleOperatorSignOut}
+                className="text-xs font-medium text-[#3D3D40]/85 hover:text-[#3D3D40] hover:underline cursor-pointer"
+              >
+                Sign out
               </button>
             )}
             <div className="inline-flex items-center bg-white border-2 border-[#ECECEC] rounded-full p-0.5">
@@ -2405,7 +2717,7 @@ export default function WheelzApp() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-7 sm:py-10">
+      <main className={`flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
         {!operatorMode ? (
           <div className="space-y-6">
             <div className="max-w-2xl space-y-2">
@@ -2431,46 +2743,46 @@ export default function WheelzApp() {
           <OperatorSignIn key={signInNotice || linkError} notice={signInNotice || linkError} />
         ) : (
           <div className="space-y-6">
-            <div className="bg-white p-5 rounded-3xl border-2 border-[#FEC008]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#F96015]">Wheelz Back-Office</span>
-                <h2 className="font-display text-2xl font-bold text-[#3D3D40]">Operator Portal</h2>
-                <div className="text-[11px] text-[#636368] mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#636368]">wheelz back-office</span>
+                <h2 className="font-display text-2xl sm:text-[26px] font-semibold text-[#3D3D40] mt-0.5">Operator Portal</h2>
+                <div className="text-xs text-[#636368] mt-1 flex flex-wrap items-center gap-2">
                   <span>{operatorSession.user?.email}</span>
                   {role && (
-                    <span className={`font-bold uppercase px-2 py-0.5 rounded-full ${role === 'admin' ? 'bg-[#FEC008] text-[#3D3D40]' : 'bg-[#FDEDEB] text-[#D9251C]'}`}>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#ECECEC] text-[#3D3D40]">
                       {role === 'admin' ? 'Admin' : 'Operator'}
                     </span>
                   )}
                 </div>
               </div>
 
-              <div className="inline-flex flex-wrap bg-[#F6F6F6] p-1 rounded-2xl sm:rounded-full border border-[#ECECEC]">
+              <div className="inline-flex flex-wrap self-start lg:self-auto bg-white p-1 rounded-2xl sm:rounded-full border border-[#ECECEC]">
                 <button
                   type="button"
                   onClick={() => setOperatorTab('manifest')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'manifest' ? 'bg-[#FEC008] text-[#3D3D40]' : 'text-[#636368]'}`}
+                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'manifest' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
                 >
-                  Bookings ({bookings.length})
+                  Bookings
                 </button>
                 <button
                   type="button"
                   onClick={() => setOperatorTab('params')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'params' ? 'bg-[#FEC008] text-[#3D3D40]' : 'text-[#636368]'}`}
+                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'params' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
                 >
                   Pricing & Offerings{draftChanges.length > 0 ? ' •' : ''}
                 </button>
                 <button
                   type="button"
                   onClick={() => setOperatorTab('requests')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'requests' ? 'bg-[#FEC008] text-[#3D3D40]' : 'text-[#636368]'}`}
+                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'requests' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
                 >
                   {role === 'admin' ? 'Approvals' : 'My Suggestions'}{pendingRequests > 0 ? ` (${pendingRequests})` : ''}
                 </button>
                 <button
                   type="button"
                   onClick={() => setOperatorTab('reports')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'reports' ? 'bg-[#FEC008] text-[#3D3D40]' : 'text-[#636368]'}`}
+                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'reports' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
                 >
                   Reports
                 </button>
@@ -2478,7 +2790,7 @@ export default function WheelzApp() {
                   <button
                     type="button"
                     onClick={() => setOperatorTab('partners')}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${operatorTab === 'partners' ? 'bg-[#FEC008] text-[#3D3D40]' : 'text-[#636368]'}`}
+                    className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'partners' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
                   >
                     Partners
                   </button>
@@ -2500,123 +2812,24 @@ export default function WheelzApp() {
             )}
 
             {operatorTab === 'manifest' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#636368]">
-                  <span>
-                    Live paid bookings
-                    {liveStatus.loadedAt && ` • updated ${liveStatus.loadedAt.toLocaleTimeString()}`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={loadLiveBookings}
-                    disabled={liveStatus.loading}
-                    className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-white font-bold text-[#3D3D40] hover:border-[#FEC008] disabled:opacity-50 cursor-pointer"
-                  >
-                    {liveStatus.loading ? 'Refreshing…' : 'Refresh'}
-                  </button>
-                </div>
-                {liveStatus.error && (
-                  <div className="p-3 rounded-xl bg-[#FDEDEB] border-2 border-[#F96015] text-xs font-bold text-[#D9251C]">{liveStatus.error}</div>
-                )}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <div className="bg-white p-4 rounded-2xl border-2 border-[#FEC008]/20">
-                    <div className="text-[11px] font-bold uppercase text-[#636368]">Total Bookings</div>
-                    <div className="font-display text-2xl font-bold text-[#3D3D40] tabular-nums mt-1">{bookings.length}</div>
-                  </div>
-                  <div className="bg-white p-4 rounded-2xl border-2 border-[#5F7F16]/30">
-                    <div className="text-[11px] font-bold uppercase text-[#636368]">Gross Revenue</div>
-                    <div className="font-display text-2xl font-bold text-[#5F7F16] tabular-nums mt-1">${totalRevenue.toFixed(2)}</div>
-                    {cashDue.length > 0 && (
-                      <div className="text-[11px] font-bold text-[#3D3D40] mt-0.5">
-                        + ${cashDue.reduce((s, b) => s + b.totalAmount, 0).toFixed(2)} cash due ({cashDue.length})
-                      </div>
-                    )}
-                  </div>
-                  <div className="col-span-2 sm:col-span-1 bg-white p-4 rounded-2xl border-2 border-[#F96015]/30">
-                    <div className="text-[11px] font-bold uppercase text-[#636368]">Waivers Complete</div>
-                    <div className="font-display text-2xl font-bold text-[#F96015] tabular-nums mt-1">
-                      {bookings.filter((b) => (b.waivers || []).length >= b.quantity).length} / {bookings.length}
-                    </div>
-                  </div>
-                </div>
-
-                {bookings.length === 0 && !liveStatus.loading && (
-                  <div className="p-6 rounded-2xl border border-dashed border-[#D9D9DB] text-center text-xs text-[#636368]">No bookings yet.</div>
-                )}
-
-                <div className="space-y-2.5">
-                  {sortedBookings.map((b) => {
-                    const waivers = b.waivers || [];
-                    const signed = waivers.length;
-                    const verified = waivers.filter((w) => w.dockVerifiedAt).length;
-                    const isCheckin = b.id === checkinId;
-                    return (
-                      <div
-                        key={b.id}
-                        className={`bg-white p-4 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                          isCheckin ? 'border-[#F96015] shadow-md' : 'border-[#ECECEC]'
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {isCheckin && (
-                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F96015] text-white">
-                                Scanned check-in{' '}
-                                <button type="button" onClick={clearCheckin} className="ml-1 cursor-pointer" aria-label="Clear check-in">
-                                  ✕
-                                </button>
-                              </span>
-                            )}
-                            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#F6F6F6] border border-[#ECECEC]">{b.id}</span>
-                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FDEDEB] text-[#F96015]">{b.affiliateId}</span>
-                            <span
-                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                                signed >= b.quantity ? 'bg-[#F3F8E6] text-[#3D3D40] border-[#D9E8B0]' : 'bg-[#F6F6F6] text-[#636368] border-[#ECECEC]'
-                              }`}
-                            >
-                              Waivers {signed}/{b.quantity}
-                            </span>
-                            {signed > 0 && (
-                              <span
-                                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                                  verified >= b.quantity ? 'bg-[#5F7F16] text-white' : 'bg-[#F6F6F6] text-[#636368] border border-[#ECECEC]'
-                                }`}
-                              >
-                                Dock verified {verified}/{b.quantity}
-                              </span>
-                            )}
-                          </div>
-                          <div className="font-bold text-sm">
-                            {b.guestName} <span className="font-normal text-xs text-[#636368]">({b.guestEmail}{b.guestPhone ? ` • ${b.guestPhone}` : ''})</span>
-                          </div>
-                          <div className="text-xs text-[#636368] tabular-nums"><strong>{b.title}</strong> • {b.scheduleSummary} • Qty: {b.quantity}</div>
-                          <CashDueBar booking={b} compact busy={portalBusy === `cash-${b.id}`} onCollect={handleCollectCash} onCancel={handleCancelCash} />
-                        </div>
-
-                        <div className="flex flex-wrap sm:flex-col items-end justify-between gap-2 shrink-0">
-                          <div className="font-display text-lg font-bold text-[#3D3D40] tabular-nums">${b.totalAmount.toFixed(2)}</div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">
-                            {b.paymentMethod === 'cash' ? (b.paymentStatus === 'paid' ? 'Cash • paid' : 'Cash • due') : 'Card • paid'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setWaiverReviewId(b.id)}
-                            className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-[#F6F6F6] hover:border-[#FEC008] text-[11px] font-bold text-[#3D3D40] cursor-pointer"
-                          >
-                            {signed > 0 ? 'View IDs & Waivers' : 'Waivers & Check-in'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <BookingsTable
+                bookings={bookings}
+                checkinId={checkinId}
+                liveStatus={liveStatus}
+                busyKey={portalBusy}
+                totalRevenue={totalRevenue}
+                onRefresh={loadLiveBookings}
+                onClearCheckin={clearCheckin}
+                onCollect={handleCollectCash}
+                onCancel={handleCancelCash}
+                onOpenWaivers={(id) => setWaiverReviewId(id)}
+              />
             )}
 
             {operatorTab === 'params' && (
-              <div className="bg-white p-6 rounded-3xl border-2 border-[#ECECEC] space-y-6">
+              <div className="bg-white p-6 rounded-2xl border border-[#ECECEC] space-y-6">
                 <div
-                  className={`p-4 rounded-2xl border-2 space-y-3 ${
+                  className={`p-4 rounded-2xl border space-y-3 ${
                     draftChanges.length ? 'bg-[#FDEDEB] border-[#F96015]' : 'bg-[#F3F8E6] border-[#D9E8B0]'
                   }`}
                 >
@@ -2629,7 +2842,7 @@ export default function WheelzApp() {
                     </div>
                   ) : (
                     <>
-                      <div className="text-xs font-bold text-[#D9251C]">
+                      <div className="text-xs font-semibold text-[#D9251C]">
                         Unpublished changes ({draftChanges.length}). Customers still see the live prices.
                       </div>
                       <ul className="list-disc pl-5 text-xs text-[#3D3D40] space-y-0.5">
@@ -2650,7 +2863,7 @@ export default function WheelzApp() {
                         <button
                           type="button"
                           onClick={handleDiscardDraft}
-                          className="px-4 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs font-bold text-[#636368] cursor-pointer"
+                          className="px-4 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold text-[#636368] cursor-pointer"
                         >
                           Discard
                         </button>
@@ -2659,7 +2872,7 @@ export default function WheelzApp() {
                             type="button"
                             onClick={handlePublishDraft}
                             disabled={portalBusy === 'publish'}
-                            className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold disabled:opacity-50 cursor-pointer"
+                            className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold disabled:opacity-50 cursor-pointer"
                           >
                             {portalBusy === 'publish' ? 'Publishing…' : 'Publish live'}
                           </button>
@@ -2668,7 +2881,7 @@ export default function WheelzApp() {
                             type="button"
                             onClick={handleSubmitDraft}
                             disabled={portalBusy === 'suggest'}
-                            className="px-4 py-2 rounded-full bg-[#F96015] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                            className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold disabled:opacity-50 cursor-pointer"
                           >
                             {portalBusy === 'suggest' ? 'Sending…' : 'Submit for admin approval'}
                           </button>
@@ -2678,14 +2891,14 @@ export default function WheelzApp() {
                   )}
                 </div>
 
-                <form onSubmit={handleCreateOfferingFromTemplate} className="p-5 rounded-2xl bg-[#F6F6F6] border-2 border-[#FEC008]/25 space-y-4">
+                <form onSubmit={handleCreateOfferingFromTemplate} className="p-5 rounded-2xl bg-white border border-[#ECECEC] space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-[#F96015]">Catalog Template Engine</span>
-                      <h3 className="font-display text-base font-bold text-[#3D3D40]">+ Launch New Experience from Template</h3>
+                      <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#636368]">Catalog Template Engine</span>
+                      <h3 className="font-display text-base font-semibold text-[#3D3D40]">+ Launch New Experience from Template</h3>
                     </div>
                     {templateAddedBanner && (
-                      <span className="text-xs font-bold text-[#5F7F16] bg-[#F3F8E6] border border-[#D9E8B0] px-3 py-1 rounded-full">
+                      <span className="text-xs font-semibold text-[#5F7F16] bg-[#F3F8E6] border border-[#D9E8B0] px-3 py-1 rounded-full">
                         {templateAddedBanner}
                       </span>
                     )}
@@ -2699,11 +2912,11 @@ export default function WheelzApp() {
                           key={preset.type}
                           type="button"
                           onClick={() => setNewTemplateType(preset.type)}
-                          className={`p-3 rounded-xl border-2 text-left cursor-pointer ${
+                          className={`p-3 rounded-xl border text-left cursor-pointer ${
                             active ? 'border-[#FEC008] bg-[#FEC008] text-[#3D3D40]' : 'border-[#D9D9DB] bg-white text-[#3D3D40]'
                           }`}
                         >
-                          <div className="text-xs font-bold">{preset.label}</div>
+                          <div className="text-xs font-semibold">{preset.label}</div>
                           <div className={`text-[10px] mt-0.5 ${active ? 'text-[#3D3D40]/75' : 'text-[#636368]'}`}>{preset.examples}</div>
                         </button>
                       );
@@ -2712,18 +2925,18 @@ export default function WheelzApp() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div className="sm:col-span-6">
-                      <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Offering Title (EN) *</label>
+                      <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Offering Title (EN) *</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g., Guided Jet Ski Bay Tour or Museum Pass"
                         value={newTitleEn}
                         onChange={(e) => setNewTitleEn(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-semibold"
+                        className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium"
                       />
                     </div>
                     <div className="sm:col-span-6">
-                      <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Description / Highlight</label>
+                      <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Description / Highlight</label>
                       <input
                         type="text"
                         placeholder="What is included"
@@ -2735,32 +2948,32 @@ export default function WheelzApp() {
                     {newTemplateType !== 'duration_rental' ? (
                       <>
                         <div className="sm:col-span-4">
-                          <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Price / Guest ($)</label>
-                          <input type="number" step="0.5" min="0" value={newBasePrice} onChange={(e) => setNewBasePrice(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums" />
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Price / Guest ($)</label>
+                          <input type="number" step="0.5" min="0" value={newBasePrice} onChange={(e) => setNewBasePrice(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
                         </div>
                         <div className="sm:col-span-4">
-                          <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Capacity / Cap</label>
-                          <input type="number" min="1" value={newCapacity} onChange={(e) => setNewCapacity(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums" />
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Capacity / Cap</label>
+                          <input type="number" min="1" value={newCapacity} onChange={(e) => setNewCapacity(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
                         </div>
                       </>
                     ) : (
                       <>
                         <div className="sm:col-span-2">
-                          <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Hourly ($)</label>
-                          <input type="number" min="0" value={newHourlyRate} onChange={(e) => setNewHourlyRate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums" />
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Hourly ($)</label>
+                          <input type="number" min="0" value={newHourlyRate} onChange={(e) => setNewHourlyRate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
                         </div>
                         <div className="sm:col-span-3">
-                          <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Day 1 / 24h ($)</label>
-                          <input type="number" min="0" value={newDay1Rate} onChange={(e) => setNewDay1Rate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums" />
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Day 1 / 24h ($)</label>
+                          <input type="number" min="0" value={newDay1Rate} onChange={(e) => setNewDay1Rate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
                         </div>
                         <div className="sm:col-span-3">
-                          <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Extra Day ($)</label>
-                          <input type="number" min="0" value={newExtraDayRate} onChange={(e) => setNewExtraDayRate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums" />
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Extra Day ($)</label>
+                          <input type="number" min="0" value={newExtraDayRate} onChange={(e) => setNewExtraDayRate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
                         </div>
                       </>
                     )}
                     <div className="sm:col-span-4 flex items-end">
-                      <button type="submit" className="w-full py-2.5 px-4 rounded-xl bg-[#FEC008] text-[#3D3D40] font-bold text-xs cursor-pointer">
+                      <button type="submit" className="w-full py-2.5 px-4 rounded-xl bg-[#FEC008] text-[#3D3D40] font-semibold text-xs cursor-pointer">
                         + Add to Draft
                       </button>
                     </div>
@@ -2771,22 +2984,22 @@ export default function WheelzApp() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {config.offerings.map((item, idx) => (
-                    <div key={item.id} className="p-4 rounded-2xl bg-[#F6F6F6] border-2 border-[#ECECEC] space-y-3.5 flex flex-col justify-between">
+                    <div key={item.id} className="p-5 rounded-2xl bg-white border border-[#ECECEC] space-y-3.5 flex flex-col justify-between">
                       <div className="space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="font-display font-bold text-sm text-[#3D3D40]">{item.titleEn}</div>
+                            <div className="font-display font-semibold text-sm text-[#3D3D40]">{item.titleEn}</div>
                             <div className="text-[11px] text-[#636368]">{item.titleEs}</div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-white border border-[#ECECEC] text-[#636368]">
-                              {item.type}
+                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#F2F2F2] text-[#636368] whitespace-nowrap">
+                              {OFFERING_TYPE_LABELS[item.type] || item.type}
                             </span>
                             {config.offerings.length > 1 && (
                               <button
                                 type="button"
                                 onClick={() => handleDeleteOffering(item.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FDEDEB] hover:bg-[#D9251C] text-[#D9251C] hover:text-white border border-[#F5C2BE] text-[10px] font-bold transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FDEDEB] text-[#D9251C] border border-[#F5C2BE] text-[11px] font-medium transition-colors cursor-pointer"
                                 aria-label={`Delete ${item.titleEn}`}
                               >
                                 <IconTrash />
@@ -2797,7 +3010,7 @@ export default function WheelzApp() {
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Description (EN)</label>
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Description (EN)</label>
                           <textarea
                             rows={2}
                             value={item.highlightEn || ''}
@@ -2811,7 +3024,7 @@ export default function WheelzApp() {
                         </div>
 
                         <div>
-                          <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Descripción (ES)</label>
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Descripción (ES)</label>
                           <textarea
                             rows={2}
                             value={item.highlightEs || ''}
@@ -2827,7 +3040,7 @@ export default function WheelzApp() {
                         {item.type !== 'duration_rental' ? (
                           <div className="grid grid-cols-2 gap-2.5">
                             <div>
-                              <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Price / Guest ($)</label>
+                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Price / Guest ($)</label>
                               <input
                                 type="number"
                                 step="0.5"
@@ -2838,11 +3051,11 @@ export default function WheelzApp() {
                                   updated[idx] = { ...item, pricePerGuest: Math.max(0, Number(e.target.value)) };
                                   setConfig({ ...config, offerings: updated });
                                 }}
-                                className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums"
+                                className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">
+                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">
                                 {item.type === 'open_day_pass' ? 'Daily Cap' : 'Spots / Slot'}
                               </label>
                               <input
@@ -2854,14 +3067,14 @@ export default function WheelzApp() {
                                   updated[idx] = { ...item, maxCapacityPerSlot: Math.max(1, Number(e.target.value)) };
                                   setConfig({ ...config, offerings: updated });
                                 }}
-                                className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums"
+                                className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
                               />
                             </div>
                           </div>
                         ) : (
                           <div className="grid grid-cols-3 gap-2">
                             <div>
-                              <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Hourly ($)</label>
+                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Hourly ($)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -2871,11 +3084,11 @@ export default function WheelzApp() {
                                   updated[idx] = { ...item, hourlyRate: Math.max(0, Number(e.target.value)) };
                                   setConfig({ ...config, offerings: updated });
                                 }}
-                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums"
+                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Day 1 ($)</label>
+                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Day 1 ($)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -2885,11 +3098,11 @@ export default function WheelzApp() {
                                   updated[idx] = { ...item, firstDayRate: Math.max(0, Number(e.target.value)) };
                                   setConfig({ ...config, offerings: updated });
                                 }}
-                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums"
+                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold uppercase text-[#636368] mb-1">Extra Day ($)</label>
+                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Extra Day ($)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -2899,7 +3112,7 @@ export default function WheelzApp() {
                                   updated[idx] = { ...item, additionalDayRate: Math.max(0, Number(e.target.value)) };
                                   setConfig({ ...config, offerings: updated });
                                 }}
-                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-bold tabular-nums"
+                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
                               />
                             </div>
                           </div>
@@ -2968,7 +3181,7 @@ export default function WheelzApp() {
       </main>
 
       <footer className="border-t border-[#ECECEC] bg-[#F6F6F6] py-6 mt-10">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636368]">
+        <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636368]`}>
           <div>© {new Date().getFullYear()} wheelz by descubre cataño • {t.locationSub}</div>
           <button
             type="button"
