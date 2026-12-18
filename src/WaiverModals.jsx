@@ -77,24 +77,24 @@ function toJpegDataUrl(src, maxDim = 1600, quality = 0.85) {
 // Local testing only: a fake ID card so you don't need to photograph a real one.
 function sampleIdSvg(name = 'Test Rider') {
   const safe = String(name).slice(0, 26).replace(/[<>&"]/g, '');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="260"><rect width="440" height="260" rx="18" fill="#0F3D3E"/><rect x="16" y="16" width="408" height="228" rx="12" fill="#FAF8F5"/><text x="32" y="60" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0F3D3E">SAMPLE ID • TESTING ONLY</text><text x="32" y="130" font-family="sans-serif" font-size="22" fill="#142324">${safe}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="440" height="260"><rect width="440" height="260" rx="18" fill="#3D3D40"/><rect x="16" y="16" width="408" height="228" rx="12" fill="#F6F6F6"/><text x="32" y="60" font-family="sans-serif" font-size="16" font-weight="bold" fill="#3D3D40">SAMPLE ID • TESTING ONLY</text><text x="32" y="130" font-family="sans-serif" font-size="22" fill="#3D3D40">${safe}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 function ModalShell({ title, subtitle, eyebrow, onClose, children }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white border-2 border-[#0F3D3E] rounded-3xl max-w-2xl w-full my-6 overflow-hidden shadow-2xl">
-        <div className="px-5 py-4 bg-[#FAF8F5] border-b border-[#E7E2D8] flex items-center justify-between gap-3">
+      <div className="bg-white border-2 border-[#FEC008] rounded-3xl max-w-2xl w-full my-6 overflow-hidden shadow-2xl">
+        <div className="px-5 py-4 bg-[#F6F6F6] border-b border-[#ECECEC] flex items-center justify-between gap-3">
           <div>
-            {eyebrow && <div className="text-[10px] font-bold uppercase tracking-widest text-[#D95D39]">{eyebrow}</div>}
-            <h3 className="font-display text-xl font-bold text-[#0F3D3E]">{title}</h3>
-            {subtitle && <p className="text-xs text-[#5C564E]">{subtitle}</p>}
+            {eyebrow && <div className="text-[10px] font-bold uppercase tracking-widest text-[#F96015]">{eyebrow}</div>}
+            <h3 className="font-display text-xl font-bold text-[#3D3D40]">{title}</h3>
+            {subtitle && <p className="text-xs text-[#636368]">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white border border-[#D8D1C5] text-[#142324] flex items-center justify-center hover:bg-[#EFECE6] cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-full bg-white border border-[#D9D9DB] text-[#3D3D40] flex items-center justify-center hover:bg-[#ECECEC] cursor-pointer shrink-0"
             aria-label="Close"
           >
             <IconX />
@@ -138,21 +138,21 @@ export function WaiverSignModal({ bookingId, token, lang = 'en', onClose, onSign
       onClose={onClose}
     >
       {loadError ? (
-        <div className="p-3 rounded-xl bg-[#FDF2EE] border border-[#F3C8B8] text-xs font-bold text-[#9B3B21]">{loadError}</div>
+        <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-bold text-[#D9251C]">{loadError}</div>
       ) : !booking ? (
-        <div className="text-sm text-[#5C564E]">{x.loading}</div>
+        <div className="text-sm text-[#636368]">{x.loading}</div>
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className={`font-bold px-3 py-1 rounded-full ${remaining > 0 ? 'bg-[#FDF2EE] text-[#9B3B21]' : 'bg-[#F2F7F6] text-[#0F3D3E]'}`}>
+            <span className={`font-bold px-3 py-1 rounded-full ${remaining > 0 ? 'bg-[#FDEDEB] text-[#D9251C]' : 'bg-[#F3F8E6] text-[#3D3D40]'}`}>
               {x.progress(booking.signedCount, booking.quantity)}
             </span>
-            {booking.signers.length > 0 && <span className="text-[#6E675F]">{booking.signers.join(', ')}</span>}
+            {booking.signers.length > 0 && <span className="text-[#636368]">{booking.signers.join(', ')}</span>}
           </div>
 
           {done ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-[#F2F7F6] border-2 border-[#2A7B6F] text-sm text-[#0F3D3E]">
+              <div className="p-4 rounded-2xl bg-[#F3F8E6] border-2 border-[#5F7F16] text-sm text-[#3D3D40]">
                 <div className="font-bold">{x.thanks(done)}</div>
                 <div className="text-xs mt-1">{remaining > 0 ? x.shareHint : x.allSigned} {x.emailed}</div>
               </div>
@@ -164,21 +164,21 @@ export function WaiverSignModal({ bookingId, token, lang = 'en', onClose, onSign
                       setDone(null);
                       setFormKey((k) => k + 1);
                     }}
-                    className="px-5 py-2.5 rounded-full bg-[#D95D39] text-white text-xs font-bold cursor-pointer"
+                    className="px-5 py-2.5 rounded-full bg-[#F96015] text-white text-xs font-bold cursor-pointer"
                   >
                     {x.another}
                   </button>
                 )}
-                <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-full bg-[#0F3D3E] text-white text-xs font-bold cursor-pointer">
+                <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold cursor-pointer">
                   {x.close}
                 </button>
               </div>
             </div>
           ) : remaining <= 0 ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-[#F2F7F6] border-2 border-[#2A7B6F] text-sm font-bold text-[#0F3D3E]">{x.allSigned}</div>
+              <div className="p-4 rounded-2xl bg-[#F3F8E6] border-2 border-[#5F7F16] text-sm font-bold text-[#3D3D40]">{x.allSigned}</div>
               <div className="flex justify-end">
-                <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-full bg-[#0F3D3E] text-white text-xs font-bold cursor-pointer">
+                <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold cursor-pointer">
                   {x.close}
                 </button>
               </div>
@@ -226,7 +226,7 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#0F3D3E';
+    ctx.strokeStyle = '#3D3D40';
   }, []);
 
   const point = (e) => {
@@ -313,9 +313,9 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E7E2D8] space-y-2 text-xs text-[#142324]">
-        <div className="font-bold text-[#0F3D3E] uppercase tracking-wider text-[11px]">{w.termsHeading}</div>
-        <ul className="space-y-1.5 list-disc pl-4 text-[#5C564E] leading-relaxed">
+      <div className="p-4 rounded-2xl bg-[#F6F6F6] border border-[#ECECEC] space-y-2 text-xs text-[#3D3D40]">
+        <div className="font-bold text-[#3D3D40] uppercase tracking-wider text-[11px]">{w.termsHeading}</div>
+        <ul className="space-y-1.5 list-disc pl-4 text-[#636368] leading-relaxed">
           {w.termsBody.map((line, i) => (
             <li key={i}>{line}</li>
           ))}
@@ -323,31 +323,31 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
       </div>
 
       <label
-        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer text-xs font-semibold text-[#142324] ${
-          agreed ? 'border-[#0F3D3E] bg-[#F2F7F6]' : 'border-[#E7E2D8] bg-white'
+        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer text-xs font-semibold text-[#3D3D40] ${
+          agreed ? 'border-[#FEC008] bg-[#F3F8E6]' : 'border-[#ECECEC] bg-white'
         }`}
       >
-        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#0F3D3E]" />
+        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#3D3D40]" />
         <span>{w.ruleCheckbox}</span>
       </label>
 
       <div>
-        <label className="block text-xs font-bold text-[#142324] mb-1">{w.legalNameLabel} *</label>
+        <label className="block text-xs font-bold text-[#3D3D40] mb-1">{w.legalNameLabel} *</label>
         <input
           type="text"
           value={legalName}
           onChange={(e) => setLegalName(e.target.value)}
           placeholder="Full legal name"
           autoComplete="name"
-          className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D8D1C5] focus:border-[#0F3D3E] focus:outline-none text-sm font-semibold"
+          className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#D9D9DB] focus:border-[#FEC008] focus:outline-none text-sm font-semibold"
         />
       </div>
 
-      <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E7E2D8] space-y-3">
+      <div className="p-4 rounded-2xl bg-[#F6F6F6] border border-[#ECECEC] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-bold text-[#142324]">{w.idLabel} *</label>
+          <label className="text-xs font-bold text-[#3D3D40]">{w.idLabel} *</label>
           <div className="flex items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0F3D3E] text-white text-xs font-bold cursor-pointer hover:opacity-95">
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold cursor-pointer hover:opacity-95">
               <IconCamera />
               <span>{w.uploadCameraBtn}</span>
               <input type="file" accept="image/*" capture="environment" onChange={handleFile} className="hidden" />
@@ -356,7 +356,7 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
               <button
                 type="button"
                 onClick={applySampleId}
-                className="px-3 py-1.5 rounded-full bg-white border border-[#D8D1C5] text-[11px] font-bold text-[#0F3D3E] cursor-pointer"
+                className="px-3 py-1.5 rounded-full bg-white border border-[#D9D9DB] text-[11px] font-bold text-[#3D3D40] cursor-pointer"
               >
                 {w.sandboxIdBtn}
               </button>
@@ -364,15 +364,15 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
           </div>
         </div>
         {idPhoto ? (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 bg-white p-3 rounded-xl border-2 border-[#2A7B6F]">
-            <img src={idPhoto} alt="ID preview" className="w-full sm:w-44 h-28 object-cover rounded-lg border border-[#E7E2D8]" />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 bg-white p-3 rounded-xl border-2 border-[#5F7F16]">
+            <img src={idPhoto} alt="ID preview" className="w-full sm:w-44 h-28 object-cover rounded-lg border border-[#ECECEC]" />
             <div className="text-xs">
-              <div className="font-bold text-[#2A7B6F]">ID image attached</div>
-              <div className="text-[#5C564E] font-mono text-[11px] break-all">{idLabel}</div>
+              <div className="font-bold text-[#5F7F16]">ID image attached</div>
+              <div className="text-[#636368] font-mono text-[11px] break-all">{idLabel}</div>
             </div>
           </div>
         ) : (
-          <div className="text-[11px] text-[#6E675F] bg-white/80 border border-dashed border-[#D8D1C5] rounded-xl p-3 text-center">
+          <div className="text-[11px] text-[#636368] bg-white/80 border border-dashed border-[#D9D9DB] rounded-xl p-3 text-center">
             Tap <strong>{w.uploadCameraBtn}</strong>. Make sure your name and photo are readable.
           </div>
         )}
@@ -380,12 +380,12 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-bold text-[#142324]">{w.signatureLabel} *</label>
-          <button type="button" onClick={clearSignature} className="text-xs font-bold text-[#9B3B21] hover:underline cursor-pointer">
+          <label className="text-xs font-bold text-[#3D3D40]">{w.signatureLabel} *</label>
+          <button type="button" onClick={clearSignature} className="text-xs font-bold text-[#D9251C] hover:underline cursor-pointer">
             {w.clearSig}
           </button>
         </div>
-        <div className={`rounded-2xl border-2 bg-white overflow-hidden ${hasSignature ? 'border-[#0F3D3E]' : 'border-[#D8D1C5]'}`}>
+        <div className={`rounded-2xl border-2 bg-white overflow-hidden ${hasSignature ? 'border-[#FEC008]' : 'border-[#D9D9DB]'}`}>
           <canvas
             ref={canvasRef}
             width={540}
@@ -403,17 +403,17 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
         </div>
       </div>
 
-      <div className="p-3 rounded-xl bg-[#F2F7F6] border border-[#C8DEDB] text-[11px] text-[#0F3D3E] font-mono">
+      <div className="p-3 rounded-xl bg-[#F3F8E6] border border-[#D9E8B0] text-[11px] text-[#3D3D40] font-mono">
         Version {WAIVER_VERSION} • {lang.toUpperCase()} • Booking {booking.id} • time, IP and device are recorded on submit
       </div>
 
-      {errorMsg && <div className="p-3 rounded-xl bg-[#FDF2EE] border border-[#F3C8B8] text-xs font-bold text-[#9B3B21]">{errorMsg}</div>}
+      {errorMsg && <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-bold text-[#D9251C]">{errorMsg}</div>}
 
       <div className="flex items-center justify-end gap-3 pt-1">
-        <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-full border border-[#D8D1C5] text-xs font-bold text-[#5C564E] cursor-pointer">
+        <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-full border border-[#D9D9DB] text-xs font-bold text-[#636368] cursor-pointer">
           {x.cancel}
         </button>
-        <button type="submit" disabled={saving} className="px-6 py-2.5 rounded-full bg-[#0F3D3E] text-white text-xs font-bold disabled:opacity-50 cursor-pointer">
+        <button type="submit" disabled={saving} className="px-6 py-2.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-bold disabled:opacity-50 cursor-pointer">
           {saving ? x.sending : w.submitBtn}
         </button>
       </div>
@@ -439,30 +439,30 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             className={`text-xs font-bold px-3 py-1 rounded-full ${
-              waivers.length >= booking.quantity ? 'bg-[#F2F7F6] text-[#0F3D3E]' : 'bg-[#FDF2EE] text-[#9B3B21]'
+              waivers.length >= booking.quantity ? 'bg-[#F3F8E6] text-[#3D3D40]' : 'bg-[#FDEDEB] text-[#D9251C]'
             }`}
           >
             {waivers.length} of {booking.quantity} riders signed
           </span>
           {waivers.length < booking.quantity && booking.waiverToken && (
-            <button type="button" onClick={onSignAtDock} className="px-3.5 py-1.5 rounded-full bg-[#D95D39] text-white text-xs font-bold cursor-pointer">
+            <button type="button" onClick={onSignAtDock} className="px-3.5 py-1.5 rounded-full bg-[#F96015] text-white text-xs font-bold cursor-pointer">
               + Sign a rider here (at the dock)
             </button>
           )}
         </div>
 
         {waivers.length === 0 && (
-          <div className="p-4 rounded-2xl border border-dashed border-[#D8D1C5] text-xs text-[#6E675F] text-center">
+          <div className="p-4 rounded-2xl border border-dashed border-[#D9D9DB] text-xs text-[#636368] text-center">
             No waivers yet. The guest received a link in their confirmation email, or sign them in person above.
           </div>
         )}
 
         {waivers.map((wv) => (
-          <div key={wv.id} className="p-4 rounded-2xl border-2 border-[#E7E2D8] space-y-3">
+          <div key={wv.id} className="p-4 rounded-2xl border-2 border-[#ECECEC] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="font-bold text-sm text-[#142324]">{wv.signerName}</div>
-                <div className="text-[11px] text-[#6E675F]">
+                <div className="font-bold text-sm text-[#3D3D40]">{wv.signerName}</div>
+                <div className="text-[11px] text-[#636368]">
                   Signed {fmt(wv.signedAt)} • {wv.waiverVersion} • {String(wv.lang || 'en').toUpperCase()}
                 </div>
               </div>
@@ -471,32 +471,32 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
                 disabled={busyId === wv.id}
                 onClick={() => onToggleVerify(wv.id, !wv.dockVerifiedAt)}
                 className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
-                  wv.dockVerifiedAt ? 'bg-[#F2F7F6] text-[#0F3D3E] border border-[#C8DEDB]' : 'bg-[#0F3D3E] text-white'
+                  wv.dockVerifiedAt ? 'bg-[#F3F8E6] text-[#3D3D40] border border-[#D9E8B0]' : 'bg-[#FEC008] text-[#3D3D40]'
                 }`}
               >
                 {wv.dockVerifiedAt ? 'Verified, undo' : 'Mark ID verified at dock'}
               </button>
             </div>
             {wv.dockVerifiedAt && (
-              <div className="text-[11px] font-bold text-[#2A7B6F]">
+              <div className="text-[11px] font-bold text-[#5F7F16]">
                 ID checked by {wv.dockVerifiedBy} • {fmt(wv.dockVerifiedAt)}
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a href={wv.idPhotoUrl || undefined} target="_blank" rel="noreferrer" className="block">
-                <div className="text-[10px] font-bold uppercase text-[#6E675F] mb-1">ID photo</div>
+                <div className="text-[10px] font-bold uppercase text-[#636368] mb-1">ID photo</div>
                 {wv.idPhotoUrl ? (
-                  <img src={wv.idPhotoUrl} alt={`ID of ${wv.signerName}`} className="w-full h-40 object-cover rounded-xl border border-[#E7E2D8]" />
+                  <img src={wv.idPhotoUrl} alt={`ID of ${wv.signerName}`} className="w-full h-40 object-cover rounded-xl border border-[#ECECEC]" />
                 ) : (
-                  <div className="h-40 rounded-xl bg-[#FAF8F5] border border-[#E7E2D8]" />
+                  <div className="h-40 rounded-xl bg-[#F6F6F6] border border-[#ECECEC]" />
                 )}
               </a>
               <div>
-                <div className="text-[10px] font-bold uppercase text-[#6E675F] mb-1">Signature</div>
+                <div className="text-[10px] font-bold uppercase text-[#636368] mb-1">Signature</div>
                 {wv.signatureUrl ? (
-                  <img src={wv.signatureUrl} alt={`Signature of ${wv.signerName}`} className="w-full h-40 object-contain rounded-xl border border-[#E7E2D8] bg-white" />
+                  <img src={wv.signatureUrl} alt={`Signature of ${wv.signerName}`} className="w-full h-40 object-contain rounded-xl border border-[#ECECEC] bg-white" />
                 ) : (
-                  <div className="h-40 rounded-xl bg-[#FAF8F5] border border-[#E7E2D8]" />
+                  <div className="h-40 rounded-xl bg-[#F6F6F6] border border-[#ECECEC]" />
                 )}
               </div>
             </div>
@@ -513,30 +513,30 @@ export function CashDueBar({ booking, busy, onCollect, onCancel, compact = false
   if (booking.paymentStatus !== 'cash_due') return null;
   const amount = `$${Number(booking.totalAmount).toFixed(2)}`;
   return (
-    <div className={`rounded-2xl border-2 border-[#F0D49A] bg-[#FFF7E6] ${compact ? 'p-2.5' : 'p-3.5'} space-y-2`}>
-      <div className="text-xs font-bold text-[#7A5410]">Cash due at check-in: {amount}</div>
+    <div className={`rounded-2xl border-2 border-[#FEC008] bg-[#FFF6D6] ${compact ? 'p-2.5' : 'p-3.5'} space-y-2`}>
+      <div className="text-xs font-bold text-[#3D3D40]">Cash due at check-in: {amount}</div>
       {confirming === 'collect' ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] text-[#7A5410]">Received {amount} in cash?</span>
-          <button type="button" disabled={busy} onClick={() => onCollect(booking.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#0F3D3E] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+          <span className="text-[11px] text-[#3D3D40]">Received {amount} in cash?</span>
+          <button type="button" disabled={busy} onClick={() => onCollect(booking.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-[11px] font-bold cursor-pointer disabled:opacity-50">
             {busy ? 'Saving…' : 'Yes, mark paid'}
           </button>
-          <button type="button" onClick={() => setConfirming('')} className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-white text-[11px] font-bold cursor-pointer">Back</button>
+          <button type="button" onClick={() => setConfirming('')} className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-[11px] font-bold cursor-pointer">Back</button>
         </div>
       ) : confirming === 'cancel' ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] text-[#9B3B21]">Cancel this unpaid booking and free its seats?</span>
-          <button type="button" disabled={busy} onClick={() => onCancel(booking.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#9B3B21] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
+          <span className="text-[11px] text-[#D9251C]">Cancel this unpaid booking and free its seats?</span>
+          <button type="button" disabled={busy} onClick={() => onCancel(booking.id).then(() => setConfirming(''))} className="px-3 py-1.5 rounded-full bg-[#D9251C] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50">
             {busy ? 'Saving…' : 'Yes, cancel'}
           </button>
-          <button type="button" onClick={() => setConfirming('')} className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-white text-[11px] font-bold cursor-pointer">Back</button>
+          <button type="button" onClick={() => setConfirming('')} className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-[11px] font-bold cursor-pointer">Back</button>
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setConfirming('collect')} className="px-3.5 py-1.5 rounded-full bg-[#0F3D3E] text-white text-[11px] font-bold cursor-pointer">
+          <button type="button" onClick={() => setConfirming('collect')} className="px-3.5 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-[11px] font-bold cursor-pointer">
             Collect {amount} cash
           </button>
-          <button type="button" onClick={() => setConfirming('cancel')} className="px-3 py-1.5 rounded-full border border-[#D8D1C5] bg-white text-[11px] font-bold text-[#9B3B21] cursor-pointer">
+          <button type="button" onClick={() => setConfirming('cancel')} className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-[11px] font-bold text-[#D9251C] cursor-pointer">
             No-show / cancel
           </button>
         </div>
