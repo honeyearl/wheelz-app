@@ -1,8 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
-/* wheelz: letra Fredoka en toda la pagina */
+/* wheelz: Poppins en toda la app (mas limpia que Fredoka para leer precios y formularios).
+   El logo de wheelz es una imagen, asi que no cambia. */
 @theme {
-  --font-sans: 'Fredoka', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Fredoka', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Poppins', ui-sans-serif, system-ui, sans-serif;
 }
