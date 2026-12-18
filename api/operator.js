@@ -8,7 +8,9 @@ import { supabase, resend } from '../server/clients.js';
 import { isOperatorEmail, operatorFromRequest, createOperatorSignInLink } from '../server/operators.js';
 import { getCatalog, publishCatalog } from '../server/catalog.js';
 import { waiversForBookings } from '../server/waivers.js';
-import { sendChangeRequestEmail, sendChangeDecisionEmail, sendPayoutStatement, sendCashReceipt } from '../server/emails.js';
+import {
+  sendChangeRequestEmail, sendChangeDecisionEmail, sendPayoutStatement, sendCashReceipt, sendCancellationEmails, send, wrap, button
+} from '../server/emails.js';
 import { normalizeCode, isPayable, bookingEndDate, todayInPR, DEFAULT_COMMISSION_PERCENT } from '../server/partners.js';
 import { siteOrigin, portalLink } from '../server/links.js';
 import { sanitizeOfferings, describeCatalogChanges } from '../shared/catalog.js';
@@ -28,19 +30,15 @@ async function sendSignInLink(request, email) {
     // Send them back to the same site they asked from (localhost while testing, the live site in production).
     const link = await createOperatorSignInLink(normalized, portalLink(new URL(request.url).origin));
     if (!resend || !process.env.EMAIL_FROM) throw new Error('Resend is not configured');
-    const { error } = await resend.emails.send({
-      from: process.env.EMAIL_FROM,
+    await send({
       to: normalized,
       subject: 'Your Wheelz Operator Portal sign-in link',
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;color:#142324">
-          <h2 style="color:#0F3D3E">Sign in to the Wheelz Operator Portal</h2>
-          <p>Click the button below to sign in. The link works once and expires in 1 hour.</p>
-          <p><a href="${link}" style="display:inline-block;background:#0F3D3E;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Open Operator Portal</a></p>
-          <p style="font-size:12px;color:#6E675F">If you didn't request this, you can ignore this email.</p>
-        </div>`
+      html: wrap(`
+        <h2>Sign in to the Wheelz Operator Portal</h2>
+        <p>Click the button below to sign in. The link works once and expires in 1 hour.</p>
+        <p>${button(link, 'Open Operator Portal')}</p>
+        <p style="font-size:12px;color:#636368">If you didn't request this, you can ignore this email.</p>`)
     });
-    if (error) throw new Error(error.message);
   } catch (err) {
     console.error('/api/operator sign-in error:', err);
     return fail('Could not send the sign-in link. Please try again.', 500);
@@ -68,6 +66,14 @@ const mapBooking = (b, waivers) => ({
   leg1Time: b.leg1_time,
   leg2Date: b.leg2_date,
   leg2Time: b.leg2_time,
+  dropoffDate: b.dropoff_date,
+  dropoffTime: b.dropoff_time,
+  offeringType: b.offering_type,
+  createdAt: b.created_at,
+  bookedDevice: b.booked_device || null,
+  bookedLocation: b.booked_location || null,
+  canceledBy: b.canceled_by || null,
+  amountRefunded: Number(b.amount_refunded || 0),
   guestName: b.guest_name,
   guestEmail: b.guest_email,
   guestPhone: b.guest_phone,
@@ -150,13 +156,19 @@ export async function GET(request) {
   if (!user) return fail('Not authorized', 403);
 
   try {
-    const { data, error } = await supabase
-      .from('bookings')
-      .select('*')
-      .in('payment_status', ['paid', 'cash_due'])
-      .order('booking_date', { ascending: false })
-      .limit(500);
-    if (error) throw error;
+    // Active bookings drive the dashboard; canceled/refunded ones are only for search and history
+    const [active, closed] = await Promise.all([
+      supabase.from('bookings').select('*').in('payment_status', ['paid', 'cash_due']).order('booking_date', { ascending: false }).limit(1000),
+      supabase
+        .from('bookings')
+        .select('*')
+        .or('payment_status.eq.refunded,and(payment_status.eq.canceled,canceled_by.not.is.null)')
+        .order('booking_date', { ascending: false })
+        .limit(300)
+    ]);
+    if (active.error) throw active.error;
+    const data = active.data;
+    const closedRows = closed.error ? [] : closed.data; // never block the dashboard on history
 
     let requestsQuery = supabase.from('change_requests').select('*').order('created_at', { ascending: false }).limit(100);
     if (user.role !== 'admin') requestsQuery = requestsQuery.eq('requested_by', user.email); // operators see their own
@@ -173,6 +185,7 @@ export async function GET(request) {
       operator: user.email,
       role: user.role,
       bookings: data.map((b) => mapBooking(b, waivers[b.id])),
+      closedBookings: closedRows.map((b) => mapBooking(b, [])),
       catalog,
       requests: requests.data.map(mapRequest),
       ...partnerData
@@ -265,10 +278,11 @@ Object.assign(ACTIONS, {
       .update({ payment_status: 'canceled', canceled_by: user.email })
       .eq('id', String(body.bookingId || ''))
       .eq('payment_status', 'cash_due')
-      .select('id')
+      .select('*')
       .maybeSingle();
     if (error) throw error;
     if (!b) return { status: 409, error: 'Only unpaid cash bookings can be canceled here. Refund card payments in Stripe.' };
+    await sendCancellationEmails(b, { kind: 'canceled', by: user.email }).catch((e) => console.error('Cancellation email failed:', e));
     return { canceled: b.id };
   },
 

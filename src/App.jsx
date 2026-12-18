@@ -8,6 +8,7 @@ import { fetchCatalog, fetchPortal, portalAction, checkPartnerCode } from './api
 import { captureReferral, savedReferral } from './referral.js';
 import PartnersPanel from './PartnersPanel.jsx';
 import ReportsPanel from './ReportsPanel.jsx';
+import BookingsBoard from './BookingsBoard.jsx';
 
 captureReferral(); // ?ref=CODE partner links, before anything reads the URL
 import { WaiverSignModal, WaiverReviewModal, CashDueBar } from './WaiverModals.jsx';
@@ -121,7 +122,7 @@ const I18N = {
   en: {
     locationSub: 'Cataño • Old San Juan',
     heroEyebrow: 'San Juan Bay Coastal Rides',
-    heroTitle: 'Ride the bayfront & cobblestone streets.',
+    heroTitle: 'Ride the bayfront & cobblestone streets on a Segway C80 e-moped.',
     heroSubtitle:
       'Guided electric scooter tours departing daily at 10:00 AM, 12:00 PM, 2:00 PM & 4:00 PM—or ride at your own pace with an hourly or multi-day scooter rental.',
     step1Title: 'Choose Your Experience',
@@ -177,7 +178,7 @@ const I18N = {
   es: {
     locationSub: 'Cataño • Viejo San Juan',
     heroEyebrow: 'Rutas Costeras en la Bahía de San Juan',
-    heroTitle: 'Recorre el malecón y las calles adoquinadas.',
+    heroTitle: 'Recorre el malecón y las calles adoquinadas en un e-moped Segway C80.',
     heroSubtitle:
       'Tours guiados en scooter eléctrico con salidas diarias a las 10:00 AM, 12:00 PM, 2:00 PM y 4:00 PM—o alquila un scooter por hora o varios días.',
     step1Title: 'Elige Tu Experiencia',
@@ -2037,6 +2038,7 @@ export default function WheelzApp() {
   const [waiverReviewId, setWaiverReviewId] = useState(null);
   const t = I18N[lang] || I18N.en;
 
+  const [closedBookings, setClosedBookings] = useState([]); // canceled/refunded, for search and history
   const [bookings, setBookings] = useState(() => {
     try {
       const savedBookings = window.localStorage.getItem(STORAGE_KEYS.bookings);
@@ -2167,9 +2169,13 @@ export default function WheelzApp() {
   const handleCancelCash = async (bookingId) => {
     const data = await runPortalAction(`cash-${bookingId}`, 'cancelCashBooking', { bookingId });
     if (!data) return;
-    setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    setBookings((prev) => {
+      const gone = prev.find((b) => b.id === bookingId);
+      if (gone) setClosedBookings((c) => [{ ...gone, paymentStatus: 'canceled', canceledBy: operatorSession?.user?.email || null }, ...c]);
+      return prev.filter((b) => b.id !== bookingId);
+    });
     if (waiverReviewId === bookingId) setWaiverReviewId(null);
-    notify('ok', `Booking ${bookingId} canceled. Its seats are open again.`);
+    notify('ok', `Booking ${bookingId} canceled. Its seats are open again and the guest was emailed.`);
   };
 
   const applyPartnerData = (data) => {
@@ -2295,6 +2301,7 @@ export default function WheelzApp() {
       const data = await fetchPortal(operatorSession.access_token);
       setRole(data.role);
       setBookings(data.bookings);
+      setClosedBookings(data.closedBookings || []);
       setChangeRequests(data.requests);
       setPartners(data.partners || []);
       setPayouts(data.payouts || []);
@@ -2340,6 +2347,7 @@ export default function WheelzApp() {
   const handleOperatorSignOut = async () => {
     await signOutOperator();
     setBookings([]);
+    setClosedBookings([]);
     setRole(null);
     setChangeRequests([]);
     setOperatorMode(false);
@@ -2348,10 +2356,6 @@ export default function WheelzApp() {
   const totalRevenue = useMemo(() => bookings.filter((b) => b.paymentStatus === 'paid').reduce((sum, b) => sum + b.totalAmount, 0), [bookings]);
   const cashDue = useMemo(() => bookings.filter((b) => b.paymentStatus === 'cash_due'), [bookings]);
   const pendingRequests = changeRequests.filter((r) => r.status === 'pending').length;
-  const sortedBookings = useMemo(
-    () => (checkinId ? [...bookings].sort((a, b) => (a.id === checkinId ? -1 : b.id === checkinId ? 1 : 0)) : bookings),
-    [bookings, checkinId]
-  );
 
   return (
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
@@ -2502,7 +2506,7 @@ export default function WheelzApp() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#636368]">
                   <span>
-                    Live paid bookings
+                    Live bookings (paid and cash due)
                     {liveStatus.loadedAt && ` • updated ${liveStatus.loadedAt.toLocaleTimeString()}`}
                   </span>
                   <button
@@ -2539,76 +2543,18 @@ export default function WheelzApp() {
                   </div>
                 </div>
 
-                {bookings.length === 0 && !liveStatus.loading && (
-                  <div className="p-6 rounded-2xl border border-dashed border-[#D9D9DB] text-center text-xs text-[#636368]">No bookings yet.</div>
-                )}
-
-                <div className="space-y-2.5">
-                  {sortedBookings.map((b) => {
-                    const waivers = b.waivers || [];
-                    const signed = waivers.length;
-                    const verified = waivers.filter((w) => w.dockVerifiedAt).length;
-                    const isCheckin = b.id === checkinId;
-                    return (
-                      <div
-                        key={b.id}
-                        className={`bg-white p-4 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                          isCheckin ? 'border-[#F96015] shadow-md' : 'border-[#ECECEC]'
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {isCheckin && (
-                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F96015] text-white">
-                                Scanned check-in{' '}
-                                <button type="button" onClick={clearCheckin} className="ml-1 cursor-pointer" aria-label="Clear check-in">
-                                  ✕
-                                </button>
-                              </span>
-                            )}
-                            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#F6F6F6] border border-[#ECECEC]">{b.id}</span>
-                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FDEDEB] text-[#F96015]">{b.affiliateId}</span>
-                            <span
-                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                                signed >= b.quantity ? 'bg-[#F3F8E6] text-[#3D3D40] border-[#D9E8B0]' : 'bg-[#F6F6F6] text-[#636368] border-[#ECECEC]'
-                              }`}
-                            >
-                              Waivers {signed}/{b.quantity}
-                            </span>
-                            {signed > 0 && (
-                              <span
-                                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                                  verified >= b.quantity ? 'bg-[#5F7F16] text-white' : 'bg-[#F6F6F6] text-[#636368] border border-[#ECECEC]'
-                                }`}
-                              >
-                                Dock verified {verified}/{b.quantity}
-                              </span>
-                            )}
-                          </div>
-                          <div className="font-bold text-sm">
-                            {b.guestName} <span className="font-normal text-xs text-[#636368]">({b.guestEmail}{b.guestPhone ? ` • ${b.guestPhone}` : ''})</span>
-                          </div>
-                          <div className="text-xs text-[#636368] tabular-nums"><strong>{b.title}</strong> • {b.scheduleSummary} • Qty: {b.quantity}</div>
-                          <CashDueBar booking={b} compact busy={portalBusy === `cash-${b.id}`} onCollect={handleCollectCash} onCancel={handleCancelCash} />
-                        </div>
-
-                        <div className="flex flex-wrap sm:flex-col items-end justify-between gap-2 shrink-0">
-                          <div className="font-display text-lg font-bold text-[#3D3D40] tabular-nums">${b.totalAmount.toFixed(2)}</div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">
-                            {b.paymentMethod === 'cash' ? (b.paymentStatus === 'paid' ? 'Cash • paid' : 'Cash • due') : 'Card • paid'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setWaiverReviewId(b.id)}
-                            className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-[#F6F6F6] hover:border-[#FEC008] text-[11px] font-bold text-[#3D3D40] cursor-pointer"
-                          >
-                            {signed > 0 ? 'View IDs & Waivers' : 'Waivers & Check-in'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <BookingsBoard
+                  bookings={bookings}
+                  closedBookings={closedBookings}
+                  offerings={config.offerings}
+                  checkinId={checkinId}
+                  clearCheckin={clearCheckin}
+                  onOpenWaivers={setWaiverReviewId}
+                  portalBusy={portalBusy}
+                  onCollectCash={handleCollectCash}
+                  onCancelCash={handleCancelCash}
+                  loading={liveStatus.loading}
+                />
               </div>
             )}
 

@@ -150,6 +150,10 @@ Do these in order. Each line says what you should see.
 | 9 | Stripe → Payments → a test payment → Refund | Window 1 shows `charge.refunded` with `[200]`, and the portal shows Refunded |
 | 10 | Operator Portal → sign in with an allowed email | Sign-in link arrives, and the portal opens |
 | 11 | Operator Portal → Reports → Download Excel / Download PDF | Files download with this month's bookings |
+| 12 | Make a cash booking, then tap **No-show / cancel** on it | The guest gets a "booking was canceled" email, and staff get an alert |
+| 13 | Refund part of a test payment in Stripe (e.g. $10), then refund the rest | First a "Refund issued" email, then a "canceled and refunded" email |
+| 14 | Operator Portal → Bookings → type part of a name or phone in the search box | Matching bookings appear, including canceled and refunded ones |
+| 15 | Operator Portal → Bookings → **Day**, then **Week** | Today's departures grouped by time, then the week at a glance |
 
 If something fails, see Part 10.
 
@@ -217,7 +221,10 @@ You only edit 3 settings: `STRIPE_SECRET_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY` and
 
 - **Check-in:** scan the guest's QR code. It opens their booking in the portal. Compare the ID photo, then tap **Mark ID verified at dock**. Use **Sign a rider here** for anyone without a signed waiver.
 - **Cash:** at check-in, tap **Collect $X cash** → **Yes, mark paid** (the guest is emailed a receipt). For a no-show, tap **No-show / cancel**. To turn cash off, set `CASH_PAYMENTS=off` in Vercel and redeploy.
-- **Refunds:** do them in Stripe → Payments → Refund. Wheelz updates automatically, including partner commission.
+- **Refunds:** do them in Stripe → Payments → Refund. Wheelz updates automatically, including partner commission, and emails the guest. A full refund emails "canceled and refunded". A partial refund (for example, returning the $100 deposit after a rental) emails "Refund issued" and keeps the booking active.
+- **Find a booking:** Operator Portal → Bookings → type a name, email, phone, booking ID or partner code in the search box. Search also covers canceled and refunded bookings. The filter buttons switch between Upcoming, Past, Canceled & refunded, and All.
+- **Manifest:** Operator Portal → Bookings → **Day** shows each departure (time, experience, guests vs. capacity, who still owes cash or waivers) with a **Check-in** button. **Print manifest** prints a checklist. **Week** shows seven days at a glance; tap a day to open it. Rentals appear twice: at pickup and at return.
+- **Booking details:** each booking shows when it was booked (Puerto Rico time), the device (for example "iPhone • Safari") and the approximate city. The city comes from Vercel and is only shown for bookings made on the live site, not on your Mac. No IP address is stored.
 - **Staff:** add or remove people by editing `ADMIN_EMAILS` / `OPERATOR_ALLOWED_EMAILS` in Vercel, then redeploy. Admins can do everything; operators can view, check in and suggest changes.
 - **Prices and offerings:** Operator Portal → Pricing & Offerings. Admins publish; operators' suggestions go to admins for approval.
 - **Partners:** Operator Portal → Partners (admins only). Each partner gets a link (`/?ref=CODE`) and a code; the default is 10% of the experience price. Each month, pay the "Owed now" amount, then click **Record payment**. Collect a W-9 from each partner.

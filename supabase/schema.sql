@@ -194,3 +194,10 @@ alter table public.bookings alter column payment_intent_id drop not null;  -- ca
 alter table public.bookings drop constraint if exists bookings_payment_status_check;
 alter table public.bookings add constraint bookings_payment_status_check
   check (payment_status in ('pending_payment','paid','cash_due','payment_failed','canceled','refunded'));
+
+-- ============================================================================
+-- BOOKING DETAILS FOR THE PORTAL (safe to re-run)
+-- ============================================================================
+alter table public.bookings add column if not exists booked_device   text;  -- e.g. "iPhone • Safari"
+alter table public.bookings add column if not exists booked_location text;  -- e.g. "San Juan, PR" (no IP address is stored)
+create index if not exists bookings_created_idx on public.bookings (created_at desc);

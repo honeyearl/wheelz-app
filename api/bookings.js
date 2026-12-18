@@ -10,6 +10,7 @@ import { getCatalog, cashEnabled } from '../server/catalog.js';
 import { sendConfirmationEmails } from '../server/emails.js';
 import { siteOrigin } from '../server/links.js';
 import { findPartner, commissionFor } from '../server/partners.js';
+import { describeDevice, describeLocation } from '../server/visitor.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -92,9 +93,18 @@ export async function POST(request) {
       payment_intent_id: paymentIntent?.id || null,
       payment_method: payCash ? 'cash' : 'card',
       payment_status: payCash ? 'cash_due' : 'pending_payment',
-      waiver_token: waiverToken
+      waiver_token: waiverToken,
+      booked_device: describeDevice(request.headers.get('user-agent')),
+      booked_location: describeLocation(request.headers)
     };
-    const { error: dbError } = await supabase.from('bookings').insert(row);
+    let { error: dbError } = await supabase.from('bookings').insert(row);
+    if (dbError && /booked_(device|location)/.test(dbError.message || '')) {
+      // The database hasn't been updated with the new columns yet (re-run supabase/schema.sql). Save without them.
+      console.warn('bookings.booked_device/booked_location missing: re-run supabase/schema.sql');
+      delete row.booked_device;
+      delete row.booked_location;
+      ({ error: dbError } = await supabase.from('bookings').insert(row));
+    }
 
     if (dbError) {
       console.error('Supabase insert error:', dbError);
