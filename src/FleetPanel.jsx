@@ -129,8 +129,7 @@ export default function FleetPanel({ fleet, operators, isAdmin, busy, onSave, on
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-[#636368] max-w-xl">{isAdmin ? 'Every scooter, where it is and who has it. Open one to see or add maintenance.' : 'The scooters you have now. Open one to see or add maintenance.'}</p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="flex gap-2">
           {fleet.length > 0 && <button type="button" onClick={() => downloadFleet(fleet, names)} className={plainBtn}>Download Excel</button>}
           {isAdmin && !editing && <button type="button" onClick={() => setEditing(EMPTY)} className={primaryBtn}>+ Add scooter</button>}
@@ -159,7 +158,7 @@ export default function FleetPanel({ fleet, operators, isAdmin, busy, onSave, on
           onSave={async (s) => (await onSave({ ...s, id: s.id.toUpperCase() })) && setEditing(null)}
         />
       )}
-      {!fleet.length && !editing && <Empty>{isAdmin ? 'No scooters yet. Add your first one.' : 'No scooters are assigned to you yet.'}</Empty>}
+      {!fleet.length && !editing && <Empty>{isAdmin ? 'No scooters yet.' : 'No scooters assigned.'}</Empty>}
 
       {fleet.map((s) => {
         const overdue = s.nextServiceOn && s.nextServiceOn <= today && s.status !== 'retired';

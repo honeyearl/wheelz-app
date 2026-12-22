@@ -18,7 +18,6 @@ const EXTRA = {
     cancel: 'Cancel',
     sending: 'Saving…',
     photoError: 'We could not read that photo. Please take a new photo or use a JPG/PNG.',
-    shareHint: 'Riding with a group? Each rider signs once. Forward the link from your confirmation email.'
   },
   es: {
     loading: 'Cargando tu reserva…',
@@ -31,7 +30,6 @@ const EXTRA = {
     cancel: 'Cancelar',
     sending: 'Guardando…',
     photoError: 'No pudimos leer esa foto. Toma otra foto o usa JPG/PNG.',
-    shareHint: '¿Vienes en grupo? Cada participante firma una vez. Reenvía el enlace de tu correo de confirmación.'
   }
 };
 
@@ -154,7 +152,7 @@ export function WaiverSignModal({ bookingId, token, lang = 'en', onClose, onSign
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-[#F3F8E6] border-2 border-[#5F7F16] text-sm text-[#3D3D40]">
                 <div className="font-bold">{x.thanks(done)}</div>
-                <div className="text-xs mt-1">{remaining > 0 ? x.shareHint : x.allSigned} {x.emailed}</div>
+                <div className="text-xs mt-1">{remaining > 0 ? '' : `${x.allSigned} `}{x.emailed}</div>
               </div>
               <div className="flex justify-end gap-3">
                 {remaining > 0 && (
@@ -453,7 +451,7 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
 
         {waivers.length === 0 && (
           <div className="p-4 rounded-2xl border border-dashed border-[#D9D9DB] text-xs text-[#636368] text-center">
-            No waivers yet. The guest received a link in their confirmation email, or sign them in person above.
+            No waivers yet.
           </div>
         )}
 

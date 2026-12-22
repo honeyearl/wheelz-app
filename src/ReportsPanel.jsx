@@ -129,9 +129,6 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin }) {
             Download PDF
           </button>
         </div>
-        <p className="text-[11px] text-[#636368]">
-          Reports use the tour date. Excel includes a Summary sheet (with formulas) and every booking. For PDF, choose "Save as PDF" in the print window.
-        </p>
       </div>
 
       {s && (

@@ -12,9 +12,6 @@ function reminderStatus(c) {
 export default function CartsPanel({ carts }) {
   return (
     <div className="space-y-4">
-      <p className="text-xs text-[#636368] max-w-2xl">
-        Guests who entered their details and reached payment, but did not pay, in the last 14 days. Each guest gets one reminder email with a personal 10% code that lasts 7 days.
-      </p>
       {!carts.length && <Empty>No abandoned carts right now.</Empty>}
       {carts.map((c) => {
         const [tone, text] = reminderStatus(c);
