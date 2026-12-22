@@ -3,7 +3,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
-import { rentalPrice, rentalRates, rentalSummary, promoDiscount, describePromo } from '../shared/pricing.js';
+import { rentalPrice, rentalRates, promoDiscount, describePromo } from '../shared/pricing.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
 import { fetchCatalog, fetchPortal, portalAction, checkPartnerCode, checkPromoCode, fetchCart } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
@@ -148,7 +148,6 @@ const I18N = {
       'Leg 1 and Leg 2 are set to the exact same date & time. Choose a different departure slot for your second leg.',
     pickupTitle: 'Pickup Date & Time',
     dropoffTitle: 'Drop-off Date & Time',
-    quickFill: 'Quick duration:',
     checkoutCta: 'Reserve & Checkout',
     backToSchedule: 'Back to schedule',
     expressBadge: 'Stripe Checkout',
@@ -214,7 +213,6 @@ const I18N = {
       'El Tramo 1 y el Tramo 2 tienen la misma fecha y hora. Elige otro horario para el segundo tramo.',
     pickupTitle: 'Fecha y Hora de Recogido',
     dropoffTitle: 'Fecha y Hora de Entrega',
-    quickFill: 'Duración rápida:',
     checkoutCta: 'Reservar y Pagar',
     backToSchedule: 'Volver al calendario',
     expressBadge: 'Pago con Stripe',
@@ -371,12 +369,6 @@ function formatDisplayDate(dateStr, lang = 'en') {
     month: 'short',
     day: 'numeric'
   });
-}
-
-function addDaysToKey(dateStr, daysToAdd) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(y, m - 1, d + Number(daysToAdd || 0));
-  return formatDateKey(dt);
 }
 
 function parseTimeToMinutes(timeStr) {
@@ -653,12 +645,6 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accent
 function rentalHeadline(o) {
   const r = rentalRates(o);
   return r.hourly.on ? `$${r.hourly.rate}/hr` : `$${r.firstDay.rate}/24h`;
-}
-
-/** A rental description that quotes prices is replaced by the live rates, so it can never go out of date. */
-function offeringBlurb(o, lang) {
-  const text = (lang === 'es' ? o.highlightEs : o.highlightEn) || '';
-  return o.type === 'duration_rental' && /\$\d/.test(text) ? rentalSummary(o, lang) : text;
 }
 
 function RateTiles({ offering, t }) {
@@ -1124,7 +1110,7 @@ function WheelzBookingWidget({
                             {active && <IconCheck />}
                           </span>
                         </div>
-                        <p className="text-xs text-[#636368] mt-1 leading-relaxed">{offeringBlurb(item, lang)}</p>
+                        <p className="text-xs text-[#636368] mt-1 leading-relaxed">{lang === 'es' ? item.highlightEs : item.highlightEn}</p>
                       </div>
 
                       {visibleFees.length > 0 && (
@@ -1369,29 +1355,6 @@ function WheelzBookingWidget({
                     {config.rentalHours.map((hr) => <option key={hr} value={hr}>{hr}</option>)}
                   </select>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-[#636368] mr-1">{t.quickFill}</span>
-                {[
-                  { hours: 2, days: 0, startTime: '10:00 AM', endTime: '12:00 PM' },
-                  { hours: 4, days: 0, startTime: '10:00 AM', endTime: '02:00 PM' },
-                  { hours: 24, days: 1, startTime: '10:00 AM', endTime: '10:00 AM' },
-                  { hours: 48, days: 2, startTime: '10:00 AM', endTime: '10:00 AM' }
-                ].map((preset) => (
-                  <button
-                    key={preset.hours}
-                    type="button"
-                    onClick={() => {
-                      setPickupTime(preset.startTime);
-                      setDropoffDate(addDaysToKey(pickupDate, preset.days));
-                      setDropoffTime(preset.endTime);
-                    }}
-                    className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-[#F6F6F6] hover:bg-[#FEC008] hover:text-[#3D3D40] text-[#3D3D40] border-2 border-[#ECECEC] hover:border-[#FEC008] transition-colors tabular-nums cursor-pointer"
-                  >
-                    {preset.hours}h (${rentalPrice(selectedOffering, preset.hours * 3600000).unit})
-                  </button>
-                ))}
               </div>
 
               {scooterQuote && (
@@ -1990,7 +1953,6 @@ function OperatorSignIn({ notice }) {
         </div>
         <span className="block text-[10px] font-bold uppercase tracking-widest text-[#F96015]">Wheelz Back-Office</span>
         <h2 className="font-display text-2xl font-bold text-[#3D3D40]">Operator sign-in</h2>
-        <p className="text-xs text-[#636368]">Enter your work email and we'll send you a one-time sign-in link.</p>
       </div>
 
       {!supabaseBrowser ? (
@@ -2365,7 +2327,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
               <button type="button" onClick={() => setDay(addDays(day, view === 'week' ? -7 : -1))} className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs cursor-pointer" aria-label="Earlier">‹</button>
               <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-white text-xs" aria-label="Pick a date" />
               <button type="button" onClick={() => setDay(addDays(day, view === 'week' ? 7 : 1))} className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs cursor-pointer" aria-label="Later">›</button>
-              {view === 'week' && <span className="text-[11px] text-[#636368]">Week of {dayLabel(weekStart(day), { month: 'short', day: 'numeric' })}. Tap a day to open it.</span>}
+              {view === 'week' && <span className="text-[11px] text-[#636368]">Week of {dayLabel(weekStart(day), { month: 'short', day: 'numeric' })}</span>}
             </>
           )}
           {view === 'list' && tabs.map(([key, label]) => (
@@ -2471,7 +2433,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   );
 }
 
-const EMPTY_PORTAL = { carts: [], promos: [], operators: [], fleet: [], needsUpdate: false };
+const EMPTY_PORTAL = { carts: [], promos: [], operators: [], fleet: [] };
 
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
@@ -2850,7 +2812,7 @@ export default function WheelzApp() {
       setBookings(data.bookings);
       setClosedBookings(data.closedBookings || []);
       setOperatorScope(data.operatorCode ? data.operatorName : null);
-      setPortal({ carts: data.carts || [], promos: data.promos || [], operators: data.operators || [], fleet: data.fleet || [], needsUpdate: Boolean(data.databaseNeedsUpdate) });
+      setPortal({ carts: data.carts || [], promos: data.promos || [], operators: data.operators || [], fleet: data.fleet || [] });
       setChangeRequests(data.requests);
       setPartners(data.partners || []);
       setPayouts(data.payouts || []);
@@ -3046,13 +3008,6 @@ export default function WheelzApp() {
               </div>
             )}
 
-            {portal.needsUpdate && (
-              <div className="p-3 rounded-xl border border-[#FEC008] bg-[#FFF6D6] text-xs">
-                <strong>One setup step left.</strong> Carts, promo codes, scooters and operator logins stay empty until the database is updated.
-                {isAdmin ? ' In Supabase, open SQL Editor, paste everything from supabase/schema.sql and press Run.' : ' A Wheelz admin needs to finish it.'}
-              </div>
-            )}
-
             {operatorTab === 'manifest' && (
               <BookingsTable
                 isAdmin={isAdmin}
@@ -3076,68 +3031,55 @@ export default function WheelzApp() {
 
             {operatorTab === 'params' && (
               <div className="bg-white p-6 rounded-2xl border border-[#ECECEC] space-y-6">
-                <div
-                  className={`p-4 rounded-2xl border space-y-3 ${
-                    draftChanges.length ? 'bg-[#FDEDEB] border-[#F96015]' : 'bg-[#F3F8E6] border-[#D9E8B0]'
-                  }`}
-                >
-                  {draftChanges.length === 0 ? (
-                    <div className="text-xs text-[#3D3D40]">
-                      <strong>These are the live prices customers pay.</strong>{' '}
-                      {role === 'admin'
-                        ? 'Edit anything below, then publish it here.'
-                        : 'Edit anything below to suggest a change. An admin approves it before customers see it.'}
+                {draftChanges.length > 0 && (
+                  <div className="p-4 rounded-2xl border space-y-3 bg-[#FDEDEB] border-[#F96015]">
+                    <div className="text-xs font-semibold text-[#D9251C]">
+                      Unpublished changes ({draftChanges.length}).
                     </div>
-                  ) : (
-                    <>
-                      <div className="text-xs font-semibold text-[#D9251C]">
-                        Unpublished changes ({draftChanges.length}). Customers still see the live prices.
-                      </div>
-                      <ul className="list-disc pl-5 text-xs text-[#3D3D40] space-y-0.5">
-                        {draftChanges.map((line) => (
-                          <li key={line}>{line}</li>
-                        ))}
-                      </ul>
-                      {role !== 'admin' && (
-                        <input
-                          type="text"
-                          value={draftNote}
-                          onChange={(e) => setDraftNote(e.target.value)}
-                          placeholder="Why this change? (optional note for the admins)"
-                          className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs"
-                        />
-                      )}
-                      <div className="flex flex-wrap justify-end gap-2">
+                    <ul className="list-disc pl-5 text-xs text-[#3D3D40] space-y-0.5">
+                      {draftChanges.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                    {role !== 'admin' && (
+                      <input
+                        type="text"
+                        value={draftNote}
+                        onChange={(e) => setDraftNote(e.target.value)}
+                        placeholder="Why this change? (optional note for the admins)"
+                        className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs"
+                      />
+                    )}
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDiscardDraft}
+                        className="px-4 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold text-[#636368] cursor-pointer"
+                      >
+                        Discard
+                      </button>
+                      {role === 'admin' ? (
                         <button
                           type="button"
-                          onClick={handleDiscardDraft}
-                          className="px-4 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold text-[#636368] cursor-pointer"
+                          onClick={handlePublishDraft}
+                          disabled={portalBusy === 'publish'}
+                          className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
-                          Discard
+                          {portalBusy === 'publish' ? 'Publishing…' : 'Publish live'}
                         </button>
-                        {role === 'admin' ? (
-                          <button
-                            type="button"
-                            onClick={handlePublishDraft}
-                            disabled={portalBusy === 'publish'}
-                            className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                          >
-                            {portalBusy === 'publish' ? 'Publishing…' : 'Publish live'}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={handleSubmitDraft}
-                            disabled={portalBusy === 'suggest'}
-                            className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                          >
-                            {portalBusy === 'suggest' ? 'Sending…' : 'Submit for admin approval'}
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleSubmitDraft}
+                          disabled={portalBusy === 'suggest'}
+                          className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {portalBusy === 'suggest' ? 'Sending…' : 'Submit for admin approval'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <form onSubmit={handleCreateOfferingFromTemplate} className="p-5 rounded-2xl bg-white border border-[#ECECEC] space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -3342,11 +3284,6 @@ export default function WheelzApp() {
 
             {operatorTab === 'requests' && (
               <div className="space-y-3">
-                <div className="text-[11px] text-[#636368]">
-                  {role === 'admin'
-                    ? 'Operator suggestions. Approving one publishes it to the live storefront right away.'
-                    : 'Changes you suggested and what the admins decided.'}
-                </div>
                 {isAdmin && cancelRequests.map((b) => (
                   <div key={b.id} className="bg-white p-4 rounded-2xl border border-[#F5C2BE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="text-xs space-y-0.5">
@@ -3366,7 +3303,7 @@ export default function WheelzApp() {
                 ))}
                 {changeRequests.length === 0 && !(isAdmin && cancelRequests.length) && (
                   <div className="p-6 rounded-2xl border border-dashed border-[#D9D9DB] bg-white text-center text-xs text-[#636368]">
-                    {role === 'admin' ? 'No suggestions yet.' : 'No suggestions yet. Edit prices or add an offering under Pricing & Offerings.'}
+                    No requests.
                   </div>
                 )}
                 {changeRequests.map((r) => (

@@ -69,9 +69,6 @@ function PartnerForm({ initial, busy, onSave, onCancel }) {
           <input className={inputCls} value={p.payoutMethod || ''} placeholder="ATH Móvil 787-555-0101, Zelle, or ACH" onChange={set('payoutMethod')} />
         </label>
       </div>
-      {!p.isNew && (
-        <p className="text-[11px] text-[#636368]">A new commission % applies to new bookings only. Existing bookings keep the rate they were made at.</p>
-      )}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} className="px-4 py-2 rounded-full border border-[#ECECEC] text-xs font-semibold cursor-pointer">
           Cancel
@@ -187,10 +184,7 @@ export default function PartnersPanel({ partners, payouts, origin, busyKey, onSa
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-[#636368] max-w-xl">
-          Partners earn a % of the experience price (no taxes or deposits) on paid bookings made with their link or code. A commission becomes payable once the tour is over. Refunds remove it automatically.
-          {totalOwed > 0 && <strong className="text-[#D9251C]"> Total owed now: {money(totalOwed)}.</strong>}
-        </p>
+        <span className="text-xs font-semibold text-[#3D3D40]">{totalOwed > 0 && `Total owed: ${money(totalOwed)}`}</span>
         {!editing && (
           <button type="button" onClick={() => setEditing(EMPTY)} className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer">
             + Add partner
@@ -202,7 +196,7 @@ export default function PartnersPanel({ partners, payouts, origin, busyKey, onSa
 
       {partners.length === 0 && !editing && (
         <div className="bg-white p-6 rounded-2xl border border-dashed border-[#D9D9DB] text-center text-sm text-[#636368]">
-          No partners yet. Add one to get a referral link and code.
+          No partners yet.
         </div>
       )}
 

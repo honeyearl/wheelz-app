@@ -71,8 +71,7 @@ export default function PromosPanel({ promos, offerings, busy, onSave }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-[#636368] max-w-xl">Customers type the code at checkout. Discounts come off the experience price before taxes. Fees and deposits stay the same.</p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {!editing && <button type="button" onClick={() => setEditing(EMPTY)} className={primaryBtn}>+ New code</button>}
       </div>
       {editing && <PromoForm key={editing.code || 'new'} initial={editing} offerings={offerings} busy={busy} onCancel={() => setEditing(null)} onSave={async (p) => (await onSave(p)) && setEditing(null)} />}

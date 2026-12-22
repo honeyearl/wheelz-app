@@ -42,7 +42,7 @@ export function RentalRatesEditor({ offering: o, onChange }) {
         <input type="checkbox" disabled={!isOn('firstDayOn')} checked={isOn('dayCapOn') && isOn('firstDayOn')} onChange={(e) => onChange({ dayCapOn: e.target.checked })} className="accent-[#3D3D40] mt-0.5" />
         Same-day rentals never cost more than the 24-hour price
       </label>
-      <div className="text-[11px] text-[#636368]">Customers see: {rentalSummary(o) || 'no price. Turn on hourly or 24 hours.'}</div>
+      {!rentalSummary(o) && <div className="text-[11px] font-semibold text-[#D9251C]">No price set</div>}
     </div>
   );
 }
