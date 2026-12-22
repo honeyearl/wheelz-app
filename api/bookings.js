@@ -9,6 +9,10 @@ import { assertCapacity } from '../server/capacity.js';
 import { getCatalog, cashEnabled } from '../server/catalog.js';
 import { sendConfirmationEmails } from '../server/emails.js';
 import { siteOrigin } from '../server/links.js';
+import { findPromo } from '../server/promos.js';
+import { tokenMatches } from '../server/waivers.js';
+import { UNPAID } from '../server/payments.js';
+import { operatorsOf } from '../shared/catalog.js';
 import { findPartner, commissionFor } from '../server/partners.js';
 import { describeDevice, describeLocation } from '../server/visitor.js';
 
@@ -19,6 +23,33 @@ function newBookingId() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = crypto.randomBytes(6);
   return 'WLZ-' + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+// Columns added over time. If the database hasn't been updated yet (re-run supabase/schema.sql), save without them.
+const NEWER_COLUMNS = ['booked_device', 'booked_location', 'operator_codes', 'promo_code', 'discount_amount'];
+async function insertBooking(row) {
+  for (;;) {
+    const { error } = await supabase.from('bookings').insert(row);
+    const missing = error && NEWER_COLUMNS.find((c) => c in row && String(error.message).includes(c));
+    if (!missing) return error;
+    console.warn(`bookings.${missing} missing: re-run supabase/schema.sql`);
+    delete row[missing];
+  }
+}
+
+/** The guest went back and changed something: drop their earlier unpaid checkout so it doesn't hold seats twice. */
+async function dropEarlierCheckout(replaces) {
+  if (!replaces?.id) return;
+  const { data: old } = await supabase.from('bookings').select('id, waiver_token, payment_status, payment_intent_id').eq('id', String(replaces.id).slice(0, 40)).maybeSingle();
+  if (!old || !tokenMatches(old.waiver_token, replaces.token) || !UNPAID.includes(old.payment_status)) return;
+  try {
+    const { status } = await stripe.paymentIntents.cancel(old.payment_intent_id);
+    if (status !== 'canceled') return;
+  } catch (err) {
+    console.warn(`Could not cancel earlier checkout ${old.id}:`, err.message); // e.g. it was just paid: leave it alone
+    return;
+  }
+  await supabase.from('bookings').update({ payment_status: 'canceled' }).eq('id', old.id).in('payment_status', UNPAID);
 }
 
 export async function POST(request) {
@@ -40,7 +71,9 @@ export async function POST(request) {
     if (payCash && String(guestPhone || '').replace(/\D/g, '').length < 7) throw new BookingError('Please add a mobile number for cash bookings.');
 
     const { offerings } = await getCatalog();
-    const quote = buildQuote(body, offerings);
+    const promo = await findPromo(body.promoCode, guestEmail);
+    const quote = buildQuote(body, offerings, promo);
+    await dropEarlierCheckout(body.replaces);
     await assertCapacity(body.offeringId, quote);
 
     // Partner code (from a ?ref= link or typed at checkout). Unknown codes are ignored.
@@ -86,6 +119,9 @@ export async function POST(request) {
       refundable_fees_total: quote.refundableTotal,
       non_refundable_fees_total: quote.nonRefundableTotal,
       total_amount: quote.totalAmount,
+      promo_code: promo?.code || null,
+      discount_amount: quote.discountAmount,
+      operator_codes: operatorsOf(quote.offering, offerings),
       affiliate_id: affiliateId,
       partner_code: partner?.code || null,
       commission_percent: partner ? partner.commission_percent : null,
@@ -97,14 +133,7 @@ export async function POST(request) {
       booked_device: describeDevice(request.headers.get('user-agent')),
       booked_location: describeLocation(request.headers)
     };
-    let { error: dbError } = await supabase.from('bookings').insert(row);
-    if (dbError && /booked_(device|location)/.test(dbError.message || '')) {
-      // The database hasn't been updated with the new columns yet (re-run supabase/schema.sql). Save without them.
-      console.warn('bookings.booked_device/booked_location missing: re-run supabase/schema.sql');
-      delete row.booked_device;
-      delete row.booked_location;
-      ({ error: dbError } = await supabase.from('bookings').insert(row));
-    }
+    const dbError = await insertBooking(row);
 
     if (dbError) {
       console.error('Supabase insert error:', dbError);
@@ -132,6 +161,8 @@ export async function POST(request) {
       meetingPoint: quote.offering.meetingPoint,
       scheduleSummary: quote.scheduleSummary,
       baseSubtotal: quote.baseSubtotal,
+      discountAmount: quote.discountAmount,
+      promoCode: promo?.code || '',
       taxAmount: quote.taxAmount,
       fees: quote.fees,
       totalAmount: quote.totalAmount,

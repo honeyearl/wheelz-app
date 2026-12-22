@@ -3,11 +3,19 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
+import { rentalPrice, rentalRates, rentalSummary, promoDiscount, describePromo } from '../shared/pricing.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
-import { fetchCatalog, fetchPortal, portalAction, checkPartnerCode } from './api.js';
+import { fetchCatalog, fetchPortal, portalAction, checkPartnerCode, checkPromoCode, fetchCart } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
 import PartnersPanel from './PartnersPanel.jsx';
 import ReportsPanel from './ReportsPanel.jsx';
+import PromosPanel from './PromosPanel.jsx';
+import CartsPanel from './CartsPanel.jsx';
+import FleetPanel from './FleetPanel.jsx';
+import OperatorsPanel from './OperatorsPanel.jsx';
+import CancelBookingModal from './CancelBookingModal.jsx';
+import { RentalRatesEditor, ServiceSettings } from './OfferingSettings.jsx';
+import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate } from './Manifests.jsx';
 
 captureReferral(); // ?ref=CODE partner links, before anything reads the URL
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
@@ -121,7 +129,7 @@ const I18N = {
   en: {
     locationSub: 'Cataño • Old San Juan',
     heroEyebrow: 'San Juan Bay Coastal Rides',
-    heroTitle: 'Ride the bayfront & cobblestone streets.',
+    heroTitle: 'Ride the bayfront & cobblestone streets on a Segway C80 e-moped.',
     heroSubtitle:
       'Guided electric scooter tours departing daily at 10:00 AM, 12:00 PM, 2:00 PM & 4:00 PM—or ride at your own pace with an hourly or multi-day scooter rental.',
     step1Title: 'Choose Your Experience',
@@ -148,8 +156,18 @@ const I18N = {
     emailLabel: 'Email (Boarding Pass & Receipt)',
     phoneLabel: 'Mobile (SMS / WhatsApp / RCS Alert)',
     partnerCodeLabel: 'Partner code (optional)',
-    payByCard: 'Card / Apple Pay',
-    payByCardSub: 'Pay securely now',
+    promoLabel: 'Promo code (optional)',
+    promoApply: 'Apply',
+    promoRemove: 'Remove',
+    promoOk: (text) => `${text} applied`,
+    discount: 'Promo',
+    perHour: 'Per hour',
+    firstHour: 'First hour',
+    extraHours: 'Each extra hour',
+    day1: '24 hours',
+    extraDay: 'Each extra day',
+    payByCard: 'Pay now',
+    payByCardSub: 'Card, Apple Pay, Google Pay',
     payByCash: 'Cash at check-in',
     payByCashSub: 'Reserve now, pay at the dock',
     reserveCash: 'Reserve, pay cash at check-in',
@@ -177,7 +195,7 @@ const I18N = {
   es: {
     locationSub: 'Cataño • Viejo San Juan',
     heroEyebrow: 'Rutas Costeras en la Bahía de San Juan',
-    heroTitle: 'Recorre el malecón y las calles adoquinadas.',
+    heroTitle: 'Recorre el malecón y las calles adoquinadas en un e-moped Segway C80.',
     heroSubtitle:
       'Tours guiados en scooter eléctrico con salidas diarias a las 10:00 AM, 12:00 PM, 2:00 PM y 4:00 PM—o alquila un scooter por hora o varios días.',
     step1Title: 'Elige Tu Experiencia',
@@ -204,8 +222,20 @@ const I18N = {
     emailLabel: 'Correo Electrónico (Pase de Abordar)',
     phoneLabel: 'Teléfono Móvil (Alertas)',
     partnerCodeLabel: 'Código de socio (opcional)',
-    payByCard: 'Tarjeta / Apple Pay',
-    payByCardSub: 'Pague ahora de forma segura',
+    promoLabel: 'Código promocional (opcional)',
+    promoApply: 'Aplicar',
+    promoRemove: 'Quitar',
+    promoOk: () => 'Descuento aplicado',
+    promoBad: 'Este código no es válido o ya venció.',
+    promoNotHere: 'Este código no aplica a esta selección.',
+    discount: 'Promoción',
+    perHour: 'Por hora',
+    firstHour: 'Primera hora',
+    extraHours: 'Cada hora adicional',
+    day1: '24 horas',
+    extraDay: 'Cada día adicional',
+    payByCard: 'Pagar ahora',
+    payByCardSub: 'Tarjeta, Apple Pay, Google Pay',
     payByCash: 'Efectivo al llegar',
     payByCashSub: 'Reserve ahora, pague en el muelle',
     reserveCash: 'Reservar, pagar en efectivo al llegar',
@@ -384,38 +414,16 @@ function calculateScooterRentalQuote(offering, pickupDate, pickupTime, dropoffDa
     };
   }
 
-  const hourlyRate = Number(offering.hourlyRate ?? 25);
-  const firstDayRate = Number(offering.firstDayRate ?? 125);
-  const additionalDayRate = Number(offering.additionalDayRate ?? 75);
   const qty = Math.max(1, Number(units || 1));
-
-  let unitPrice = 0;
-  let tierLabel = '';
-  let breakdown = '';
-
-  if (totalHours < 24) {
-    const billableHours = Math.max(1, Math.ceil(totalHours));
-    unitPrice = billableHours * hourlyRate;
-    tierLabel = 'Hourly Rate (< 24 Hours)';
-    breakdown = `${billableHours}h × $${hourlyRate}/hr × ${qty}`;
-  } else {
-    const extraMs = diffMs - 24 * 60 * 60 * 1000;
-    const extraDays = extraMs > 0 ? Math.ceil(extraMs / (24 * 60 * 60 * 1000)) : 0;
-    unitPrice = firstDayRate + extraDays * additionalDayRate;
-    tierLabel = extraDays > 0 ? 'Multi-Day Rate' : '24-Hour Day Rate';
-    breakdown =
-      extraDays > 0
-        ? `($${firstDayRate} Day 1 + ${extraDays} × $${additionalDayRate}) × ${qty}`
-        : `$${firstDayRate} (24h) × ${qty}`;
-  }
-
+  const price = rentalPrice(offering, diffMs);
   return {
     isValid: true,
     totalHours,
-    unitPrice,
-    totalPrice: unitPrice * qty,
-    tierLabel,
-    breakdown
+    price,
+    unitPrice: price.unit,
+    totalPrice: price.unit * qty,
+    tierLabel: price.kind === 'hourly' ? 'Hourly Rate' : 'Day Rate',
+    breakdown: `${price.text} × ${qty}`
   };
 }
 
@@ -641,6 +649,38 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accent
 // ============================================================================
 // BOOKING ENGINE (STOREFRONT & PARTNER WIDGETS)
 // ============================================================================
+/** Short price for the experience card: the hourly rate, or the day price when hourly is off. */
+function rentalHeadline(o) {
+  const r = rentalRates(o);
+  return r.hourly.on ? `$${r.hourly.rate}/hr` : `$${r.firstDay.rate}/24h`;
+}
+
+/** A rental description that quotes prices is replaced by the live rates, so it can never go out of date. */
+function offeringBlurb(o, lang) {
+  const text = (lang === 'es' ? o.highlightEs : o.highlightEn) || '';
+  return o.type === 'duration_rental' && /\$\d/.test(text) ? rentalSummary(o, lang) : text;
+}
+
+function RateTiles({ offering, t }) {
+  const r = rentalRates(offering);
+  const tiles = [
+    r.firstHour.on && [t.firstHour, `$${r.firstHour.rate}`],
+    r.hourly.on && [r.firstHour.on ? t.extraHours : t.perHour, `$${r.hourly.rate}`],
+    r.firstDay.on && [t.day1, `$${r.firstDay.rate}`],
+    r.firstDay.on && r.extraDay.on && [t.extraDay, `+$${r.extraDay.rate}`]
+  ].filter(Boolean);
+  return (
+    <div className="grid gap-2.5 text-center bg-[#F6F6F6] p-3 rounded-2xl border border-[#ECECEC] grid-cols-[repeat(auto-fit,minmax(90px,1fr))]">
+      {tiles.map(([label, value]) => (
+        <div key={label} className="bg-white p-2.5 rounded-xl border-2 border-[#FEC008]/40">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">{label}</div>
+          <div className="font-display text-base font-bold text-[#3D3D40] tabular-nums mt-0.5">{value}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function WheelzBookingWidget({
   config,
   bookings,
@@ -649,7 +689,8 @@ function WheelzBookingWidget({
   affiliateId = 'direct',
   accentColor = '#FEC008',
   lang = 'en',
-  compact = false
+  compact = false,
+  resume = null // a saved cart opened from the reminder email
 }) {
   const t = I18N[lang] || I18N.en;
 
@@ -660,7 +701,11 @@ function WheelzBookingWidget({
   }, []);
   const todayKey = useMemo(() => formatDateKey(today), [today]);
 
-  const [selectedOfferingId, setSelectedOfferingId] = useState(config.offerings[0]?.id || 'tour-catano');
+  // Dates that passed since the cart was saved move to today
+  const saved = (date) => (date && date >= todayKey ? date : todayKey);
+  const resumeOk = Boolean(resume && config.offerings.some((o) => o.id === resume.offeringId));
+
+  const [selectedOfferingId, setSelectedOfferingId] = useState(resumeOk ? resume.offeringId : config.offerings[0]?.id || 'tour-catano');
 
   useEffect(() => {
     if (!config.offerings.some((o) => o.id === selectedOfferingId)) {
@@ -668,24 +713,45 @@ function WheelzBookingWidget({
     }
   }, [config.offerings, selectedOfferingId]);
 
-  const [singleDate, setSingleDate] = useState(todayKey);
-  const [singleTime, setSingleTime] = useState(config.dailyLaunchTimes[0]);
+  const [singleDate, setSingleDate] = useState(saved(resume?.date));
+  const [singleTime, setSingleTime] = useState(config.dailyLaunchTimes.includes(resume?.time) ? resume.time : config.dailyLaunchTimes[0]);
   const [passDate, setPassDate] = useState(todayKey);
-  const [leg1Date, setLeg1Date] = useState(todayKey);
-  const [leg1Time, setLeg1Time] = useState('10:00 AM');
-  const [leg2Date, setLeg2Date] = useState(todayKey);
-  const [leg2Time, setLeg2Time] = useState('2:00 PM');
-  const [pickupDate, setPickupDate] = useState(todayKey);
-  const [pickupTime, setPickupTime] = useState('10:00 AM');
-  const [dropoffDate, setDropoffDate] = useState(todayKey);
-  const [dropoffTime, setDropoffTime] = useState('02:00 PM');
-  const [quantity, setQuantity] = useState(2);
+  const [leg1Date, setLeg1Date] = useState(saved(resume?.leg1Date));
+  const [leg1Time, setLeg1Time] = useState(resume?.leg1Time || '10:00 AM');
+  const [leg2Date, setLeg2Date] = useState(saved(resume?.leg2Date));
+  const [leg2Time, setLeg2Time] = useState(resume?.leg2Time || '2:00 PM');
+  const [pickupDate, setPickupDate] = useState(saved(resume?.date));
+  const [pickupTime, setPickupTime] = useState(config.rentalHours.includes(resume?.time) ? resume.time : '10:00 AM');
+  const [dropoffDate, setDropoffDate] = useState(saved(resume?.dropoffDate));
+  const [dropoffTime, setDropoffTime] = useState(resume?.dropoffTime || '02:00 PM');
+  const [quantity, setQuantity] = useState(resume?.quantity || 2);
 
-  const [step, setStep] = useState('select');
-  const [guestName, setGuestName] = useState('');
-  const [guestEmail, setGuestEmail] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
-  const [partnerCode, setPartnerCode] = useState(() => savedReferral());
+  const [step, setStep] = useState(resumeOk ? 'checkout' : 'select');
+  const [guestName, setGuestName] = useState(resume?.guestName || '');
+  const [guestEmail, setGuestEmail] = useState(resume?.guestEmail || '');
+  const [guestPhone, setGuestPhone] = useState(resume?.guestPhone || '');
+  const [partnerCode, setPartnerCode] = useState(() => resume?.partnerCode || savedReferral());
+  const [promoInput, setPromoInput] = useState(resume?.promoCode || '');
+  const [promo, setPromo] = useState(null); // { code, kind, value, offeringIds } once checked
+  const [promoError, setPromoError] = useState('');
+  // The unpaid checkout this one replaces, so going back to change something never holds seats twice
+  const [replaces, setReplaces] = useState(resume ? { id: resume.id, token: resume.token } : null);
+
+  const applyPromo = async () => {
+    setPromoError('');
+    if (!promoInput.trim()) return;
+    try {
+      const found = (await checkPromoCode(promoInput.trim())).promo;
+      setPromo(found);
+      setPromoInput(found.code);
+    } catch (err) {
+      setPromoError(t.promoBad || err.message);
+    }
+  };
+  useEffect(() => {
+    if (resume?.promoCode) applyPromo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [payMethod, setPayMethod] = useState('card'); // 'card' | 'cash'
   const payCash = payMethod === 'cash' && config.cashEnabled !== false;
   const [partnerCheck, setPartnerCheck] = useState({ status: '', name: '' }); // '', 'ok', 'bad'
@@ -846,6 +912,12 @@ function WheelzBookingWidget({
       subLine = scooterQuote?.breakdown || '';
     }
 
+    // Promo codes come off the experience price before taxes, exactly like on the server
+    const listSubtotal = baseSubtotal;
+    const promoResult = promo ? promoDiscount(promo, { offeringId: selectedOffering.id, subtotal: baseSubtotal, quantity, rental: scooterQuote?.price }) : {};
+    const discountAmount = promoResult.amount || 0;
+    baseSubtotal = Number((baseSubtotal - discountAmount).toFixed(2));
+
     const tax1Amount = Number(((baseSubtotal * t1Rate) / 100).toFixed(2));
     const tax2Amount = Number(((baseSubtotal * t2Rate) / 100).toFixed(2));
     const taxAmount = Number((tax1Amount + tax2Amount).toFixed(2));
@@ -856,6 +928,9 @@ function WheelzBookingWidget({
       sameScheduleWarning,
       maxAllowed,
       baseSubtotal,
+      listSubtotal,
+      discountAmount,
+      promoProblem: promoResult.error || '',
       tax1Label: config.tax1?.name || 'Tax 1',
       tax1Rate: t1Rate,
       tax1Amount,
@@ -871,7 +946,7 @@ function WheelzBookingWidget({
       scheduleLine,
       subLine
     };
-  }, [config.tax1, config.tax2, selectedOffering, singleDate, singleTime, passDate, leg1Date, leg1Time, leg2Date, leg2Time, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity, scooterQuote, bookings, lang, t.ferryIncluded]);
+  }, [config.tax1, config.tax2, selectedOffering, singleDate, singleTime, passDate, leg1Date, leg1Time, leg2Date, leg2Time, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity, scooterQuote, bookings, lang, t.ferryIncluded, promo]);
 
   // Step A: guest details submitted → server prices the booking and returns a Stripe clientSecret
   const handleConfirmCheckout = async (e) => {
@@ -894,6 +969,8 @@ function WheelzBookingWidget({
       lang,
       affiliateId,
       partnerCode: partnerCheck.status === 'ok' ? partnerCode : '',
+      promoCode: promo && !selectionSummary.promoProblem ? promo.code : '',
+      replaces,
       paymentMethod: payCash ? 'cash' : 'card',
       guestName: guestName.trim(),
       guestEmail: guestEmail.trim(),
@@ -911,7 +988,10 @@ function WheelzBookingWidget({
         console.warn('Server total differs from on-screen total', session.totalAmount, selectionSummary.totalAmount);
       }
       if (session.paymentMethod === 'cash') finalizeBooking(session, { id: null, status: 'cash_due' });
-      else setPaymentSession({ ...session, selection });
+      else {
+        setPaymentSession({ ...session, selection });
+        setReplaces({ id: session.bookingId, token: session.waiverToken });
+      }
     } catch (err) {
       setCheckoutError(err.message);
     } finally {
@@ -961,6 +1041,9 @@ function WheelzBookingWidget({
     onCreateBooking(finalizedBooking);
     setConfirmedBookingId(finalizedBooking.id);
     setPaymentSession(null);
+    setReplaces(null);
+    setPromo(null);
+    setPromoInput('');
     setStep('confirmed');
   };
 
@@ -1021,7 +1104,7 @@ function WheelzBookingWidget({
                       <div className="flex items-end justify-between">
                         <span className="text-xs font-medium opacity-90">{lang === 'es' ? item.durationEs : item.durationEn}</span>
                         <div className="font-display text-xl font-bold tabular-nums leading-none">
-                          {item.type === 'duration_rental' ? `$${item.hourlyRate}/hr` : formatMoney(item.pricePerGuest)}
+                          {item.type === 'duration_rental' ? rentalHeadline(item) : formatMoney(item.pricePerGuest)}
                           {item.type !== 'duration_rental' && (
                             <span className="font-sans text-[11px] font-normal opacity-80 ml-1">{t.perGuest}</span>
                           )}
@@ -1041,7 +1124,7 @@ function WheelzBookingWidget({
                             {active && <IconCheck />}
                           </span>
                         </div>
-                        <p className="text-xs text-[#636368] mt-1 leading-relaxed">{lang === 'es' ? item.highlightEs : item.highlightEn}</p>
+                        <p className="text-xs text-[#636368] mt-1 leading-relaxed">{offeringBlurb(item, lang)}</p>
                       </div>
 
                       {visibleFees.length > 0 && (
@@ -1245,20 +1328,7 @@ function WheelzBookingWidget({
 
           {selectedOffering.type === 'duration_rental' && (
             <div className="space-y-4 pt-1">
-              <div className="grid grid-cols-3 gap-2.5 text-center bg-[#F6F6F6] p-3 rounded-2xl border border-[#ECECEC]">
-                <div className="bg-white p-2.5 rounded-xl border-2 border-[#3D3D40]/25">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">&lt; 24 Hours</div>
-                  <div className="font-display text-base font-bold text-[#3D3D40] tabular-nums mt-0.5">${selectedOffering.hourlyRate}/hr</div>
-                </div>
-                <div className="bg-white p-2.5 rounded-xl border-2 border-[#FEC008]/40">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">24 Hours (Day 1)</div>
-                  <div className="font-display text-base font-bold text-[#3D3D40] tabular-nums mt-0.5">${selectedOffering.firstDayRate}</div>
-                </div>
-                <div className="bg-white p-2.5 rounded-xl border-2 border-[#F96015]/40">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">Additional Days</div>
-                  <div className="font-display text-base font-bold text-[#F96015] tabular-nums mt-0.5">+${selectedOffering.additionalDayRate}/day</div>
-                </div>
-              </div>
+              <RateTiles offering={selectedOffering} t={t} />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="p-4 rounded-2xl border-2 border-[#FEC008]/40 bg-white space-y-2.5">
@@ -1304,13 +1374,13 @@ function WheelzBookingWidget({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-semibold text-[#636368] mr-1">{t.quickFill}</span>
                 {[
-                  { label: '2h ($50)', days: 0, startTime: '10:00 AM', endTime: '12:00 PM' },
-                  { label: '4h ($100)', days: 0, startTime: '10:00 AM', endTime: '02:00 PM' },
-                  { label: '24h / 1 Day ($125)', days: 1, startTime: '10:00 AM', endTime: '10:00 AM' },
-                  { label: '48h / 2 Days ($200)', days: 2, startTime: '10:00 AM', endTime: '10:00 AM' }
+                  { hours: 2, days: 0, startTime: '10:00 AM', endTime: '12:00 PM' },
+                  { hours: 4, days: 0, startTime: '10:00 AM', endTime: '02:00 PM' },
+                  { hours: 24, days: 1, startTime: '10:00 AM', endTime: '10:00 AM' },
+                  { hours: 48, days: 2, startTime: '10:00 AM', endTime: '10:00 AM' }
                 ].map((preset) => (
                   <button
-                    key={preset.label}
+                    key={preset.hours}
                     type="button"
                     onClick={() => {
                       setPickupTime(preset.startTime);
@@ -1319,7 +1389,7 @@ function WheelzBookingWidget({
                     }}
                     className="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-[#F6F6F6] hover:bg-[#FEC008] hover:text-[#3D3D40] text-[#3D3D40] border-2 border-[#ECECEC] hover:border-[#FEC008] transition-colors tabular-nums cursor-pointer"
                   >
-                    {preset.label}
+                    {preset.hours}h (${rentalPrice(selectedOffering, preset.hours * 3600000).unit})
                   </button>
                 ))}
               </div>
@@ -1453,8 +1523,14 @@ function WheelzBookingWidget({
             <div className="pt-2 border-t border-dashed border-[#D9D9DB] space-y-1.5 text-xs tabular-nums">
               <div className="flex justify-between text-[#636368]">
                 <span>{t.baseSubtotal} ({selectionSummary.subLine})</span>
-                <span>{formatMoney(selectionSummary.baseSubtotal)}</span>
+                <span>{formatMoney(selectionSummary.listSubtotal)}</span>
               </div>
+              {selectionSummary.discountAmount > 0 && (
+                <div className="flex justify-between font-semibold text-[#4D6A10]">
+                  <span>{t.discount} {promo.code}</span>
+                  <span>−{formatMoney(selectionSummary.discountAmount)}</span>
+                </div>
+              )}
               {selectionSummary.tax1Amount > 0 && (
                 <div className="flex justify-between text-[#636368]">
                   <span>{selectionSummary.tax1Label} ({selectionSummary.tax1Rate}%)</span>
@@ -1535,6 +1611,44 @@ function WheelzBookingWidget({
               {partnerCheck.status === 'ok' && <p className="text-[11px] font-bold text-[#5F7F16] mt-1">{t.partnerOk(partnerCheck.name)}</p>}
               {partnerCheck.status === 'bad' && <p className="text-[11px] font-bold text-[#D9251C] mt-1">{t.partnerBad}</p>}
             </div>
+            <div>
+              <label htmlFor="promo-code" className="block text-xs font-bold text-[#3D3D40] mb-1">{t.promoLabel}</label>
+              <div className="flex gap-2">
+                <input
+                  id="promo-code"
+                  type="text"
+                  value={promoInput}
+                  disabled={Boolean(paymentSession || promo)}
+                  onChange={(e) => {
+                    setPromoInput(e.target.value.toUpperCase());
+                    setPromoError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault(); // apply the code instead of submitting the form
+                    applyPromo();
+                  }}
+                  className="min-w-0 flex-1 px-4 py-2.5 rounded-xl border-2 border-[#D9D9DB] focus:border-[#FEC008] focus:outline-none text-sm font-mono uppercase"
+                />
+                {!paymentSession && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!promo) return applyPromo();
+                      setPromo(null);
+                      setPromoInput('');
+                    }}
+                    className="px-4 rounded-xl border-2 border-[#D9D9DB] hover:border-[#3D3D40] text-xs font-bold cursor-pointer"
+                  >
+                    {promo ? t.promoRemove : t.promoApply}
+                  </button>
+                )}
+              </div>
+              {promo && !selectionSummary.promoProblem && <p className="text-[11px] font-bold text-[#5F7F16] mt-1">{t.promoOk(describePromo(promo))}</p>}
+              {(promoError || selectionSummary.promoProblem) && (
+                <p className="text-[11px] font-bold text-[#D9251C] mt-1">{promoError || t.promoNotHere || selectionSummary.promoProblem}</p>
+              )}
+            </div>
           </div>
 
           {checkoutError && (
@@ -1577,7 +1691,7 @@ function WheelzBookingWidget({
             >
               {isSubmittingPayment
                 ? payCash ? t.reserving : 'Preparing secure checkout…'
-                : payCash ? `${t.reserveCash} • ${formatMoney(selectionSummary.totalAmount)}` : `Continue to payment • ${formatMoney(selectionSummary.totalAmount)}`}
+                : payCash ? `${t.reserveCash} • ${formatMoney(selectionSummary.totalAmount)}` : `${lang === 'es' ? 'Continuar al pago' : 'Continue to payment'} • ${formatMoney(selectionSummary.totalAmount)}`}
             </button>
           ) : (
             <div className="space-y-2">
@@ -2015,7 +2129,11 @@ function StatusChip({ tone = 'muted', children }) {
   );
 }
 
-function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, onCancel, onOpenWaivers }) {
+function BookingRow({ booking: b, isCheckin, busy, isAdmin, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
+  const closed = b.paymentStatus === 'refunded' || b.paymentStatus === 'canceled';
+  const canCancelPaid = b.paymentStatus === 'paid' && (isAdmin || !b.cancelRequestedBy);
+  const servedBy = (b.operatorCodes || []).map((c) => operatorNames[c]).filter(Boolean).join(', ');
+  const origin = [b.createdAt && `Booked ${bookedAt(b.createdAt)}`, b.bookedDevice, b.bookedLocation].filter(Boolean).join(' · ');
   const [confirming, setConfirming] = useState(''); // '' | 'collect' | 'cancel'
   const [menuOpen, setMenuOpen] = useState(false);
   const waivers = b.waivers || [];
@@ -2026,6 +2144,8 @@ function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, on
 
   const payment = cashDueNow
     ? { tone: 'due', label: 'Cash due' }
+    : closed
+    ? { tone: 'bad', label: b.paymentStatus === 'refunded' ? 'Refunded' : 'Canceled' }
     : b.paymentStatus === 'processing'
     ? { tone: 'muted', label: 'Processing' }
     : { tone: 'ok', label: b.paymentMethod === 'cash' ? 'Cash paid' : 'Card paid' };
@@ -2045,10 +2165,15 @@ function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, on
 
       <div className="min-w-0">
         <div className="text-sm font-semibold truncate">{b.guestName}</div>
-        <div className="text-[11px] text-[#636368] truncate">
+        <div className="text-[11px] text-[#636368] break-words">
           <span className="font-mono">{b.id}</span>
           {b.affiliateId && b.affiliateId !== 'direct' ? ` · via ${b.affiliateId}` : ''}
+          {servedBy ? ` · ${servedBy}` : ''}
+          {b.promoCode ? ` · promo ${b.promoCode}` : ''}
         </div>
+        {b.cancelRequestedBy && !closed && (
+          <span title={b.cancelRequestNote || ''} className="mt-1 inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#FDEDEB] text-[#D9251C]">Cancellation requested</span>
+        )}
         {isCheckin && (
           <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#FEC008] text-[#3D3D40]">
             Scanned check-in
@@ -2062,6 +2187,12 @@ function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, on
       <div className="min-w-0 text-[13px]">
         <div className="truncate">{b.title}</div>
         <div className="text-[11px] text-[#636368] truncate">{b.guestEmail}{b.guestPhone ? ` · ${b.guestPhone}` : ''}</div>
+        {origin && <div className="text-[11px] text-[#636368] break-words">{origin}</div>}
+        {(closed || b.amountRefunded > 0) && (
+          <div className="text-[11px] text-[#D9251C]">
+            {[b.amountRefunded > 0 && `Refunded $${b.amountRefunded.toFixed(2)}`, b.canceledBy && `by ${b.canceledBy}`, b.cancelReason].filter(Boolean).join(' · ')}
+          </div>
+        )}
       </div>
 
       <div className="text-[13px] tabular-nums">
@@ -2070,7 +2201,7 @@ function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, on
       </div>
 
       <div><StatusChip tone={payment.tone}>{payment.label}</StatusChip></div>
-      <div><StatusChip tone={waiver.tone}>{waiver.label}</StatusChip></div>
+      <div>{!closed && <StatusChip tone={waiver.tone}>{waiver.label}</StatusChip>}</div>
 
       <div className="text-sm font-semibold tabular-nums md:text-right">{amount}</div>
 
@@ -2091,7 +2222,7 @@ function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, on
             </button>
             <button type="button" onClick={() => setConfirming('')} className="px-2.5 py-1.5 rounded-full border border-[#D9D9DB] text-[11px] font-medium cursor-pointer">Back</button>
           </div>
-        ) : (
+        ) : closed ? null : (
           <>
             {cashDueNow ? (
               <button type="button" onClick={() => setConfirming('collect')} className="px-4 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer hover:opacity-95">
@@ -2122,6 +2253,11 @@ function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, on
                       No-show / cancel booking
                     </button>
                   )}
+                  {canCancelPaid && (
+                    <button type="button" onClick={() => { setMenuOpen(false); onCancelPaid(b); }} className="block w-full text-left px-3.5 py-2 text-xs text-[#D9251C] hover:bg-[#FDEDEB] cursor-pointer">
+                      {isAdmin ? 'Cancel & refund' : 'Request cancellation'}
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -2132,8 +2268,15 @@ function BookingRow({ booking: b, isCheckin, busy, onClearCheckin, onCollect, on
   );
 }
 
-function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue, onRefresh, onClearCheckin, onCollect, onCancel, onOpenWaivers }) {
-  const todayKey = formatDateKey(new Date());
+function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, checkinId, liveStatus, busyKey, totalRevenue, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
+  const todayKey = prDate();
+  const [view, setView] = useState('list'); // list | day | week
+  const [day, setDay] = useState(todayKey);
+  const capacityFor = (offeringId, label) => {
+    const o = offerings.find((x) => x.id === offeringId);
+    const served = o?.type === 'multi_leg_bundle' ? offerings.find((x) => x.id === (label === 'Old San Juan leg' ? 'tour-osj' : 'tour-catano')) : o;
+    return served?.maxCapacityPerSlot || null;
+  };
   const [filter, setFilter] = useState(null); // null = automatic (today if there is anything today)
   const [query, setQuery] = useState('');
 
@@ -2146,6 +2289,7 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
     upcoming: bookings.filter(isUpcoming).length,
     past: bookings.filter(isPast).length,
     cash: bookings.filter((b) => b.paymentStatus === 'cash_due').length,
+    closed: closedBookings.length,
     all: bookings.length
   };
   const active = filter || (checkinId ? 'all' : counts.today > 0 ? 'today' : 'all');
@@ -2157,16 +2301,18 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
   const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const q = query.trim().toLowerCase();
-  const visible = bookings
+  const digits = q.replace(/\D/g, '');
+  // Searching looks everywhere, including canceled bookings
+  const visible = (q ? [...bookings, ...closedBookings] : active === 'closed' ? closedBookings : bookings)
     .filter((b) =>
-      active === 'today' ? isToday(b) : active === 'upcoming' ? isUpcoming(b) : active === 'past' ? isPast(b) : active === 'cash' ? b.paymentStatus === 'cash_due' : true
+      q || active === 'closed' ? true : active === 'today' ? isToday(b) : active === 'upcoming' ? isUpcoming(b) : active === 'past' ? isPast(b) : active === 'cash' ? b.paymentStatus === 'cash_due' : true
     )
-    .filter((b) => !q || [b.guestName, b.guestEmail, b.guestPhone, b.id, b.title].some((v) => String(v || '').toLowerCase().includes(q)))
+    .filter((b) => !q || [b.guestName, b.guestEmail, b.guestPhone, b.id, b.title, b.partnerCode, b.promoCode].some((v) => String(v || '').toLowerCase().includes(q)) || (digits.length >= 3 && String(b.guestPhone || '').replace(/\D/g, '').includes(digits)))
     .sort((a, b) => {
       if (a.id === checkinId) return -1;
       if (b.id === checkinId) return 1;
       const byDate = bookingDateKey(a).localeCompare(bookingDateKey(b));
-      const order = active === 'past' ? -1 : 1;
+      const order = active === 'past' || active === 'closed' ? -1 : 1;
       if (byDate !== 0) return byDate * order;
       return (parseTimeToMinutes(bookingTime(a)) - parseTimeToMinutes(bookingTime(b))) * order;
     });
@@ -2184,7 +2330,8 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
     ['upcoming', 'Upcoming'],
     ['past', 'Past'],
     ['cash', 'Cash due'],
-    ['all', 'All']
+    ['closed', 'Canceled'],
+    ['all', 'All active']
   ];
 
   return (
@@ -2204,9 +2351,24 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
         ))}
       </div>
 
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1">
-          {tabs.map(([key, label]) => (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-1">
+          <div className="flex bg-white p-0.5 rounded-full border border-[#ECECEC] mr-1">
+            {['list', 'day', 'week'].map((v) => (
+              <button key={v} type="button" onClick={() => { setView(v); setQuery(''); }} className={`px-3 py-1 rounded-full text-xs capitalize cursor-pointer ${view === v ? 'bg-[#FEC008] font-semibold' : 'text-[#636368] font-medium'}`}>
+                {v}
+              </button>
+            ))}
+          </div>
+          {view !== 'list' && !q && (
+            <>
+              <button type="button" onClick={() => setDay(addDays(day, view === 'week' ? -7 : -1))} className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs cursor-pointer" aria-label="Earlier">‹</button>
+              <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-white text-xs" aria-label="Pick a date" />
+              <button type="button" onClick={() => setDay(addDays(day, view === 'week' ? 7 : 1))} className="px-3 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs cursor-pointer" aria-label="Later">›</button>
+              {view === 'week' && <span className="text-[11px] text-[#636368]">Week of {dayLabel(weekStart(day), { month: 'short', day: 'numeric' })}. Tap a day to open it.</span>}
+            </>
+          )}
+          {view === 'list' && tabs.map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -2219,13 +2381,13 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search guest, email or booking ID"
-            className="w-full lg:w-72 px-4 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs focus:outline-none focus:border-[#FEC008]"
+            placeholder="Search name, email, phone or ID"
+            className="flex-1 min-w-[220px] max-w-md px-4 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs focus:outline-none focus:border-[#FEC008]"
           />
           <button
             type="button"
@@ -2235,6 +2397,17 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
           >
             {liveStatus.loading ? 'Refreshing…' : '↻ Refresh'}
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onCheckStripe}
+              disabled={busyKey === 'sync'}
+              title="Finds card payments from the last 30 days that Stripe took but are missing here"
+              className="px-3.5 py-2 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {busyKey === 'sync' ? 'Checking…' : 'Check Stripe'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -2242,7 +2415,10 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
         <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-medium text-[#D9251C]">{liveStatus.error}</div>
       )}
 
-      <div className="bg-white rounded-2xl border border-[#ECECEC] overflow-visible">
+      {view === 'day' && !q && <DayManifest bookings={bookings} day={day} capacityFor={capacityFor} onOpenWaivers={onOpenWaivers} />}
+      {view === 'week' && !q && <WeekManifest bookings={bookings} start={weekStart(day)} today={todayKey} onPickDay={(d) => { setDay(d); setView('day'); }} />}
+
+      <div className={`bg-white rounded-2xl border border-[#ECECEC] overflow-visible ${view === 'list' || q ? '' : 'hidden'}`}>
         <div className="hidden md:grid md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px] gap-3 px-5 py-2.5 text-[11px] font-medium uppercase tracking-wider text-[#636368] border-b border-[#ECECEC]">
           <div>Time</div>
           <div>Guest</div>
@@ -2274,6 +2450,9 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
                 booking={b}
                 isCheckin={b.id === checkinId}
                 busy={busyKey === `cash-${b.id}`}
+                isAdmin={isAdmin}
+                operatorNames={operatorNames}
+                onCancelPaid={onCancelPaid}
                 onClearCheckin={onClearCheckin}
                 onCollect={onCollect}
                 onCancel={onCancel}
@@ -2284,13 +2463,15 @@ function BookingsTable({ bookings, checkinId, liveStatus, busyKey, totalRevenue,
         ))}
 
         <div className="px-5 py-3 border-t border-[#ECECEC] flex justify-between text-xs text-[#636368]">
-          <span>Showing {visible.length} of {bookings.length} bookings</span>
+          <span>Showing {visible.length} of {bookings.length + (q || active === 'closed' ? closedBookings.length : 0)} bookings</span>
           <span>{liveStatus.loadedAt ? `Updated ${liveStatus.loadedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span>
         </div>
       </div>
     </div>
   );
 }
+
+const EMPTY_PORTAL = { carts: [], promos: [], operators: [], fleet: [], needsUpdate: false };
 
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
@@ -2324,7 +2505,7 @@ export default function WheelzApp() {
   const { session: operatorSession, linkError } = useOperatorSession();
   const [liveStatus, setLiveStatus] = useState({ loading: false, error: '', loadedAt: null });
   const [signInNotice, setSignInNotice] = useState('');
-  // Links from emails: ?waiver=ID&t=TOKEN (rider form), ?checkin=ID (QR scan), ?tab=requests (approvals)
+  // Links from emails: ?waiver=ID&t=TOKEN (rider form), ?checkin=ID (QR scan), ?tab=requests (approvals), ?resume=ID&t=TOKEN (saved cart)
   const [deepLink] = useState(() => {
     const p = new URLSearchParams(window.location.search);
     const checkin = p.get('checkin');
@@ -2333,7 +2514,7 @@ export default function WheelzApp() {
     } catch {
       // Ignore storage errors
     }
-    return { waiverId: p.get('waiver'), waiverToken: p.get('t'), tab: p.get('tab') };
+    return { waiverId: p.get('waiver'), waiverToken: p.get('t'), tab: p.get('tab'), resumeId: p.get('resume') };
   });
   const [operatorTab, setOperatorTab] = useState(deepLink.tab === 'requests' ? 'requests' : 'manifest');
   const [checkinId, setCheckinId] = useState(() => {
@@ -2355,6 +2536,18 @@ export default function WheelzApp() {
   const [waiverReviewId, setWaiverReviewId] = useState(null);
   const t = I18N[lang] || I18N.en;
 
+  // What customers see. Kept apart from config.offerings, which is the portal's (possibly unsaved) draft.
+  const [storeOfferings, setStoreOfferings] = useState(DEFAULT_OFFERINGS);
+  const [resumeCart, setResumeCart] = useState(null);
+  const [storeNotice, setStoreNotice] = useState('');
+  const storeConfig = useMemo(() => ({ ...config, offerings: storeOfferings }), [config, storeOfferings]);
+
+  const [operatorScope, setOperatorScope] = useState(null); // partner operator's name, or null for the Wheelz team
+  const [closedBookings, setClosedBookings] = useState([]);
+  const [portal, setPortal] = useState(EMPTY_PORTAL);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const operatorNames = useMemo(() => Object.fromEntries(portal.operators.map((o) => [o.code, o.name])), [portal.operators]);
+
   const [bookings, setBookings] = useState(() => {
     try {
       const savedBookings = window.localStorage.getItem(STORAGE_KEYS.bookings);
@@ -2365,28 +2558,7 @@ export default function WheelzApp() {
     } catch {
       // Ignore storage errors
     }
-    const todayKey = formatDateKey(new Date());
-    return [
-      {
-        id: 'WLZ-482910',
-        offeringId: 'tour-catano',
-        title: 'Cataño Waterfront Guided Scooter Tour',
-        meetingPoint: 'Cataño Waterfront • Pier 2 Kiosk',
-        quantity: 4,
-        baseSubtotal: 356,
-        taxRate: 11.5,
-        taxAmount: 40.94,
-        activeFees: [],
-        totalAmount: 396.94,
-        scheduleSummary: `${formatDisplayDate(todayKey)} • 12:00 PM`,
-        date: todayKey,
-        time: '12:00 PM',
-        guestName: 'Camila Ortiz',
-        guestEmail: 'camila@example.com',
-        waiverRecord: null,
-        affiliateId: 'descubre-catano'
-      }
-    ];
+    return [];
   });
 
   useEffect(() => {
@@ -2414,18 +2586,26 @@ export default function WheelzApp() {
   }, [lang]);
 
   useEffect(() => {
-    if (deepLink.waiverId) window.history.replaceState({}, '', window.location.pathname);
-  }, [deepLink.waiverId]);
+    if (deepLink.waiverId || deepLink.resumeId) window.history.replaceState({}, '', window.location.pathname);
+  }, [deepLink]);
 
   // Storefront shows the live catalog — the same prices the server charges
   useEffect(() => {
-    fetchCatalog()
-      .then((d) => {
-        setLiveOfferings(d.offerings);
-        setConfig((prev) => ({ ...prev, offerings: d.offerings, cashEnabled: d.cashEnabled !== false }));
-      })
-      .catch(() => {});
-  }, []);
+    const loadStore = async () => {
+      const d = await fetchCatalog();
+      setStoreOfferings(d.offerings);
+      setConfig((prev) => ({ ...prev, cashEnabled: d.cashEnabled !== false }));
+      if (!deepLink.resumeId) return;
+      try {
+        const { cart } = await fetchCart(deepLink.resumeId, deepLink.waiverToken || '');
+        if (cart.lang) setLang(cart.lang);
+        setResumeCart(cart);
+      } catch (err) {
+        setStoreNotice(err.message);
+      }
+    };
+    loadStore().catch(() => {});
+  }, [deepLink]);
 
   const waiverReviewBooking = useMemo(() => bookings.find((b) => b.id === waiverReviewId) || null, [bookings, waiverReviewId]);
 
@@ -2456,11 +2636,13 @@ export default function WheelzApp() {
     setLiveOfferings(offerings);
     setConfig((prev) => ({ ...prev, offerings }));
   };
+  const refreshStore = () => fetchCatalog().then((d) => setStoreOfferings(d.offerings)).catch(() => {});
 
   const handlePublishDraft = async () => {
     const res = await runPortalAction('publish', 'publishCatalog', { offerings: config.offerings });
     if (!res) return;
     applyLiveCatalog(res.catalog.offerings);
+    refreshStore();
     notify('ok', 'Published. Customers now see and pay the new prices.');
   };
 
@@ -2485,9 +2667,56 @@ export default function WheelzApp() {
   const handleCancelCash = async (bookingId) => {
     const data = await runPortalAction(`cash-${bookingId}`, 'cancelCashBooking', { bookingId });
     if (!data) return;
-    setBookings((prev) => prev.filter((b) => b.id !== bookingId));
-    if (waiverReviewId === bookingId) setWaiverReviewId(null);
+    moveToClosed(data.canceled);
     notify('ok', `Booking ${bookingId} canceled. Its seats are open again.`);
+  };
+
+  const moveToClosed = (update) => {
+    const b = bookings.find((x) => x.id === update.id);
+    if (b) setClosedBookings((prev) => [{ ...b, ...update }, ...prev]);
+    setBookings((prev) => prev.filter((x) => x.id !== update.id));
+    if (waiverReviewId === update.id) setWaiverReviewId(null);
+  };
+
+  // Admins cancel and refund; operators send a request
+  const handleCancelBooking = async ({ refund, expectedRefund, reason }) => {
+    const { id } = cancelTarget;
+    if (role === 'admin') {
+      const data = await runPortalAction('cancel', 'cancelPaidBooking', { bookingId: id, refund, expectedRefund, reason });
+      if (!data) return;
+      moveToClosed({ ...data.canceled, cancelReason: reason });
+      notify('ok', `Booking ${id} canceled. The guest was emailed.`);
+    } else {
+      const data = await runPortalAction('cancel', 'requestCancel', { bookingId: id, note: reason });
+      if (!data) return;
+      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...data.cancelRequest } : b)));
+      notify('ok', 'Request sent. You will get an email when an admin decides.');
+    }
+    setCancelTarget(null);
+  };
+
+  const handleDeclineCancel = async (bookingId) => {
+    const data = await runPortalAction(`decline-${bookingId}`, 'declineCancel', { bookingId });
+    if (!data) return;
+    setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...data.cancelRequest } : b)));
+    notify('ok', 'Request declined. The booking stays active.');
+  };
+
+  const handleCheckStripe = async () => {
+    const data = await runPortalAction('sync', 'syncPayments', {});
+    if (!data) return;
+    if (data.fixed.length) await loadLiveBookings();
+    const failed = data.failed ? ` ${data.failed} could not be checked (usually old test bookings).` : '';
+    notify('ok', (data.fixed.length ? `Recovered paid bookings: ${data.fixed.join(', ')}.` : 'No missing payments found.') + failed);
+  };
+
+  /** Saves from the promo, scooter and operator tabs all return the refreshed list. */
+  const savePortal = async (action, payload, message) => {
+    const data = await runPortalAction(action, action, payload);
+    if (!data) return false;
+    setPortal((prev) => ({ ...prev, ...data }));
+    notify('ok', message);
+    return true;
   };
 
   const applyPartnerData = (data) => {
@@ -2516,7 +2745,10 @@ export default function WheelzApp() {
     const res = await runPortalAction(`review-${requestId}`, 'reviewRequest', { requestId, decision, note });
     if (!res) return;
     setChangeRequests((prev) => prev.map((r) => (r.id === requestId ? res.request : r)));
-    if (res.catalog) applyLiveCatalog(res.catalog.offerings);
+    if (res.catalog) {
+      applyLiveCatalog(res.catalog.offerings);
+      refreshStore();
+    }
     notify('ok', decision === 'approve' ? 'Approved and published.' : 'Request declined.');
   };
 
@@ -2541,6 +2773,9 @@ export default function WheelzApp() {
       // Ignore storage errors
     }
   };
+
+  const updateOffering = (idx, patch) =>
+    setConfig((prev) => ({ ...prev, offerings: prev.offerings.map((o, i) => (i === idx ? { ...o, ...patch } : o)) }));
 
   const handleDeleteOffering = (offeringId) => {
     setConfig((prev) => {
@@ -2613,6 +2848,9 @@ export default function WheelzApp() {
       const data = await fetchPortal(operatorSession.access_token);
       setRole(data.role);
       setBookings(data.bookings);
+      setClosedBookings(data.closedBookings || []);
+      setOperatorScope(data.operatorCode ? data.operatorName : null);
+      setPortal({ carts: data.carts || [], promos: data.promos || [], operators: data.operators || [], fleet: data.fleet || [], needsUpdate: Boolean(data.databaseNeedsUpdate) });
       setChangeRequests(data.requests);
       setPartners(data.partners || []);
       setPayouts(data.payouts || []);
@@ -2658,13 +2896,33 @@ export default function WheelzApp() {
   const handleOperatorSignOut = async () => {
     await signOutOperator();
     setBookings([]);
+    setClosedBookings([]);
+    setPortal(EMPTY_PORTAL);
+    setOperatorScope(null);
+    setLiveOfferings(null);
     setRole(null);
     setChangeRequests([]);
     setOperatorMode(false);
   };
 
-  const totalRevenue = useMemo(() => bookings.filter((b) => b.paymentStatus === 'paid').reduce((sum, b) => sum + b.totalAmount, 0), [bookings]);
-  const pendingRequests = changeRequests.filter((r) => r.status === 'pending').length;
+  // Money kept: everything collected, minus refunds (canceled bookings included)
+  const totalRevenue = useMemo(
+    () => [...bookings, ...closedBookings].filter((b) => b.paidAt).reduce((sum, b) => sum + b.totalAmount - (b.amountRefunded || 0), 0),
+    [bookings, closedBookings]
+  );
+  const isAdmin = role === 'admin';
+  const cancelRequests = bookings.filter((b) => b.cancelRequestedBy);
+  const pendingRequests = changeRequests.filter((r) => r.status === 'pending').length + (isAdmin ? cancelRequests.length : 0);
+  const count = (n) => (n > 0 ? ` (${n})` : '');
+  const portalTabs = [
+    ['manifest', 'Bookings'],
+    ['carts', `Carts${count(portal.carts.length)}`],
+    ['params', `Pricing & Offerings${draftChanges.length > 0 ? ' •' : ''}`],
+    ['requests', `${isAdmin ? 'Approvals' : 'My Suggestions'}${count(pendingRequests)}`],
+    ['fleet', 'Scooters'],
+    ['reports', 'Reports'],
+    ...(isAdmin ? [['promos', 'Promo codes'], ['partners', 'Partners'], ['operators', 'Operators']] : [])
+  ];
 
   return (
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
@@ -2729,8 +2987,12 @@ export default function WheelzApp() {
               <p className="text-sm text-[#636368] leading-relaxed">{t.heroSubtitle}</p>
             </div>
 
+            {storeNotice && <div className="p-3 rounded-xl bg-[#FFF6D6] border border-[#FEC008] text-xs font-semibold">{storeNotice}</div>}
+
             <WheelzBookingWidget
-              config={config}
+              key={resumeCart?.id || 'new'}
+              resume={resumeCart}
+              config={storeConfig}
               bookings={bookings}
               onCreateBooking={(b) => setBookings((prev) => [b, ...prev])}
               onOpenWaiverModal={(ref) => setWaiverSign(ref)}
@@ -2751,50 +3013,23 @@ export default function WheelzApp() {
                   <span>{operatorSession.user?.email}</span>
                   {role && (
                     <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#ECECEC] text-[#3D3D40]">
-                      {role === 'admin' ? 'Admin' : 'Operator'}
+                      {operatorScope || (role === 'admin' ? 'Admin' : 'Operator')}
                     </span>
                   )}
                 </div>
               </div>
 
               <div className="inline-flex flex-wrap self-start lg:self-auto bg-white p-1 rounded-2xl sm:rounded-full border border-[#ECECEC]">
-                <button
-                  type="button"
-                  onClick={() => setOperatorTab('manifest')}
-                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'manifest' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
-                >
-                  Bookings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOperatorTab('params')}
-                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'params' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
-                >
-                  Pricing & Offerings{draftChanges.length > 0 ? ' •' : ''}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOperatorTab('requests')}
-                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'requests' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
-                >
-                  {role === 'admin' ? 'Approvals' : 'My Suggestions'}{pendingRequests > 0 ? ` (${pendingRequests})` : ''}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOperatorTab('reports')}
-                  className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'reports' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
-                >
-                  Reports
-                </button>
-                {role === 'admin' && (
+                {portalTabs.map(([key, label]) => (
                   <button
+                    key={key}
                     type="button"
-                    onClick={() => setOperatorTab('partners')}
-                    className={`px-4 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === 'partners' ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
+                    onClick={() => setOperatorTab(key)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs cursor-pointer ${operatorTab === key ? 'bg-[#FEC008] text-[#3D3D40] font-semibold' : 'text-[#636368] font-medium hover:text-[#3D3D40]'}`}
                   >
-                    Partners
+                    {label}
                   </button>
-                )}
+                ))}
               </div>
             </div>
 
@@ -2811,8 +3046,21 @@ export default function WheelzApp() {
               </div>
             )}
 
+            {portal.needsUpdate && (
+              <div className="p-3 rounded-xl border border-[#FEC008] bg-[#FFF6D6] text-xs">
+                <strong>One setup step left.</strong> Carts, promo codes, scooters and operator logins stay empty until the database is updated.
+                {isAdmin ? ' In Supabase, open SQL Editor, paste everything from supabase/schema.sql and press Run.' : ' A Wheelz admin needs to finish it.'}
+              </div>
+            )}
+
             {operatorTab === 'manifest' && (
               <BookingsTable
+                isAdmin={isAdmin}
+                closedBookings={closedBookings}
+                offerings={liveOfferings || []}
+                operatorNames={operatorNames}
+                onCheckStripe={handleCheckStripe}
+                onCancelPaid={setCancelTarget}
                 bookings={bookings}
                 checkinId={checkinId}
                 liveStatus={liveStatus}
@@ -3072,52 +3320,11 @@ export default function WheelzApp() {
                             </div>
                           </div>
                         ) : (
-                          <div className="grid grid-cols-3 gap-2">
-                            <div>
-                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Hourly ($)</label>
-                              <input
-                                type="number"
-                                min="0"
-                                value={item.hourlyRate}
-                                onChange={(e) => {
-                                  const updated = [...config.offerings];
-                                  updated[idx] = { ...item, hourlyRate: Math.max(0, Number(e.target.value)) };
-                                  setConfig({ ...config, offerings: updated });
-                                }}
-                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Day 1 ($)</label>
-                              <input
-                                type="number"
-                                min="0"
-                                value={item.firstDayRate}
-                                onChange={(e) => {
-                                  const updated = [...config.offerings];
-                                  updated[idx] = { ...item, firstDayRate: Math.max(0, Number(e.target.value)) };
-                                  setConfig({ ...config, offerings: updated });
-                                }}
-                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Extra Day ($)</label>
-                              <input
-                                type="number"
-                                min="0"
-                                value={item.additionalDayRate}
-                                onChange={(e) => {
-                                  const updated = [...config.offerings];
-                                  updated[idx] = { ...item, additionalDayRate: Math.max(0, Number(e.target.value)) };
-                                  setConfig({ ...config, offerings: updated });
-                                }}
-                                className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
-                              />
-                            </div>
-                          </div>
+                          <RentalRatesEditor offering={item} onChange={(patch) => updateOffering(idx, patch)} />
                         )}
                       </div>
+
+                      {isAdmin && <ServiceSettings offering={item} operators={portal.operators} onChange={(patch) => updateOffering(idx, patch)} />}
 
                       <MultiFeeEditor
                         fees={item.fees || []}
@@ -3140,7 +3347,24 @@ export default function WheelzApp() {
                     ? 'Operator suggestions. Approving one publishes it to the live storefront right away.'
                     : 'Changes you suggested and what the admins decided.'}
                 </div>
-                {changeRequests.length === 0 && (
+                {isAdmin && cancelRequests.map((b) => (
+                  <div key={b.id} className="bg-white p-4 rounded-2xl border border-[#F5C2BE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs space-y-0.5">
+                      <div className="font-semibold">Cancel {b.id}? {b.guestName}, ${b.totalAmount.toFixed(2)}</div>
+                      <div className="text-[#636368]">{b.title} • {b.scheduleSummary}</div>
+                      <div className="text-[#636368]">{b.cancelRequestedBy}: “{b.cancelRequestNote}”</div>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button type="button" disabled={portalBusy === `decline-${b.id}`} onClick={() => handleDeclineCancel(b.id)} className="px-4 py-2 rounded-full border border-[#D9D9DB] text-xs font-semibold text-[#636368] disabled:opacity-50 cursor-pointer">
+                        Keep booking
+                      </button>
+                      <button type="button" onClick={() => setCancelTarget(b)} className="px-4 py-2 rounded-full bg-[#D9251C] text-white text-xs font-semibold cursor-pointer">
+                        Cancel &amp; refund
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {changeRequests.length === 0 && !(isAdmin && cancelRequests.length) && (
                   <div className="p-6 rounded-2xl border border-dashed border-[#D9D9DB] bg-white text-center text-xs text-[#636368]">
                     {role === 'admin' ? 'No suggestions yet.' : 'No suggestions yet. Edit prices or add an offering under Pricing & Offerings.'}
                   </div>
@@ -3164,6 +3388,27 @@ export default function WheelzApp() {
                 generatedBy={operatorSession.user?.email}
                 runReport={(from, to) => runPortalAction('report', 'report', { from, to })}
               />
+            )}
+
+            {operatorTab === 'carts' && <CartsPanel carts={portal.carts} />}
+
+            {operatorTab === 'fleet' && (
+              <FleetPanel
+                fleet={portal.fleet}
+                operators={portal.operators}
+                isAdmin={isAdmin}
+                busy={portalBusy}
+                onSave={(scooter) => savePortal('saveScooter', { scooter }, `Scooter ${scooter.id} saved.`)}
+                onLog={(entry) => savePortal('logMaintenance', entry, 'Maintenance saved.')}
+              />
+            )}
+
+            {operatorTab === 'promos' && isAdmin && (
+              <PromosPanel promos={portal.promos} offerings={liveOfferings || []} busy={portalBusy === 'savePromo'} onSave={(promo) => savePortal('savePromo', { promo }, `Promo code ${promo.code} saved.`)} />
+            )}
+
+            {operatorTab === 'operators' && isAdmin && (
+              <OperatorsPanel operators={portal.operators} offerings={liveOfferings || []} busy={portalBusy === 'saveOperator'} onSave={(operator) => savePortal('saveOperator', { operator }, `${operator.name} saved.`)} />
             )}
 
             {operatorTab === 'partners' && role === 'admin' && (
@@ -3205,6 +3450,17 @@ export default function WheelzApp() {
             if (operatorMode && operatorSession) loadLiveBookings();
           }}
           onSigned={handleWaiverSigned}
+        />
+      )}
+
+      {cancelTarget && (
+        <CancelBookingModal
+          booking={cancelTarget}
+          isAdmin={isAdmin}
+          busy={portalBusy === 'cancel'}
+          error={portalNotice.type === 'error' ? portalNotice.text : ''}
+          onClose={() => setCancelTarget(null)}
+          onConfirm={handleCancelBooking}
         />
       )}
 

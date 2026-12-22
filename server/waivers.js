@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { supabase } from './clients.js';
+import { describeDevice } from './visitor.js';
 
 export const WAIVER_BUCKET = 'waivers';
 
@@ -53,6 +54,7 @@ export async function waiversForBookings(bookingIds) {
       signedAt: w.created_at,
       waiverVersion: w.waiver_version,
       lang: w.lang,
+      signedDevice: describeDevice(w.user_agent || ''),
       signatureUrl: urls[w.signature_path] || null,
       idPhotoUrl: urls[w.id_photo_path] || null,
       dockVerifiedAt: w.dock_verified_at,

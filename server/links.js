@@ -10,3 +10,7 @@ export const waiverLink = (origin, booking) =>
 export const checkinLink = (origin, bookingId) => `${origin}/?operator=1&checkin=${encodeURIComponent(bookingId)}`;
 
 export const portalLink = (origin, tab = '') => `${origin}/?operator=1${tab ? `&tab=${tab}` : ''}`;
+
+const cartQuery = (b) => `id=${encodeURIComponent(b.id)}&t=${encodeURIComponent(b.waiver_token || '')}`;
+export const resumeLink = (origin, b) => `${origin}/?resume=${encodeURIComponent(b.id)}&t=${encodeURIComponent(b.waiver_token || '')}`;
+export const unsubscribeLink = (origin, b) => `${origin}/api/carts?${cartQuery(b)}&unsubscribe=1`;
