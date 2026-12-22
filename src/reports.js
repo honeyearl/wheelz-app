@@ -1,7 +1,7 @@
 // Report math + exports (Excel workbook and print-ready PDF) for the Reports tab.
 // Excel files are formula-driven: the Summary sheet recalculates from the Bookings sheet.
 
-export const STATUS_LABEL = { paid: 'Paid', cash_due: 'Cash due', refunded: 'Refunded' };
+export const STATUS_LABEL = { paid: 'Paid', cash_due: 'Cash due', refunded: 'Refunded', canceled: 'Canceled' };
 export const METHOD_LABEL = { card: 'Card', cash: 'Cash' };
 const r2 = (n) => Math.round(n * 100) / 100;
 export const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -9,12 +9,14 @@ export const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimum
 /** Money actually kept for a row (cash not yet collected = 0, refunds subtracted). */
 const collected = (row) => (row.status === 'cash_due' ? 0 : r2(row.total - row.refunded));
 
+const isLive = (row) => row.status === 'paid' || row.status === 'cash_due';
+
 function groupBy(rows, keyFn) {
   const map = new Map();
   for (const row of rows) {
     const key = keyFn(row);
     const g = map.get(key) || { key, bookings: 0, guests: 0, sales: 0, collected: 0 };
-    if (row.status !== 'refunded') {
+    if (isLive(row)) {
       g.bookings += 1;
       g.guests += row.guests;
       g.sales = r2(g.sales + row.price);
@@ -26,12 +28,12 @@ function groupBy(rows, keyFn) {
 }
 
 export function summarize(rows) {
-  const paid = rows.filter((r) => r.status === 'paid');
+  const paid = rows.filter((r) => r.status === 'paid' || r.status === 'canceled'); // canceled rows only carry money that was kept
   const due = rows.filter((r) => r.status === 'cash_due');
   const sum = (list, k) => r2(list.reduce((s, r) => s + (typeof k === 'function' ? k(r) : r[k]), 0));
   return {
-    bookings: rows.filter((r) => r.status !== 'refunded').length,
-    guests: rows.filter((r) => r.status !== 'refunded').reduce((s, r) => s + r.guests, 0),
+    bookings: rows.filter(isLive).length,
+    guests: rows.filter(isLive).reduce((s, r) => s + r.guests, 0),
     collected: sum(rows, collected),
     cardCollected: sum(rows.filter((r) => r.method === 'card'), collected),
     cashCollected: sum(rows.filter((r) => r.method === 'cash'), collected),
@@ -64,6 +66,7 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
     ['Fees & deposits', 14], ['Total charged', 14], ['Refunded', 11], ['Net collected', 14], ['Partner', 12]
   ];
   if (isAdmin) cols.push(['Partner commission', 17]);
+  cols.push(['Discount (already in price)', 16], ['Promo code', 14], ['Operator', 14]);
   const usd = (v) => ({ v: Number(v) || 0, s: S.usd });
   const dataRows = [{ cells: cols.map(([h]) => h), s: S.header, height: 30 }];
   rows.forEach((row, i) => {
@@ -75,10 +78,11 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
       { f: `IF(J${n}="Cash due",0,O${n}-P${n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
     ];
     if (isAdmin) cells.push(usd(row.commission));
+    cells.push(usd(row.discount), row.promo || '', row.operator || '');
     dataRows.push({ cells });
   });
   const last = rows.length + 1;
-  const lastCol = isAdmin ? 'S' : 'R';
+  const lastCol = isAdmin ? 'V' : 'U';
 
   // --- Summary (formulas over the Bookings sheet) ---
   const R = (col) => `Bookings!$${col}$2:$${col}$${Math.max(last, 2)}`;
@@ -92,21 +96,23 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
   const section = (title) => sm.push({ cells: [title, '', '', ''], s: S.section });
   const metric = (label, f, v, int, note) => sm.push({ cells: [label, { f, v, s: int ? S.boldInt : S.boldUsd }, note ? { v: note, s: S.small } : ''] });
 
+  const kept = (col) => `SUMIFS(${R(col)},${R('J')},"Paid")+SUMIFS(${R(col)},${R('J')},"Canceled")`;
+
   section('At a glance');
-  metric('Bookings (not refunded)', `COUNTIFS(${R('J')},"<>Refunded")`, s.bookings, true);
-  metric('Guests', `SUMIFS(${R('H')},${R('J')},"<>Refunded")`, s.guests, true);
+  metric('Bookings (active)', `COUNTIFS(${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, s.bookings, true);
+  metric('Guests', `SUMIFS(${R('H')},${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, s.guests, true);
   metric('Money collected', `SUM(${R('Q')})`, s.collected, false, 'card + cash, after refunds');
   metric('   by card', `SUMIFS(${R('Q')},${R('I')},"Card")`, s.cardCollected);
   metric('   in cash', `SUMIFS(${R('Q')},${R('I')},"Cash")`, s.cashCollected);
   metric('Cash still due', `SUMIFS(${R('O')},${R('J')},"Cash due")`, s.cashDue, false, 'booked, not yet paid');
   metric('Refunded', `SUM(${R('P')})`, s.refunded);
   sm.push({ cells: [] });
-  section('Taxes & breakdown (paid bookings)');
-  metric('Experience sales', `SUMIFS(${R('K')},${R('J')},"Paid")`, s.sales);
-  metric('PR State IVU (10.5%)', `SUMIFS(${R('L')},${R('J')},"Paid")`, s.stateIvu);
-  metric('Municipal IVU (1%)', `SUMIFS(${R('M')},${R('J')},"Paid")`, s.municipalIvu);
-  metric('Fees & deposits', `SUMIFS(${R('N')},${R('J')},"Paid")`, s.fees);
-  if (isAdmin) metric('Partner commission earned', `SUMIFS(${R('S')},${R('J')},"Paid")`, s.commission);
+  section('Taxes & breakdown (paid, plus amounts kept on canceled)');
+  metric('Experience sales', kept('K'), s.sales);
+  metric('PR State IVU (10.5%)', kept('L'), s.stateIvu);
+  metric('Municipal IVU (1%)', kept('M'), s.municipalIvu);
+  metric('Fees & deposits', kept('N'), s.fees);
+  if (isAdmin) metric('Partner commission earned', kept('S'), s.commission);
   sm.push({ cells: [] });
 
   const breakdown = (title, groups, col) => {
@@ -116,8 +122,8 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
       const key = String(g.key).replace(/"/g, '""');
       sm.push({ cells: [
         String(g.key),
-        { f: `COUNTIFS(${R(col)},"${key}",${R('J')},"<>Refunded")`, v: g.bookings },
-        { f: `SUMIFS(${R('H')},${R(col)},"${key}",${R('J')},"<>Refunded")`, v: g.guests },
+        { f: `COUNTIFS(${R(col)},"${key}",${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, v: g.bookings },
+        { f: `SUMIFS(${R('H')},${R(col)},"${key}",${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, v: g.guests },
         { f: `SUMIFS(${R('Q')},${R(col)},"${key}")`, v: g.collected, s: S.usd }
       ] });
     }
@@ -192,7 +198,7 @@ export function printReport({ rows, from, to, generatedBy, isAdmin }) {
     <table class="small"><thead><tr><th>Date</th><th>Booking</th><th>Guest</th><th>Experience</th><th class="n">Guests</th><th>Payment</th><th class="n">Total</th></tr></thead><tbody>
     ${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.id)}</td><td>${esc(r.guest)}</td><td>${esc(r.experience)}</td><td class="n">${r.guests}</td><td>${esc(METHOD_LABEL[r.method] || r.method)} • ${esc(STATUS_LABEL[r.status] || r.status)}</td><td class="n">${money(r.total)}</td></tr>`).join('')}
     </tbody></table>
-    <footer>IVU and sales figures include paid bookings only. Cash-due bookings are counted once the cash is collected.</footer>
+    <footer>IVU and sales figures include paid bookings and any amount kept on canceled ones. Cash-due bookings are counted once the cash is collected.</footer>
   </body></html>`;
 
   // Print from a hidden frame (no pop-up blockers). Choose "Save as PDF" in the print dialog.

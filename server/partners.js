@@ -25,7 +25,7 @@ export const commissionFor = (baseSubtotal, percent, refundedShare = 0) =>
 /** Last day of the booking (rentals and two-leg tours end later than they start). */
 export const bookingEndDate = (b) => b.dropoff_date || b.leg2_date || b.booking_date;
 
-export const todayInPR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Puerto_Rico' }).format(new Date());
+export const todayInPR = (at = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Puerto_Rico' }).format(at);
 
 /** Paid, not yet paid out, and the tour is over. */
 export const isPayable = (b, today = todayInPR()) =>

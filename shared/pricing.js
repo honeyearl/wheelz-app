@@ -1,0 +1,91 @@
+// Pricing rules shared by the storefront and the server, so the price shown is always the price charged.
+const HOUR = 3600000;
+const round2 = (n) => Math.round(n * 100) / 100;
+const usd = (n) => `$${Number.isInteger(n) ? n : Number(n).toFixed(2)}`;
+
+/** Rental rates with their on/off switches. Older saved offerings have no switches: hourly and day rates are on. */
+export const rentalRates = (o) => ({
+  firstHour: { on: o.firstHourOn === true, rate: Number(o.firstHourRate || 0) },
+  hourly: { on: o.hourlyOn !== false, rate: Number(o.hourlyRate || 0) },
+  firstDay: { on: o.firstDayOn !== false, rate: Number(o.firstDayRate || 0) },
+  extraDay: { on: o.additionalDayOn !== false, rate: Number(o.additionalDayRate || 0) },
+  dayCap: o.dayCapOn === true
+});
+
+/**
+ * Price of ONE unit for a rental lasting `ms`. Returns null when the duration is invalid.
+ *   under 24h → first hour (or hourly) + additional hours; 24h+ → day 1 + extra days.
+ *   A switched-off rate falls back to the next one: no hourly rate = day price; no day rate = hourly;
+ *   no extra-day rate = every day costs the 24-hour price.
+ */
+export function rentalPrice(offering, ms) {
+  if (!(ms > 0)) return null;
+  const r = rentalRates(offering);
+  const hours = Math.max(1, Math.ceil(Math.round((ms / HOUR) * 10) / 10));
+  const extraDays = ms > 24 * HOUR ? Math.ceil((ms - 24 * HOUR) / (24 * HOUR)) : 0;
+
+  const extraRate = r.extraDay.on ? r.extraDay.rate : r.firstDay.rate;
+  const daily = {
+    kind: 'daily',
+    unit: round2(r.firstDay.rate + extraDays * extraRate),
+    hourParts: [],
+    text: extraDays ? `(${usd(r.firstDay.rate)} Day 1 + ${extraDays} × ${usd(extraRate)})` : `${usd(r.firstDay.rate)} (24h)`
+  };
+  const hourParts = r.firstHour.on
+    ? [{ n: 1, rate: r.firstHour.rate }, { n: hours - 1, rate: r.hourly.rate }].filter((p) => p.n > 0)
+    : [{ n: hours, rate: r.hourly.rate }];
+  const hourly = {
+    kind: 'hourly',
+    unit: round2(hourParts.reduce((s, p) => s + p.n * p.rate, 0)),
+    hourParts,
+    text: r.firstHour.on
+      ? hours > 1 ? `(${usd(r.firstHour.rate)} first hour + ${hours - 1}h × ${usd(r.hourly.rate)})` : `${usd(r.firstHour.rate)} first hour`
+      : `${hours}h × ${usd(r.hourly.rate)}/hr`
+  };
+
+  if (!r.firstDay.on) return hourly;
+  const hourlyOffered = r.hourly.on || (r.firstHour.on && hours === 1);
+  if (ms >= 24 * HOUR || !hourlyOffered) return daily;
+  return r.dayCap && daily.unit < hourly.unit ? daily : hourly;
+}
+
+/** One-line rate summary for the storefront, built from the rates that are switched on. */
+export function rentalSummary(o, lang = 'en') {
+  const es = lang === 'es';
+  const r = rentalRates(o);
+  return [
+    r.firstHour.on && `${usd(r.firstHour.rate)} ${es ? 'primera hora' : 'first hour'}`,
+    r.hourly.on && (r.firstHour.on ? `+${usd(r.hourly.rate)} ${es ? 'cada hora adicional' : 'each additional hour'}` : `${usd(r.hourly.rate)}/hr`),
+    r.firstDay.on && `${usd(r.firstDay.rate)} ${es ? 'por 24 horas' : 'for 24 hours'}`,
+    r.firstDay.on && r.extraDay.on && `+${usd(r.extraDay.rate)} ${es ? 'cada día adicional' : 'each additional day'}`
+  ].filter(Boolean).join(' • ');
+}
+
+// ---------------------------------------------------------------------------
+// Promo codes.  kind: 'percent' (value = %), 'amount' (value = $ off the booking),
+//               'hourly' (value = $ off each billed rental hour)
+// ---------------------------------------------------------------------------
+export const describePromo = (p) =>
+  p.kind === 'percent' ? `${Number(p.value)}% off` : p.kind === 'hourly' ? `${usd(Number(p.value))} off per rental hour` : `${usd(Number(p.value))} off`;
+
+/** Returns { amount } or { error }. The discount comes off the experience price, before taxes; fees and deposits are untouched. */
+export function promoDiscount(promo, { offeringId, subtotal, quantity, rental }) {
+  if (promo.offeringIds?.length && !promo.offeringIds.includes(offeringId)) return { error: 'This code does not apply to this experience.' };
+  const value = Number(promo.value);
+  let amount;
+  if (promo.kind === 'percent') amount = (subtotal * value) / 100;
+  else if (promo.kind === 'amount') amount = value;
+  else {
+    if (rental?.kind !== 'hourly') return { error: 'This code only applies to rentals charged by the hour.' };
+    amount = quantity * rental.hourParts.reduce((s, p) => s + p.n * Math.min(p.rate, value), 0);
+  }
+  return { amount: round2(Math.min(amount, subtotal)) };
+}
+
+/** Money given back when a paid booking is canceled, on top of earlier refunds. choice: full | minus_fees | none */
+export function refundFor({ total, refunded, fees }, choice) {
+  const left = round2(total - refunded);
+  if (choice === 'full') return left;
+  if (choice === 'minus_fees') return Math.max(0, round2(left - fees));
+  return choice === 'none' ? 0 : null;
+}

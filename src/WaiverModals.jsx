@@ -464,6 +464,7 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
                 <div className="font-bold text-sm text-[#3D3D40]">{wv.signerName}</div>
                 <div className="text-[11px] text-[#636368]">
                   Signed {fmt(wv.signedAt)} • {wv.waiverVersion} • {String(wv.lang || 'en').toUpperCase()}
+                  {wv.signedDevice ? ` • ${wv.signedDevice}` : ''}
                 </div>
               </div>
               <button

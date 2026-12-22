@@ -1,9 +1,9 @@
 // POST /api/webhooks/stripe
-// Stripe calls this after a payment succeeds or fails. This is the ONLY place a
-// booking becomes "paid" and the only place confirmation emails are sent.
+// Stripe calls this after a payment succeeds or fails. Card bookings become
+// "paid" here (server/payments.js); /api/cron catches any payment this webhook misses.
 import { stripe, supabase } from '../../server/clients.js';
-import crypto from 'node:crypto';
-import { sendConfirmationEmails, sendCancellationEmails } from '../../server/emails.js';
+import { confirmPayment, UNPAID } from '../../server/payments.js';
+import { sendCancellationEmails } from '../../server/emails.js';
 import { siteOrigin } from '../../server/links.js';
 import { commissionFor } from '../../server/partners.js';
 
@@ -39,31 +39,7 @@ export async function POST(request) {
 
   try {
     if (event.type === 'payment_intent.succeeded') {
-      // Mark paid (safe to run more than once — Stripe can retry webhooks)
-      const { data: booking, error } = await supabase
-        .from('bookings')
-        .update({ payment_status: 'paid', paid_at: new Date().toISOString() })
-        .eq('id', bookingId)
-        .eq('payment_intent_id', intent.id)
-        .select()
-        .single();
-      if (error || !booking) throw new Error(`Booking ${bookingId} not found: ${error?.message}`);
-
-      // Send emails once. If Resend fails we return 500 so Stripe retries later.
-      if (!booking.confirmation_email_sent_at) {
-        if (!booking.waiver_token) {
-          // Bookings made before waivers existed get a waiver link now
-          booking.waiver_token = crypto.randomBytes(18).toString('base64url');
-          await supabase.from('bookings').update({ waiver_token: booking.waiver_token }).eq('id', bookingId);
-        }
-        const sent = await sendConfirmationEmails(booking, siteOrigin(request));
-        if (sent) {
-          await supabase
-            .from('bookings')
-            .update({ confirmation_email_sent_at: new Date().toISOString() })
-            .eq('id', bookingId);
-        }
-      }
+      await confirmPayment(bookingId, intent.id, siteOrigin(request)); // Stripe retries if this throws
     }
 
     if (event.type === 'payment_intent.payment_failed' || event.type === 'payment_intent.canceled') {
@@ -71,7 +47,7 @@ export async function POST(request) {
         .from('bookings')
         .update({ payment_status: event.type === 'payment_intent.canceled' ? 'canceled' : 'payment_failed' })
         .eq('id', bookingId)
-        .neq('payment_status', 'paid');
+        .in('payment_status', UNPAID);
     }
   } catch (err) {
     console.error('Webhook processing error:', err);
@@ -90,11 +66,12 @@ async function handleRefund(charge) {
   const update = { amount_refunded: refunded };
   if (fullRefund) update.payment_status = 'refunded';
   if (booking.commission_percent != null) {
-    update.commission_amount = fullRefund ? 0 : commissionFor(booking.base_subtotal, booking.commission_percent, refunded / (charge.amount / 100));
+    update.commission_amount = fullRefund || booking.payment_status === 'canceled' ? 0 : commissionFor(booking.base_subtotal, booking.commission_percent, refunded / (charge.amount / 100));
   }
   await supabase.from('bookings').update(update).eq('id', booking.id);
 
-  // Tell the customer and staff (only when the refunded amount actually went up, so retries don't resend)
+  // Tell the customer and staff only when the refunded amount went up: retries don't resend, and refunds made
+  // in the portal are recorded before Stripe is called (their email is sent there).
   const newlyRefunded = Math.round((refunded - previouslyRefunded) * 100) / 100;
   if (newlyRefunded > 0) {
     await sendCancellationEmails({ ...booking, ...update }, {

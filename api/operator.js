@@ -3,9 +3,10 @@
 //   GET  (Bearer)                       → { role, bookings (with waivers), catalog, requests }
 //   POST (Bearer) { action, ... }       → see ACTIONS below
 //
-// Roles (env vars):  ADMIN_EMAILS = full control  •  OPERATOR_ALLOWED_EMAILS = view + suggest
+// Roles are explained in server/operators.js. Partner operators (user.operatorCode set) must only ever
+// receive their own data: every query here goes through onlyMine() or filters by operatorCode.
 import { supabase, resend } from '../server/clients.js';
-import { isOperatorEmail, operatorFromRequest, createOperatorSignInLink } from '../server/operators.js';
+import { accessFor, operatorFromRequest, createOperatorSignInLink, isMissingTable, adminEmails } from '../server/operators.js';
 import { getCatalog, publishCatalog } from '../server/catalog.js';
 import { waiversForBookings } from '../server/waivers.js';
 import {
@@ -13,8 +14,14 @@ import {
 } from '../server/emails.js';
 import { normalizeCode, isPayable, bookingEndDate, todayInPR, DEFAULT_COMMISSION_PERCENT } from '../server/partners.js';
 import { siteOrigin, portalLink } from '../server/links.js';
-import { sanitizeOfferings, describeCatalogChanges } from '../shared/catalog.js';
+import { openCarts } from '../server/carts.js';
+import { mapPromo, promoUses } from '../server/promos.js';
+import { catchMissedPayments } from '../server/payments.js';
+import { loadFleet, fleetActions } from '../server/fleet.js';
+import { cancelActions } from '../server/cancellations.js';
+import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings } from '../shared/catalog.js';
 
+const onlyMine = (query, user) => (user.operatorCode ? query.contains('operator_codes', [user.operatorCode]) : query);
 const fail = (error, status = 400) => Response.json({ ok: false, error }, { status });
 
 // ---------------------------------------------------------------------------
@@ -24,9 +31,8 @@ async function sendSignInLink(request, email) {
   const normalized = String(email || '').trim().toLowerCase();
   // Same reply either way, so the page never reveals who is on the list.
   const reply = Response.json({ ok: true, message: 'If this email is authorized, a sign-in link is on its way.' });
-  if (!isOperatorEmail(normalized)) return reply;
-
   try {
+    if (!(await accessFor(normalized))) return reply;
     // Send them back to the same site they asked from (localhost while testing, the live site in production).
     const link = await createOperatorSignInLink(normalized, portalLink(new URL(request.url).origin));
     if (!resend || !process.env.EMAIL_FROM) throw new Error('Resend is not configured');
@@ -49,7 +55,7 @@ async function sendSignInLink(request, email) {
 // ---------------------------------------------------------------------------
 // Dashboard data
 // ---------------------------------------------------------------------------
-const mapBooking = (b, waivers) => ({
+const mapBooking = (b, waivers, user) => ({
   id: b.id,
   offeringId: b.offering_id,
   title: b.title,
@@ -77,9 +83,16 @@ const mapBooking = (b, waivers) => ({
   guestName: b.guest_name,
   guestEmail: b.guest_email,
   guestPhone: b.guest_phone,
-  affiliateId: b.affiliate_id,
-  partnerCode: b.partner_code,
-  commissionAmount: b.commission_amount == null ? null : Number(b.commission_amount),
+  affiliateId: user.operatorCode ? null : b.affiliate_id,
+  partnerCode: user.operatorCode ? null : b.partner_code,
+  commissionAmount: user.role !== 'admin' || b.commission_amount == null ? null : Number(b.commission_amount),
+  operatorCodes: user.operatorCode ? [] : b.operator_codes || [],
+  promoCode: b.promo_code || null,
+  discountAmount: Number(b.discount_amount || 0),
+  nonRefundableFees: Number(b.non_refundable_fees_total || 0),
+  cancelReason: b.cancel_reason || null,
+  cancelRequestedBy: b.cancel_requested_by || null,
+  cancelRequestNote: b.cancel_request_note || null,
   paymentStatus: b.payment_status,
   paymentMethod: b.payment_method || 'card',
   cashCollectedBy: b.cash_collected_by,
@@ -151,6 +164,47 @@ const mapRequest = (r) => ({
   reviewNote: r.review_note
 });
 
+/** A partner operator's request holds only their offerings; admins review it merged into today's live catalog. */
+const forAdmin = (r, live) => (r.operator_code && r.status === 'pending' ? { ...r, proposed_offerings: mergeOperatorOfferings(live, r.proposed_offerings, r.operator_code) } : r);
+
+const mapCart = (c) => ({
+  id: c.id, createdAt: c.created_at, guestName: c.guest_name, guestEmail: c.guest_email, guestPhone: c.guest_phone, title: c.title,
+  scheduleSummary: c.schedule_summary, date: c.booking_date, quantity: c.quantity, totalAmount: Number(c.total_amount), paymentStatus: c.payment_status, reminderSentAt: c.cart_reminder_sent_at || null
+});
+
+async function loadPromos() {
+  const { data, error } = await supabase.from('promo_codes').select('*').order('created_at', { ascending: false }).limit(500);
+  if (error) throw error;
+  const shown = data.filter((p) => !p.guest_email); // one-person reminder codes would flood the list
+  const uses = await promoUses(shown.map((p) => p.code));
+  return shown.map((p) => ({ ...mapPromo(p), uses: uses[p.code] || 0 }));
+}
+
+async function loadOperators() {
+  const { data, error } = await supabase.from('operators').select('*').order('name', { ascending: true });
+  if (error) throw error;
+  return data.map((o) => ({ code: o.code, name: o.name, emails: o.emails || [], active: o.active }));
+}
+
+/** Newer features stay empty (with a notice) until supabase/schema.sql is re-run, instead of blocking the dashboard. */
+async function loadExtras(user) {
+  const isAdmin = user.role === 'admin';
+  let needsUpdate = false;
+  const safe = (promise) =>
+    promise.catch((err) => {
+      if (!isMissingTable(err)) throw err;
+      needsUpdate = true;
+      return [];
+    });
+  const [carts, fleet, promos, operators] = await Promise.all([
+    safe(openCarts({ operatorCode: user.operatorCode })),
+    safe(loadFleet(user.operatorCode)),
+    isAdmin ? safe(loadPromos()) : [],
+    user.operatorCode ? [] : safe(loadOperators())
+  ]);
+  return { carts: carts.map(mapCart), fleet, promos, operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })), databaseNeedsUpdate: needsUpdate };
+}
+
 export async function GET(request) {
   const user = await operatorFromRequest(request);
   if (!user) return fail('Not authorized', 403);
@@ -158,11 +212,8 @@ export async function GET(request) {
   try {
     // Active bookings drive the dashboard; canceled/refunded ones are only for search and history
     const [active, closed] = await Promise.all([
-      supabase.from('bookings').select('*').in('payment_status', ['paid', 'cash_due']).order('booking_date', { ascending: false }).limit(1000),
-      supabase
-        .from('bookings')
-        .select('*')
-        .or('payment_status.eq.refunded,and(payment_status.eq.canceled,canceled_by.not.is.null)')
+      onlyMine(supabase.from('bookings').select('*').in('payment_status', ['paid', 'cash_due']), user).order('booking_date', { ascending: false }).limit(1000),
+      onlyMine(supabase.from('bookings').select('*').or('payment_status.eq.refunded,and(payment_status.eq.canceled,canceled_by.not.is.null)'), user)
         .order('booking_date', { ascending: false })
         .limit(300)
     ]);
@@ -172,10 +223,11 @@ export async function GET(request) {
 
     let requestsQuery = supabase.from('change_requests').select('*').order('created_at', { ascending: false }).limit(100);
     if (user.role !== 'admin') requestsQuery = requestsQuery.eq('requested_by', user.email); // operators see their own
-    const [waivers, catalog, requests] = await Promise.all([
+    const [waivers, catalog, requests, extras] = await Promise.all([
       waiversForBookings(data.map((b) => b.id)),
       getCatalog(),
-      requestsQuery
+      requestsQuery,
+      loadExtras(user)
     ]);
     if (requests.error) throw requests.error;
     const partnerData = user.role === 'admin' ? await loadPartners() : { partners: [], payouts: [] };
@@ -184,10 +236,13 @@ export async function GET(request) {
       ok: true,
       operator: user.email,
       role: user.role,
-      bookings: data.map((b) => mapBooking(b, waivers[b.id])),
-      closedBookings: closedRows.map((b) => mapBooking(b, [])),
-      catalog,
-      requests: requests.data.map(mapRequest),
+      operatorCode: user.operatorCode,
+      operatorName: user.operatorName,
+      bookings: data.map((b) => mapBooking(b, waivers[b.id], user)),
+      closedBookings: closedRows.map((b) => mapBooking(b, [], user)),
+      catalog: user.operatorCode ? { offerings: catalog.offerings.filter((o) => o.operatorCode === user.operatorCode) } : catalog,
+      requests: requests.data.map((r) => mapRequest(user.role === 'admin' ? forAdmin(r, catalog.offerings) : r)),
+      ...extras,
       ...partnerData
     });
   } catch (err) {
@@ -202,6 +257,11 @@ export async function GET(request) {
 const ACTIONS = {
   // Anyone signed in: mark a rider's ID as checked at the dock (or undo)
   async verifyDock(user, body) {
+    if (user.operatorCode) {
+      const { data: waiver } = await supabase.from('booking_waivers').select('booking_id').eq('id', String(body.waiverId || '')).maybeSingle();
+      const { data: mine } = await onlyMine(supabase.from('bookings').select('id').eq('id', waiver?.booking_id || ''), user).maybeSingle();
+      if (!mine) return { status: 404, error: 'Waiver not found.' };
+    }
     const { error } = await supabase
       .from('booking_waivers')
       .update(body.verified ? { dock_verified_at: new Date().toISOString(), dock_verified_by: user.email } : { dock_verified_at: null, dock_verified_by: null })
@@ -219,13 +279,15 @@ const ACTIONS = {
 
   // Operators (or admins): propose changes for an admin to approve
   async suggestChanges(user, body, request) {
-    const proposed = sanitizeOfferings(body.offerings);
     const { offerings: live } = await getCatalog();
-    const summary = describeCatalogChanges(live, proposed);
+    // Partner operators can only touch their own offerings; merging also enforces their operator code and type of service
+    const after = user.operatorCode ? sanitizeOfferings(mergeOperatorOfferings(live, Array.isArray(body.offerings) ? body.offerings : [], user.operatorCode)) : sanitizeOfferings(body.offerings);
+    const summary = describeCatalogChanges(live, after);
     if (!summary.length) return { status: 400, error: 'There are no changes to submit.' };
+    const proposed = user.operatorCode ? after.filter((o) => o.operatorCode === user.operatorCode) : after;
     const { data, error } = await supabase
       .from('change_requests')
-      .insert({ requested_by: user.email, note: String(body.note || '').trim().slice(0, 1000) || null, summary, proposed_offerings: proposed })
+      .insert({ requested_by: user.email, note: String(body.note || '').trim().slice(0, 1000) || null, summary, proposed_offerings: proposed, ...(user.operatorCode ? { operator_code: user.operatorCode } : {}) })
       .select()
       .single();
     if (error) throw error;
@@ -242,7 +304,10 @@ const ACTIONS = {
     if (existing.status !== 'pending') return { status: 409, error: `This request was already ${existing.status}.` };
 
     let catalog;
-    if (decision === 'approved') catalog = { offerings: await publishCatalog(existing.proposed_offerings, user.email) };
+    if (decision === 'approved') {
+      const { offerings: live } = await getCatalog();
+      catalog = { offerings: await publishCatalog(forAdmin(existing, live).proposed_offerings, user.email) };
+    }
     const { data, error } = await supabase
       .from('change_requests')
       .update({ status: decision, reviewed_by: user.email, reviewed_at: new Date().toISOString(), review_note: String(body.note || '').trim().slice(0, 1000) || null })
@@ -255,14 +320,24 @@ const ACTIONS = {
   }
 };
 
+/** Sales, tax and fees for a report row. A canceled booking counts only what was really kept. */
+function amounts(b) {
+  const price = Number(b.base_subtotal);
+  const stateIvu = Number(b.tax1_amount);
+  const municipalIvu = Number(b.tax2_amount);
+  const fees = Number(b.refundable_fees_total || 0) + Number(b.non_refundable_fees_total || 0);
+  if (b.payment_status !== 'canceled') return { price, stateIvu, municipalIvu, fees };
+  const kept = Number(b.total_amount) - Number(b.amount_refunded || 0);
+  const ride = price + stateIvu + municipalIvu;
+  const round = (n) => Math.round(n * 100) / 100;
+  return kept + 0.009 >= ride ? { price, stateIvu, municipalIvu, fees: round(kept - ride) } : { price: 0, stateIvu: 0, municipalIvu: 0, fees: round(kept) };
+}
+
 // Cash at the dock + reports (any signed-in staff)
 Object.assign(ACTIONS, {
   async collectCash(user, body) {
-    const { data: b, error } = await supabase
-      .from('bookings')
-      .update({ payment_status: 'paid', paid_at: new Date().toISOString(), cash_collected_by: user.email })
-      .eq('id', String(body.bookingId || ''))
-      .eq('payment_status', 'cash_due')
+    const update = { payment_status: 'paid', paid_at: new Date().toISOString(), cash_collected_by: user.email };
+    const { data: b, error } = await onlyMine(supabase.from('bookings').update(update).eq('id', String(body.bookingId || '')).eq('payment_status', 'cash_due'), user)
       .select()
       .maybeSingle();
     if (error) throw error;
@@ -273,27 +348,22 @@ Object.assign(ACTIONS, {
 
   // Frees the seats of an unpaid cash booking (no-show or duplicate)
   async cancelCashBooking(user, body) {
-    const { data: b, error } = await supabase
-      .from('bookings')
-      .update({ payment_status: 'canceled', canceled_by: user.email })
-      .eq('id', String(body.bookingId || ''))
-      .eq('payment_status', 'cash_due')
+    const update = { payment_status: 'canceled', canceled_by: user.email };
+    const { data: b, error } = await onlyMine(supabase.from('bookings').update(update).eq('id', String(body.bookingId || '')).eq('payment_status', 'cash_due'), user)
       .select('*')
       .maybeSingle();
     if (error) throw error;
-    if (!b) return { status: 409, error: 'Only unpaid cash bookings can be canceled here. Refund card payments in Stripe.' };
+    if (!b) return { status: 409, error: 'Only unpaid cash bookings can be canceled this way. Refresh and try again.' };
     await sendCancellationEmails(b, { kind: 'canceled', by: user.email }).catch((e) => console.error('Cancellation email failed:', e));
-    return { canceled: b.id };
+    return { canceled: { id: b.id, paymentStatus: 'canceled', amountRefunded: 0, canceledBy: user.email } };
   },
 
   // Bookings whose tour starts within [from, to] (PR dates), for the Reports tab
   async report(user, body) {
     const DATE = /^\d{4}-\d{2}-\d{2}$/;
     if (!DATE.test(body.from || '') || !DATE.test(body.to || '') || body.from > body.to) return { status: 400, error: 'Pick a valid date range.' };
-    const { data, error } = await supabase
-      .from('bookings')
-      .select('*')
-      .in('payment_status', ['paid', 'cash_due', 'refunded'])
+    // Paid bookings that were canceled count too: money may have been kept
+    const { data, error } = await onlyMine(supabase.from('bookings').select('*').or('payment_status.in.(paid,cash_due,refunded),and(payment_status.eq.canceled,paid_at.not.is.null,canceled_by.not.is.null)'), user)
       .gte('booking_date', body.from)
       .lte('booking_date', body.to)
       .order('booking_date', { ascending: true })
@@ -312,17 +382,69 @@ Object.assign(ACTIONS, {
         guests: b.quantity,
         status: b.payment_status,
         method: b.payment_method || 'card',
-        price: Number(b.base_subtotal),
-        stateIvu: Number(b.tax1_amount),
-        municipalIvu: Number(b.tax2_amount),
-        fees: Number(b.refundable_fees_total || 0) + Number(b.non_refundable_fees_total || 0),
+        ...amounts(b),
         total: Number(b.total_amount),
         refunded: Number(b.amount_refunded || 0),
-        partner: b.partner_code || '',
+        partner: user.operatorCode ? '' : b.partner_code || '',
         commission: isAdmin ? Number(b.commission_amount || 0) : null,
+        discount: Number(b.discount_amount || 0),
+        promo: b.promo_code || '',
+        operator: user.operatorCode ? user.operatorName : (b.operator_codes || []).join(', ') || 'Wheelz',
         bookedAt: b.created_at
       }))
     };
+  }
+});
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Cancellations, scooters, promo codes, operators, payment check
+Object.assign(ACTIONS, cancelActions, fleetActions, {
+  async savePromo(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage promo codes.' };
+    const p = body.promo || {};
+    const code = normalizeCode(p.code);
+    const value = Math.round(Number(p.value) * 100) / 100;
+    const maxUses = p.maxUses === '' || p.maxUses == null ? null : Number(p.maxUses);
+    if (code.length < 3) return { status: 400, error: 'Code must be at least 3 letters or numbers (for example SUMMER15).' };
+    if (!['percent', 'amount', 'hourly'].includes(p.kind)) return { status: 400, error: 'Pick a discount type.' };
+    if (!(value > 0 && value <= (p.kind === 'percent' ? 100 : 10000))) return { status: 400, error: p.kind === 'percent' ? 'Enter a percentage from 1 to 100.' : 'Enter a dollar amount above 0.' };
+    if (maxUses !== null && !(Number.isInteger(maxUses) && maxUses > 0)) return { status: 400, error: 'Maximum uses must be a whole number, or leave it empty.' };
+    if (p.expiresOn && !/^\d{4}-\d{2}-\d{2}$/.test(p.expiresOn)) return { status: 400, error: 'Pick a valid end date.' };
+    const row = {
+      code, kind: p.kind, value, expires_on: p.expiresOn || null, max_uses: maxUses, active: p.active !== false,
+      offering_ids: (Array.isArray(p.offeringIds) ? p.offeringIds : []).filter((id) => /^[a-z0-9-]{1,60}$/.test(id)).slice(0, 50)
+    };
+    const { error } = p.isNew ? await supabase.from('promo_codes').insert({ ...row, created_by: user.email }) : await supabase.from('promo_codes').update(row).eq('code', code);
+    if (error?.code === '23505') return { status: 409, error: `The code ${code} already exists.` };
+    if (error) throw error;
+    return { promos: await loadPromos() };
+  },
+
+  async saveOperator(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage operators.' };
+    const o = body.operator || {};
+    const name = String(o.name || '').trim().slice(0, 80);
+    const code = String(o.isNew ? name : o.code || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+    const emails = [...new Set((Array.isArray(o.emails) ? o.emails : []).map((e) => String(e).trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+    if (!name || code.length < 2) return { status: 400, error: 'Enter the operator name.' };
+    const bad = emails.find((e) => !EMAIL.test(e));
+    if (bad) return { status: 400, error: `"${bad}" is not a valid email.` };
+    const admin = emails.find((e) => adminEmails().includes(e));
+    if (admin) return { status: 400, error: `${admin} is a Wheelz admin and already sees everything.` };
+    const clash = (await loadOperators()).find((x) => x.code !== code && x.emails.some((e) => emails.includes(e)));
+    if (clash) return { status: 409, error: `One of these emails already belongs to ${clash.name}.` };
+    const row = { code, name, emails, active: o.active !== false };
+    const { error } = o.isNew ? await supabase.from('operators').insert(row) : await supabase.from('operators').update(row).eq('code', code);
+    if (error?.code === '23505') return { status: 409, error: `${name} already exists.` };
+    if (error) throw error;
+    return { operators: await loadOperators() };
+  },
+
+  // Admin: compare unpaid checkouts from the last 30 days with Stripe
+  async syncPayments(user, _body, request) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can check payments.' };
+    return catchMissedPayments(siteOrigin(request), 30);
   }
 });
 
@@ -337,7 +459,7 @@ Object.assign(ACTIONS, {
     const percent = p.commissionPercent === '' || p.commissionPercent == null ? DEFAULT_COMMISSION_PERCENT : Number(p.commissionPercent);
     if (code.length < 3) return { status: 400, error: 'Code must be at least 3 letters or numbers (for example MARIA10).' };
     if (!name) return { status: 400, error: 'Enter the partner name.' };
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: 400, error: 'Enter a valid partner email.' };
+    if (email && !EMAIL.test(email)) return { status: 400, error: 'Enter a valid partner email.' };
     if (!(percent >= 0 && percent <= 50)) return { status: 400, error: 'Commission must be between 0% and 50%.' };
 
     const row = { code, name, email, commission_percent: percent, payout_method: String(p.payoutMethod || '').trim().slice(0, 200) || null, active: p.active !== false };
@@ -390,7 +512,7 @@ export async function POST(request) {
 
   const user = await operatorFromRequest(request);
   if (!user) return fail('Not authorized', 403);
-  const action = ACTIONS[body.action];
+  const action = Object.hasOwn(ACTIONS, body.action) && ACTIONS[body.action];
   if (!action) return fail('Unknown action');
 
   try {
@@ -400,6 +522,7 @@ export async function POST(request) {
   } catch (err) {
     if (err.expose) return fail(err.message, 400); // catalog validation messages
     console.error(`/api/operator ${body.action} error:`, err);
+    if (isMissingTable(err)) return fail('The database needs an update first: re-run supabase/schema.sql in Supabase.', 503);
     return fail('Something went wrong. Please try again.', 500);
   }
 }

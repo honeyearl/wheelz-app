@@ -1,7 +1,8 @@
 import QRCode from 'qrcode';
 import { resend } from './clients.js';
-import { adminEmails } from './operators.js';
-import { waiverLink, checkinLink, portalLink } from './links.js';
+import { adminEmails, operatorEmails } from './operators.js';
+import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from './links.js';
+import { describeDevice } from './visitor.js';
 import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT } from './logo.js';
 
 const escapeHtml = (v) =>
@@ -41,14 +42,30 @@ const alertReplyTo = () => alertEmails()[0];
 export const emailConfigured = () => Boolean(resend && process.env.EMAIL_FROM);
 
 /** Sends one email; throws on Resend errors. */
-export async function send({ to, subject, html, attachments, replyTo, key }) {
+export async function send({ to, subject, html, attachments, replyTo, key, headers }) {
   const files = html.includes('cid:wheelz-logo') ? [LOGO_ATTACHMENT, ...(attachments || [])] : attachments;
   const { error } = await resend.emails.send(
-    { from: process.env.EMAIL_FROM, to, subject, html, attachments: files, replyTo: replyTo || undefined },
+    { from: process.env.EMAIL_FROM, to, subject, html, attachments: files, replyTo: replyTo || undefined, headers },
     key ? { idempotencyKey: key } : undefined
   );
   if (error) throw new Error(`Resend error: ${error.message}`);
 }
+
+/** Alerts Wheelz staff (OPERATOR_ALERT_EMAIL) and, separately, each operator serving the booking. */
+async function alertStaff(b, { subject, html, key }) {
+  const byOperator = await operatorEmails(b.operator_codes);
+  const wheelz = alertEmails();
+  const groups = [[wheelz, key], ...Object.entries(byOperator).map(([code, emails]) => [emails.filter((e) => !wheelz.includes(e)), `${key}-${code}`])];
+  await Promise.all(groups.filter(([to]) => to.length).map(([to, k]) => send({ to, subject, html, key: k })));
+}
+
+const receiptRows = (b) => {
+  const discount = Number(b.discount_amount || 0);
+  return `${discount > 0
+    ? `<tr><td>Experience price</td><td align="right">${money(Number(b.base_subtotal) + discount)}</td></tr>
+       <tr><td>Promo ${escapeHtml(b.promo_code)}</td><td align="right">-${money(discount)}</td></tr>`
+    : ''}<tr><td>Experience subtotal</td><td align="right">${money(b.base_subtotal)}</td></tr>`;
+};
 
 // ---------------------------------------------------------------------------
 // 1) Booking confirmed (customer receipt with QR) + operator alert
@@ -79,7 +96,7 @@ function customerHtml(b, origin) {
        <strong>Guests / units:</strong> ${escapeHtml(b.quantity)}</p>
     <h3>Receipt</h3>
     <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:14px">
-      <tr><td>Experience subtotal</td><td align="right">${money(b.base_subtotal)}</td></tr>
+      ${receiptRows(b)}
       <tr><td>PR State IVU (10.5%)</td><td align="right">${money(b.tax1_amount)}</td></tr>
       <tr><td>Municipal IVU (1%)</td><td align="right">${money(b.tax2_amount)}</td></tr>
       ${fees}
@@ -123,16 +140,13 @@ export async function sendConfirmationEmails(booking, origin) {
       key: `customer-v2-${booking.id}`
     })
   ];
-  if (alertEmails().length) {
-    sends.push(
-      send({
-        to: alertEmails(),
-        subject: `New Wheelz booking: ${booking.id} — ${booking.guest_name} (${money(booking.total_amount)})`,
-        html: operatorHtml(booking, origin),
-        key: `operator-${booking.id}`
-      })
-    );
-  }
+  sends.push(
+    alertStaff(booking, {
+      subject: `New Wheelz booking: ${booking.id} — ${booking.guest_name} (${money(booking.total_amount)})`,
+      html: operatorHtml(booking, origin),
+      key: `operator-${booking.id}`
+    })
+  );
   await Promise.all(sends);
   return true;
 }
@@ -157,7 +171,7 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
       <p>Riders signed: <strong>${progress}</strong>.
          ${allDone ? 'Your group is all set.' : `Riders still to sign can use this link: ${button(waiverLink(origin, booking), 'Complete ID & Waiver', '#F96015')}`}</p>
       <div style="background:#F6F6F6;border:1px solid #ECECEC;border-radius:12px;padding:14px 16px;font-size:12px;color:#636368;white-space:pre-line">${escapeHtml(waiver.terms_text)}</div>
-      <p style="font-size:12px;color:#636368">Signed ${escapeHtml(signedAt)} (Puerto Rico time) • Version ${escapeHtml(waiver.waiver_version)}</p>
+      <p style="font-size:12px;color:#636368">Signed ${escapeHtml(signedAt)} (Puerto Rico time)${waiver.user_agent ? ` on ${escapeHtml(describeDevice(waiver.user_agent))}` : ''} • Version ${escapeHtml(waiver.waiver_version)}</p>
       <img src="cid:wheelz-signature" alt="Signature" width="270" style="border:1px solid #ECECEC;border-radius:8px"/>
       <p style="font-size:12px;color:#636368">Keep this email as your copy of the signed waiver.</p>`),
     attachments: [{ filename: 'signature.png', content: signaturePng, contentType: 'image/png', contentId: 'wheelz-signature' }],
@@ -165,10 +179,8 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
   });
 
   const sends = [customer];
-  if (alertEmails().length) {
-    sends.push(
-      send({
-        to: alertEmails(),
+  sends.push(
+      alertStaff(booking, {
         subject: `${allDone ? 'All waivers complete' : 'Waiver signed'}: ${booking.id} — ${waiver.signer_name} (${progress})`,
         html: wrap(`
           <h3>Waiver + ID received for ${escapeHtml(booking.id)}</h3>
@@ -180,7 +192,6 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
         key: `waiver-operator-${waiver.id}`
       })
     );
-  }
   await Promise.all(sends);
   return true;
 }
@@ -264,7 +275,8 @@ export async function sendCashReceipt(b) {
       <h2 style="color:#3D3D40">Payment received, thank you</h2>
       <p>Hi ${escapeHtml(b.guest_name)}, we received your cash payment for booking <strong>${escapeHtml(b.id)}</strong>.</p>
       <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:14px">
-        <tr><td>${escapeHtml(b.title)} (${escapeHtml(b.schedule_summary)})</td><td align="right">${money(b.base_subtotal)}</td></tr>
+        <tr><td colspan="2"><strong>${escapeHtml(b.title)}</strong> (${escapeHtml(b.schedule_summary)})</td></tr>
+        ${receiptRows(b)}
         <tr><td>PR State IVU (10.5%)</td><td align="right">${money(b.tax1_amount)}</td></tr>
         <tr><td>Municipal IVU (1%)</td><td align="right">${money(b.tax2_amount)}</td></tr>
         ${(b.fees || []).map((f) => `<tr><td>${escapeHtml(f.name)}</td><td align="right">${money(f.amount)}</td></tr>`).join('')}
@@ -281,14 +293,19 @@ export async function sendCashReceipt(b) {
 //   kind: 'canceled' (unpaid cash booking canceled by staff)
 //         'refunded' (card booking fully refunded = canceled)
 //         'partial_refund' (part of the payment returned, e.g. the deposit; booking stays active)
+//         'canceled_paid' (paid booking canceled with part or none of the money returned)
 // ---------------------------------------------------------------------------
-export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '' }) {
+export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '', reason = '' }) {
   if (!emailConfigured()) return false;
+  const cash = b.payment_method === 'cash';
+  const kept = Math.max(0, Number(b.total_amount) - totalRefunded);
   const details = `<p><strong>Booking:</strong> ${escapeHtml(b.id)}<br/>
        <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
        <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
        <strong>Guests / units:</strong> ${escapeHtml(b.quantity)}</p>`;
-  const cardNote = `<p style="font-size:13px;color:${BRAND.grey}">Refunds go back to the card you paid with. Most banks show it within 5–10 business days.</p>`;
+  const cardNote = cash
+    ? `<p style="font-size:13px;color:${BRAND.grey}">You paid in cash, so our team will return the money in person. Reply to this email to arrange it.</p>`
+    : `<p style="font-size:13px;color:${BRAND.grey}">Refunds go back to the card you paid with. Most banks show it within 5–10 business days.</p>`;
 
   const customer = {
     canceled: {
@@ -306,28 +323,96 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
     partial_refund: {
       subject: `Wheelz refund issued: ${money(refundAmount)} (${b.id})`,
       body: `<h2>Refund issued</h2>
-        <p>Hi ${escapeHtml(b.guest_name)}, we refunded <strong>${money(refundAmount)}</strong> for the booking below${totalRefunded > refundAmount ? ` (${money(totalRefunded)} refunded in total)` : ''}. Your booking is still active.</p>${details}${cardNote}`
+        <p>Hi ${escapeHtml(b.guest_name)}, we refunded <strong>${money(refundAmount)}</strong> for the booking below${totalRefunded > refundAmount ? ` (${money(totalRefunded)} refunded in total)` : ''}. ${b.payment_status === 'canceled' ? '' : 'Your booking is still active.'}</p>${details}${cardNote}`
+    },
+    canceled_paid: {
+      subject: `Your Wheelz booking was canceled (${b.id})`,
+      body: `<h2>Your booking was canceled</h2>
+        <p>Hi ${escapeHtml(b.guest_name)}, your reservation below has been canceled.
+        ${totalRefunded > 0
+          ? `We refunded <strong>${money(totalRefunded)}</strong> of the ${money(b.total_amount)} you paid. The remaining ${money(kept)} is non-refundable.`
+          : 'This booking was not eligible for a refund.'}</p>${details}${totalRefunded > 0 ? cardNote : ''}
+        <p>Questions? Reply to this email.</p>`
     }
   }[kind];
   if (!customer) throw new Error(`Unknown cancellation kind: ${kind}`);
 
-  const staffTitle = { canceled: 'Booking canceled', refunded: 'Booking refunded (canceled)', partial_refund: `Partial refund ${money(refundAmount)}` }[kind];
+  const staffTitle = { canceled: 'Booking canceled', refunded: 'Booking refunded (canceled)', partial_refund: `Partial refund ${money(refundAmount)}`, canceled_paid: 'Paid booking canceled' }[kind];
   const key = `${kind}-${b.id}-${Math.round(totalRefunded * 100)}`;
   const sends = [
     send({ to: b.guest_email, replyTo: alertReplyTo(), subject: customer.subject, html: wrap(customer.body), key: `customer-${key}` })
   ];
-  if (alertEmails().length) {
-    sends.push(
-      send({
-        to: alertEmails(),
-        subject: `${staffTitle}: ${b.id} — ${b.guest_name}`,
-        html: wrap(`<h3>${escapeHtml(staffTitle)}: ${escapeHtml(b.id)}</h3>
-          <p><strong>Guest:</strong> ${escapeHtml(b.guest_name)} (${escapeHtml(b.guest_email)}${b.guest_phone ? ` • ${escapeHtml(b.guest_phone)}` : ''})</p>${details}
-          <p>${by ? `<strong>By:</strong> ${escapeHtml(by)}<br/>` : ''}${kind === 'canceled' ? 'The seats are free again.' : `<strong>Refunded so far:</strong> ${money(totalRefunded)} of ${money(b.total_amount)}`}</p>`),
-        key: `staff-${key}`
-      })
-    );
-  }
+  sends.push(
+    alertStaff(b, {
+      subject: `${staffTitle}: ${b.id} — ${b.guest_name}`,
+      html: wrap(`<h3>${escapeHtml(staffTitle)}: ${escapeHtml(b.id)}</h3>
+        <p><strong>Guest:</strong> ${escapeHtml(b.guest_name)} (${escapeHtml(b.guest_email)}${b.guest_phone ? ` • ${escapeHtml(b.guest_phone)}` : ''})</p>${details}
+        <p>${by ? `<strong>By:</strong> ${escapeHtml(by)}<br/>` : ''}${reason ? `<strong>Reason:</strong> ${escapeHtml(reason)}<br/>` : ''}${kind === 'canceled' ? 'The seats are free again.' : `<strong>Refunded so far:</strong> ${money(totalRefunded)} of ${money(b.total_amount)}${cash && totalRefunded > 0 ? ' (hand this back in cash)' : ''}`}</p>`),
+      key: `staff-${key}`
+    })
+  );
   await Promise.all(sends);
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Operators asking an admin to cancel a paid booking
+// ---------------------------------------------------------------------------
+export async function sendCancelRequestEmail({ booking: b, origin }) {
+  if (!emailConfigured() || !adminEmails().length) return false;
+  await send({
+    to: adminEmails(),
+    replyTo: b.cancel_requested_by,
+    subject: `Cancellation requested: ${b.id} — ${b.guest_name}`,
+    html: wrap(`<h3>Cancellation requested</h3>
+      <p><strong>From:</strong> ${escapeHtml(b.cancel_requested_by)}<br/>
+         <strong>Reason:</strong> ${escapeHtml(b.cancel_request_note)}</p>
+      <p><strong>Booking:</strong> ${escapeHtml(b.id)}, ${escapeHtml(b.guest_name)}<br/>
+         <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
+         <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
+         <strong>Paid:</strong> ${money(b.total_amount)}</p>
+      <p>${button(portalLink(origin, 'requests'), 'Review the request')}</p>`)
+  });
+  return true;
+}
+
+export async function sendCancelDeclinedEmail({ booking: b, to, note, by }) {
+  if (!emailConfigured() || !to) return false;
+  await send({
+    to,
+    subject: `Cancellation declined: ${b.id}`,
+    html: wrap(`<h3>Cancellation request declined</h3>
+      <p>Booking <strong>${escapeHtml(b.id)}</strong> (${escapeHtml(b.guest_name)}, ${escapeHtml(b.schedule_summary)}) stays active.</p>
+      <p>Reviewed by ${escapeHtml(by)}.${note ? `<br/><strong>Note:</strong> ${escapeHtml(note)}` : ''}</p>`)
+  });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Abandoned cart → one reminder with a personal code (promotional: needs address + unsubscribe)
+// ---------------------------------------------------------------------------
+export async function sendCartReminder({ cart: b, code, percent, expiresOn, origin }) {
+  const es = b.lang === 'es';
+  const unsubscribe = unsubscribeLink(origin, b);
+  const until = new Date(`${expiresOn}T12:00:00Z`).toLocaleDateString(es ? 'es-PR' : 'en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+  const text = es
+    ? { subject: `Termina tu reserva de Wheelz con ${percent}% de descuento`, title: 'Tu paseo te espera', hi: `Hola ${b.guest_name}, no terminaste tu reserva y todavía no se te ha cobrado nada.`, offer: `${percent}% de descuento con el código`, fine: `Válido hasta el ${until}, un solo uso, con este correo. Sujeto a disponibilidad.`, cta: 'Terminar mi reserva', ad: 'Este es un mensaje promocional de Wheelz.', stop: 'Cancelar suscripción' }
+    : { subject: `Finish your Wheelz booking and take ${percent}% off`, title: 'Your ride is waiting', hi: `Hi ${b.guest_name}, you didn't finish your booking, and you have not been charged.`, offer: `${percent}% off with code`, fine: `Valid through ${until}, one use, with this email address. Subject to availability.`, cta: 'Finish my booking', ad: 'This is a promotional email from Wheelz.', stop: 'Unsubscribe' };
+  await send({
+    to: b.guest_email,
+    replyTo: alertReplyTo(),
+    subject: text.subject,
+    headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+    html: wrap(`
+      <h2>${text.title}</h2>
+      <p>${escapeHtml(text.hi)}</p>
+      <p><strong>${escapeHtml(b.title)}</strong><br/>${escapeHtml(b.schedule_summary)}</p>
+      <div style="background:#FFF8E1;border:1px solid ${BRAND.yellow};border-radius:12px;padding:14px 16px;margin:16px 0">
+        ${text.offer} <strong style="font-size:18px">${escapeHtml(code)}</strong><br/>
+        <span style="font-size:12px;color:${BRAND.grey}">${escapeHtml(text.fine)}</span></div>
+      <p>${button(resumeLink(origin, b), text.cta)}</p>
+      <p style="font-size:11px;color:${BRAND.grey}">${text.ad} ${escapeHtml(process.env.BUSINESS_ADDRESS)}<br/>
+        <a href="${escapeHtml(unsubscribe)}" style="color:${BRAND.grey}">${text.stop}</a></p>`),
+    key: `cart-${b.id}-${code}`
+  });
 }

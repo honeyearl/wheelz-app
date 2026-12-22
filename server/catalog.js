@@ -6,7 +6,8 @@
 // Until an admin publishes a catalog, the defaults in shared/catalog.js apply.
 // ============================================================================
 import { supabase } from './clients.js';
-import { DEFAULT_OFFERINGS, sanitizeOfferings } from '../shared/catalog.js';
+import { todayInPR } from './partners.js';
+import { DEFAULT_OFFERINGS, sanitizeOfferings, operatorsOf } from '../shared/catalog.js';
 
 export const TAXES = {
   tax1: { name: 'Puerto Rico State IVU', ratePercent: 10.5 },
@@ -33,9 +34,19 @@ export async function getCatalog() {
 /** Validates and publishes a new catalog. Returns the saved offerings. */
 export async function publishCatalog(offerings, byEmail) {
   const clean = sanitizeOfferings(offerings);
+  const { offerings: before } = await getCatalog();
   const { error } = await supabase
     .from('catalog')
     .upsert({ id: 'live', offerings: clean, updated_at: new Date().toISOString(), updated_by: byEmail });
   if (error) throw new Error(`Could not save catalog: ${error.message}`);
+
+  // When an experience changes hands, its upcoming bookings move with it
+  for (const o of clean) {
+    const now = operatorsOf(o, clean);
+    const old = before.find((x) => x.id === o.id);
+    if (JSON.stringify(now) === JSON.stringify(old ? operatorsOf(old, before) : [])) continue;
+    const { error: moveError } = await supabase.from('bookings').update({ operator_codes: now }).eq('offering_id', o.id).gte('booking_date', todayInPR());
+    if (moveError) throw new Error(`Could not move bookings: ${moveError.message}`);
+  }
   return clean;
 }

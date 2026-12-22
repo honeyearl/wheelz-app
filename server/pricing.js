@@ -1,3 +1,4 @@
+import { rentalPrice, promoDiscount } from '../shared/pricing.js';
 import { TAXES, DAILY_LAUNCH_TIMES, RENTAL_HOURS } from './catalog.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,25 +43,15 @@ function toUtcMs(dateStr, timeStr) {
   return Date.UTC(y, mo - 1, d) + parseTimeToMinutes(timeStr) * 60000;
 }
 
-// Same rules as calculateScooterRentalQuote() in the front-end.
-function rentalUnitPrice(offering, pickupDate, pickupTime, dropoffDate, dropoffTime) {
-  const diffMs = toUtcMs(dropoffDate, dropoffTime) - toUtcMs(pickupDate, pickupTime);
-  if (!(diffMs > 0)) throw new BookingError('Drop-off must be after pickup');
-  const totalHours = Math.round((diffMs / 3600000) * 10) / 10;
-  if (totalHours < 24) return Math.max(1, Math.ceil(totalHours)) * offering.hourlyRate;
-  const extraMs = diffMs - 24 * 3600000;
-  const extraDays = extraMs > 0 ? Math.ceil(extraMs / (24 * 3600000)) : 0;
-  return offering.firstDayRate + extraDays * offering.additionalDayRate;
-}
-
 /**
  * Validates the customer's selection and returns a fully server-priced booking.
  * Only the selection (offering, dates, times, quantity) comes from the browser;
  * `offerings` is the live catalog loaded on the server (see getCatalog()).
+ * `promo` is an already-validated promo code (see server/promos.js) or null.
  */
-export function buildQuote(input, offerings) {
+export function buildQuote(input, offerings, promo = null) {
   const offering = offerings.find((o) => o.id === input.offeringId);
-  if (!offering) throw new BookingError('Unknown experience');
+  if (!offering || offering.mode === 'track_only') throw new BookingError('Unknown experience');
 
   const quantity = Number(input.quantity);
   if (!Number.isInteger(quantity) || quantity < 1) throw new BookingError('Invalid quantity');
@@ -72,6 +63,7 @@ export function buildQuote(input, offerings) {
     dropoff_date: null, dropoff_time: null
   };
   let baseSubtotal;
+  let rental = null;
   let scheduleSummary;
 
   switch (offering.type) {
@@ -104,8 +96,9 @@ export function buildQuote(input, offerings) {
       schedule.booking_time = requireTime(input.pickupTime, RENTAL_HOURS, 'pickup time');
       schedule.dropoff_date = requireDate(input.dropoffDate, 'drop-off date');
       schedule.dropoff_time = requireTime(input.dropoffTime, RENTAL_HOURS, 'drop-off time');
-      const unit = rentalUnitPrice(offering, schedule.booking_date, schedule.booking_time, schedule.dropoff_date, schedule.dropoff_time);
-      baseSubtotal = unit * quantity;
+      rental = rentalPrice(offering, toUtcMs(schedule.dropoff_date, schedule.dropoff_time) - toUtcMs(schedule.booking_date, schedule.booking_time));
+      if (!rental) throw new BookingError('Drop-off must be after pickup');
+      baseSubtotal = rental.unit * quantity;
       scheduleSummary = `${schedule.booking_date} ${schedule.booking_time} → ${schedule.dropoff_date} ${schedule.dropoff_time}`;
       break;
     }
@@ -114,6 +107,13 @@ export function buildQuote(input, offerings) {
   }
 
   baseSubtotal = round2(baseSubtotal);
+  let discountAmount = 0;
+  if (promo) {
+    const { amount, error } = promoDiscount(promo, { offeringId: offering.id, subtotal: baseSubtotal, quantity, rental });
+    if (error) throw new BookingError(error);
+    discountAmount = amount;
+    baseSubtotal = round2(baseSubtotal - amount); // taxes and commissions are on the discounted price
+  }
   const tax1Amount = round2((baseSubtotal * TAXES.tax1.ratePercent) / 100);
   const tax2Amount = round2((baseSubtotal * TAXES.tax2.ratePercent) / 100);
   const fees = offering.fees
@@ -122,6 +122,7 @@ export function buildQuote(input, offerings) {
   const refundableTotal = round2(fees.filter((f) => f.refundable).reduce((s, f) => s + f.amount, 0));
   const nonRefundableTotal = round2(fees.filter((f) => !f.refundable).reduce((s, f) => s + f.amount, 0));
   const totalAmount = round2(baseSubtotal + tax1Amount + tax2Amount + refundableTotal + nonRefundableTotal);
+  if (promo && totalAmount < 0.5) throw new BookingError('This code makes the booking free. Contact us to reserve it.');
   if (totalAmount < 0.5) throw new BookingError('This experience is not available for online booking yet');
 
   return {
@@ -132,6 +133,7 @@ export function buildQuote(input, offerings) {
     scheduleSummary,
     schedule,
     baseSubtotal,
+    discountAmount,
     tax1Amount,
     tax2Amount,
     taxAmount: round2(tax1Amount + tax2Amount),

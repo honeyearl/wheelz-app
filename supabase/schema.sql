@@ -201,3 +201,85 @@ alter table public.bookings add constraint bookings_payment_status_check
 alter table public.bookings add column if not exists booked_device   text;  -- e.g. "iPhone • Safari"
 alter table public.bookings add column if not exists booked_location text;  -- e.g. "San Juan, PR" (no IP address is stored)
 create index if not exists bookings_created_idx on public.bookings (created_at desc);
+
+-- ============================================================================
+-- OPERATORS, PROMO CODES, CARTS, FLEET (safe to re-run)
+-- ============================================================================
+
+-- Companies that run some of the experiences. Their people sign in and see only their own bookings.
+create table if not exists public.operators (
+  code        text primary key check (code ~ '^[a-z0-9-]{2,30}$'),
+  created_at  timestamptz not null default now(),
+  name        text not null,
+  emails      text[] not null default '{}',
+  active      boolean not null default true
+);
+insert into public.operators (code, name) values ('moisty', 'Moisty'), ('mariah', 'Mariah') on conflict (code) do nothing;
+
+-- Which operator(s) serve a booking. Empty = Wheelz only.
+alter table public.bookings add column if not exists operator_codes text[] not null default '{}';
+alter table public.change_requests add column if not exists operator_code text;
+
+-- Promo codes. kind: percent (% off), amount ($ off the booking), hourly ($ off each rental hour)
+create table if not exists public.promo_codes (
+  code          text primary key check (code ~ '^[A-Z0-9-]{3,30}$'),
+  created_at    timestamptz not null default now(),
+  created_by    text,
+  kind          text not null check (kind in ('percent','amount','hourly')),
+  value         numeric(10,2) not null check (value > 0),
+  expires_on    date,                          -- last day it works (Puerto Rico time); empty = no end
+  max_uses      integer check (max_uses > 0),  -- empty = unlimited
+  offering_ids  text[] not null default '{}',  -- empty = every experience
+  guest_email   text,                          -- set on one-person codes from cart reminders
+  active        boolean not null default true
+);
+alter table public.bookings add column if not exists promo_code      text;
+alter table public.bookings add column if not exists discount_amount numeric(10,2) not null default 0;  -- already taken off base_subtotal
+create index if not exists bookings_promo_idx on public.bookings (promo_code);
+
+-- Cancellations: who asked, why
+alter table public.bookings add column if not exists cancel_reason       text;
+alter table public.bookings add column if not exists cancel_requested_by text;
+alter table public.bookings add column if not exists cancel_requested_at timestamptz;
+alter table public.bookings add column if not exists cancel_request_note text;
+
+-- Abandoned carts: one reminder each, never to people who opted out
+alter table public.bookings add column if not exists cart_reminder_sent_at timestamptz;
+create table if not exists public.email_optouts (
+  email       text primary key,
+  created_at  timestamptz not null default now()
+);
+
+-- Scooters and their maintenance history
+create table if not exists public.fleet (
+  id               text primary key,             -- number on the scooter, e.g. C80-01
+  created_at       timestamptz not null default now(),
+  model            text not null default 'Segway C80',
+  color            text,
+  rear_seat        boolean not null default false,
+  location         text,
+  operator_code    text references public.operators(code),  -- who has it now; empty = Wheelz
+  status           text not null default 'available' check (status in ('available','maintenance','retired')),
+  plate            text,                          -- plate or serial number
+  next_service_on  date,
+  notes            text
+);
+create table if not exists public.fleet_log (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  scooter_id  text not null references public.fleet(id) on delete cascade,
+  done_on     date not null,
+  kind        text not null,
+  note        text,
+  cost        numeric(10,2) not null default 0,
+  logged_by   text
+);
+create index if not exists fleet_log_scooter_idx on public.fleet_log (scooter_id, done_on desc);
+
+alter table public.operators     enable row level security;
+alter table public.promo_codes   enable row level security;
+alter table public.email_optouts enable row level security;
+alter table public.fleet         enable row level security;
+alter table public.fleet_log     enable row level security;
+grant select, insert, update, delete on table public.operators, public.promo_codes, public.email_optouts, public.fleet, public.fleet_log to service_role;
+notify pgrst, 'reload schema';

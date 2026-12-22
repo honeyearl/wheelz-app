@@ -45,7 +45,7 @@ charge.refunded
 
 ---
 
-## Part 2: Your settings (all 14)
+## Part 2: Your settings (all 16)
 
 Fill these into `.env.local`, then make `.env` an identical copy (Part 4 shows how). Later you'll add the same names and values in Vercel.
 
@@ -64,6 +64,8 @@ Fill these into `.env.local`, then make `.env` an identical copy (Part 4 shows h
 | `ADMIN_EMAILS` | admins, comma-separated, no spaces | Your choice |
 | `OPERATOR_ALLOWED_EMAILS` | other staff, comma-separated, no spaces | Your choice |
 | `PUBLIC_SITE_URL` | `https://yourdomain.com` (on your Mac: `http://localhost:3000`) | Your website address |
+| `CRON_SECRET` | any long random text. To make one, run `openssl rand -hex 32` in Terminal | You make it up. Needed on Vercel only. It lets Wheelz check for missed payments and send cart reminders every 15 minutes. |
+| `BUSINESS_ADDRESS` | your mailing address (street, PO box or registered mailbox) | Shown at the bottom of cart reminder emails, as US law requires. No reminders are sent until this is set. |
 | `CASH_PAYMENTS` | leave it out (cash on), or `off` | Optional |
 
 Rules:
@@ -154,6 +156,8 @@ Do these in order. Each line says what you should see.
 | 13 | Refund part of a test payment in Stripe (e.g. $10), then refund the rest | First a "Refund issued" email, then a "canceled and refunded" email |
 | 14 | Operator Portal → Bookings → type part of a name or phone in the search box | Matching bookings appear, including canceled and refunded ones |
 | 15 | Operator Portal → Bookings → **Day**, then **Week** | Today's departures grouped by time, then the week at a glance |
+| 16 | Create a promo code, then use it in a booking | The discount shows before taxes, and the emails show it too |
+| 17 | Cancel a paid test booking from the portal with a full refund | Stripe shows the refund, and the guest gets a "canceled" email |
 
 If something fails, see Part 10.
 
@@ -174,7 +178,7 @@ If something fails, see Part 10.
 2. **Your account** → payload style **Snapshot**. This matters: Wheelz needs Snapshot, not Thin. Leave the API version at its default.
 3. Select events: search for and tick all 4 (`payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `charge.refunded`). Continue.
 4. Destination type: **Webhook endpoint** → Continue.
-5. Endpoint URL: `https://YOUR-DOMAIN/api/webhooks/stripe` → Create.
+5. Endpoint URL: `https://YOUR-DOMAIN/api/webhooks/stripe` → Create. Use the address where the **booking site** opens (for Wheelz: `https://book.descubrecatano.com/api/webhooks/stripe`), not your main website.
 6. On the webhook page, click **Reveal** under Signing secret, copy the `whsec_...` value, and paste it into Vercel as `STRIPE_WEBHOOK_SECRET`.
 
 ### 6c. Supabase sign-in addresses
@@ -221,12 +225,18 @@ You only edit 3 settings: `STRIPE_SECRET_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY` and
 
 - **Check-in:** scan the guest's QR code. It opens their booking in the portal. Compare the ID photo, then tap **Mark ID verified at dock**. Use **Sign a rider here** for anyone without a signed waiver.
 - **Cash:** at check-in, tap **Collect $X cash** → **Yes, mark paid** (the guest is emailed a receipt). For a no-show, tap **No-show / cancel**. To turn cash off, set `CASH_PAYMENTS=off` in Vercel and redeploy.
-- **Refunds:** do them in Stripe → Payments → Refund. Wheelz updates automatically, including partner commission, and emails the guest. A full refund emails "canceled and refunded". A partial refund (for example, returning the $100 deposit after a rental) emails "Refund issued" and keeps the booking active.
-- **Find a booking:** Operator Portal → Bookings → type a name, email, phone, booking ID or partner code in the search box. Search also covers canceled and refunded bookings. The filter buttons switch between Upcoming, Past, Canceled & refunded, and All.
+- **Cancel a paid booking:** Operator Portal → Bookings → **⋯** → **Cancel & refund**. Pick a full refund, a refund that keeps the non-refundable fees, or no refund. The guest is emailed and the seats open up. Operators see **Request cancellation** instead, and an admin decides under **Approvals**.
+- **Return a deposit:** do it in Stripe → Payments → Refund, with the deposit amount. Wheelz updates by itself, emails the guest and keeps the booking active.
+- **Promo codes (admins):** Operator Portal → Promo codes → **+ New code**. Choose percent off, dollars off, or dollars off each rental hour. You can limit it to some experiences, set a last day and set a maximum number of uses. **Turn off** stops a code right away.
+- **Abandoned carts:** Operator Portal → Carts lists guests who reached payment but didn't pay. Each gets one reminder email with a personal, single-use 10% code that lasts 7 days.
+- **Scooters:** Operator Portal → Scooters. Admins add scooters and set the location, color, rear seat and who has them. Anyone can open **Maintenance** and add work done, cost and the next service date. **Download Excel** saves the full list and maintenance history.
+- **Operators (Moisty, Mariah):** Operator Portal → Operators → **Edit** → enter their sign-in emails. Then under **Pricing & Offerings**, set **Operated by** on each experience and publish. They see only their own bookings, carts, scooters and reports. Do **not** add their emails to `OPERATOR_ALLOWED_EMAILS` or `OPERATOR_ALERT_EMAIL`: those lists see everything.
+- **Missing a card payment?** Operator Portal → Bookings → **Check Stripe**. It finds payments from the last 30 days that Stripe took but Wheelz missed, and sends the emails.
+- **Find a booking:** Operator Portal → Bookings → type a name, email, phone, booking ID or partner code in the search box. Search also covers canceled bookings.
 - **Manifest:** Operator Portal → Bookings → **Day** shows each departure (time, experience, guests vs. capacity, who still owes cash or waivers) with a **Check-in** button. **Print manifest** prints a checklist. **Week** shows seven days at a glance; tap a day to open it. Rentals appear twice: at pickup and at return.
 - **Booking details:** each booking shows when it was booked (Puerto Rico time), the device (for example "iPhone • Safari") and the approximate city. The city comes from Vercel and is only shown for bookings made on the live site, not on your Mac. No IP address is stored.
 - **Staff:** add or remove people by editing `ADMIN_EMAILS` / `OPERATOR_ALLOWED_EMAILS` in Vercel, then redeploy. Admins can do everything; operators can view, check in and suggest changes.
-- **Prices and offerings:** Operator Portal → Pricing & Offerings. Admins publish; operators' suggestions go to admins for approval.
+- **Prices and offerings:** Operator Portal → Pricing & Offerings. On rentals, tick the rates you want to offer (first hour, hourly, 24 hours, extra day) and untick the rest. Admins publish; operators' suggestions go to admins for approval.
 - **Partners:** Operator Portal → Partners (admins only). Each partner gets a link (`/?ref=CODE`) and a code; the default is 10% of the experience price. Each month, pay the "Owed now" amount, then click **Record payment**. Collect a W-9 from each partner.
 - **Reports:** Operator Portal → Reports. Pick a date range, then **Download Excel** (summary with formulas, plus every booking) or **Download PDF** (choose "Save as PDF").
 
@@ -237,7 +247,7 @@ You only edit 3 settings: `STRIPE_SECRET_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY` and
 | Problem | Fix |
 |---|---|
 | Blank white page | A `VITE_` setting is wrong (often pasted as a link). Fix it in `.env.local`, run `cp .env.local .env`, then restart. |
-| Card booking stuck on "processing," no emails | The listener (window 1) isn't running, or `STRIPE_WEBHOOK_SECRET` doesn't match. Online: check Stripe → Webhooks for errors. |
+| Card booking stuck on "processing," no emails | The listener (window 1) isn't running, or `STRIPE_WEBHOOK_SECRET` doesn't match. Online: Stripe → Webhooks shows the errors. A **404** means the address is wrong (see 6b, step 5). After fixing it, click **Check Stripe** in the portal. |
 | Window 1 shows `[400]` | The `whsec_` in `.env` isn't the one window 1 printed. Copy it again, run `cp .env.local .env`, then restart. |
 | Staff sign-in email never arrives | The email isn't in `ADMIN_EMAILS` or `OPERATOR_ALLOWED_EMAILS`, or `.env` is out of date (run `cp .env.local .env`, then restart). |
 | Emails "Delivered" in Resend but late or missing | The recipient's spam filter is holding them. kreschpr.com uses Proofpoint: check its quarantine digest, and ask the email admin to add your sending domain to the safe-sender list. Test with a Gmail address to compare. |

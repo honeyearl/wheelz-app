@@ -96,7 +96,14 @@ export const DEFAULT_OFFERINGS = [
 // ---------------------------------------------------------------------------
 export const OFFERING_TYPES = ['fixed_slot_activity', 'multi_leg_bundle', 'duration_rental', 'open_day_pass'];
 const TEXT_FIELDS = ['titleEn', 'titleEs', 'durationEn', 'durationEs', 'meetingPoint', 'highlightEn', 'highlightEs', 'badgeEn', 'badgeEs', 'tagPattern'];
-const NUMBER_FIELDS = ['pricePerGuest', 'maxCapacityPerSlot', 'hourlyRate', 'firstDayRate', 'additionalDayRate', 'maxFleetCount'];
+const NUMBER_FIELDS = ['pricePerGuest', 'maxCapacityPerSlot', 'firstHourRate', 'hourlyRate', 'firstDayRate', 'additionalDayRate', 'maxFleetCount'];
+// Rental rate switches and what they are when an older offering doesn't have them
+export const RATE_SWITCHES = { firstHourOn: false, hourlyOn: true, firstDayOn: true, additionalDayOn: true, dayCapOn: false };
+const RATE_OF = { firstHourOn: ['firstHourRate', 'first-hour price'], hourlyOn: ['hourlyRate', 'hourly rate'], firstDayOn: ['firstDayRate', '24-hour price'], additionalDayOn: ['additionalDayRate', 'extra-day price'] };
+const isOn = (o, k) => (typeof o?.[k] === 'boolean' ? o[k] : RATE_SWITCHES[k]);
+// Who runs it: own = we book and serve, book_only = we book and take payment, an operator serves it,
+//              track_only = booked elsewhere; hidden from customers
+export const OFFERING_MODES = { own: 'We book and serve', book_only: 'We book, operator serves', track_only: 'Booked elsewhere (hidden from customers)' };
 const ID_RE = /^[a-z0-9-]{1,60}$/;
 const GRADIENT_RE = /^[#0-9a-zA-Z(),.%\s-]{0,200}$/;
 
@@ -125,6 +132,13 @@ export function sanitizeOfferings(input) {
     for (const f of NUMBER_FIELDS) clean[f] = num(o[f]);
     if (!clean.titleEn) throw invalid(`Offering ${id} needs an English title`);
     clean.titleEs = clean.titleEs || clean.titleEn;
+    if (o.type === 'duration_rental') {
+      for (const k of Object.keys(RATE_SWITCHES)) clean[k] = isOn(o, k);
+      if (!clean.hourlyOn && !clean.firstDayOn) throw invalid(`${clean.titleEn}: turn on the hourly rate or the 24-hour price`);
+      for (const [k, [rate, label]] of Object.entries(RATE_OF)) if (clean[k] && !clean[rate]) throw invalid(`${clean.titleEn}: enter the ${label} or turn it off`);
+    }
+    clean.operatorCode = /^[a-z0-9-]{2,30}$/.test(o.operatorCode || '') ? o.operatorCode : '';
+    clean.mode = Object.hasOwn(OFFERING_MODES, o.mode) ? o.mode : 'own';
     clean.visualGradient = GRADIENT_RE.test(o.visualGradient || '') ? o.visualGradient : '';
     clean.fees = (Array.isArray(o.fees) ? o.fees : []).slice(0, 10).map((f, j) => ({
       id: ID_RE.test(String(f?.id || '')) ? f.id : `fee-${id}-${j + 1}`,
@@ -141,12 +155,12 @@ export function sanitizeOfferings(input) {
 // Human-readable summary of what changed between two catalogs
 // ---------------------------------------------------------------------------
 const LABELS = {
-  pricePerGuest: 'price / guest', maxCapacityPerSlot: 'spots / slot', hourlyRate: 'hourly rate',
+  pricePerGuest: 'price / guest', maxCapacityPerSlot: 'spots / slot', firstHourRate: 'first-hour rate', hourlyRate: 'hourly rate',
   firstDayRate: 'day-1 rate', additionalDayRate: 'extra-day rate', maxFleetCount: 'fleet size',
   titleEn: 'title (EN)', titleEs: 'title (ES)', highlightEn: 'description (EN)', highlightEs: 'description (ES)',
   meetingPoint: 'meeting point'
 };
-const MONEY = new Set(['pricePerGuest', 'hourlyRate', 'firstDayRate', 'additionalDayRate']);
+const MONEY = new Set(['pricePerGuest', 'firstHourRate', 'hourlyRate', 'firstDayRate', 'additionalDayRate']);
 const show = (k, v) => (MONEY.has(k) ? `$${Number(v || 0).toFixed(2)}` : `"${v ?? ''}"`);
 
 export function describeCatalogChanges(before = [], after = []) {
@@ -164,6 +178,12 @@ export function describeCatalogChanges(before = [], after = []) {
         lines.push(`${o.titleEn}: ${LABELS[k]} ${show(k, old[k])} → ${show(k, o[k])}`);
       }
     }
+    if (o.type === 'duration_rental') {
+      const names = { firstHourOn: 'first-hour rate', hourlyOn: 'hourly rate', firstDayOn: 'day-1 rate', additionalDayOn: 'extra-day rate', dayCapOn: 'day-price cap' };
+      for (const k of Object.keys(names)) if (isOn(old, k) !== isOn(o, k)) lines.push(`${o.titleEn}: ${names[k]} turned ${isOn(o, k) ? 'on' : 'off'}`);
+    }
+    if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Wheelz'} → ${o.operatorCode || 'Wheelz'}`);
+    if ((old.mode || 'own') !== (o.mode || 'own')) lines.push(`${o.titleEn}: ${OFFERING_MODES[old.mode || 'own']} → ${OFFERING_MODES[o.mode || 'own']}`);
     const feeKey = (f) => `${f.name}|${f.amount}|${f.refundable}|${f.active}`;
     const oldFees = (old.fees || []).map(feeKey).join(',');
     const newFees = (o.fees || []).map(feeKey).join(',');
@@ -174,4 +194,25 @@ export function describeCatalogChanges(before = [], after = []) {
   }
   for (const o of before) if (!next.has(o.id)) lines.push(`Removed offering: ${o.titleEn}`);
   return lines;
+}
+
+// ---------------------------------------------------------------------------
+// Operator separation
+// ---------------------------------------------------------------------------
+/** Operators that serve an offering. The combo tour belongs to whoever runs either leg. */
+export function operatorsOf(offering, offerings) {
+  const legs = offering.type === 'multi_leg_bundle' ? offerings.filter((o) => o.id === 'tour-catano' || o.id === 'tour-osj') : [];
+  return [...new Set([offering, ...legs].map((o) => o.operatorCode).filter(Boolean))];
+}
+
+/** Puts one operator's proposed offerings into the full live catalog without touching anyone else's. */
+export function mergeOperatorOfferings(live, proposed, code) {
+  const mine = new Map(proposed.map((o) => [o.id, o]));
+  const taken = new Set(live.filter((o) => o.operatorCode !== code).map((o) => o.id));
+  const merged = live
+    .filter((o) => o.operatorCode !== code || mine.has(o.id))
+    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode } : o));
+  const existing = new Set(live.map((o) => o.id));
+  for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only' });
+  return merged;
 }

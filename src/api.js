@@ -40,3 +40,7 @@ export async function fetchPortal(accessToken) {
 export const portalAction = (accessToken, action, payload = {}) => call('/api/operator', json({ action, ...payload }, accessToken));
 
 export const checkPartnerCode = (code) => call(`/api/partners?code=${encodeURIComponent(code)}`);
+
+export const checkPromoCode = (code) => call(`/api/promos?code=${encodeURIComponent(code)}`);
+
+export const fetchCart = (id, token) => call(`/api/carts?id=${encodeURIComponent(id)}&t=${encodeURIComponent(token)}`);

@@ -1,8 +1,10 @@
 import { supabase } from './clients.js';
 
-// Two levels of portal access, both comma-separated and case-insensitive:
-//   ADMIN_EMAILS            → see everything, publish price/offering changes, approve requests
-//   OPERATOR_ALLOWED_EMAILS → see bookings + waivers, verify riders, SUGGEST changes for approval
+// Who can sign in to the portal, and what they see:
+//   ADMIN_EMAILS (env)            → everything, full control
+//   Operators tab (operators table) → ONLY that operator's bookings, carts, scooters and offerings
+//   OPERATOR_ALLOWED_EMAILS (env)  → Wheelz staff: see everything, SUGGEST changes for approval
+// An email listed in both the Operators tab and OPERATOR_ALLOWED_EMAILS gets the limited view.
 const list = (name) =>
   (process.env[name] || '')
     .split(',')
@@ -11,25 +13,40 @@ const list = (name) =>
 
 export const adminEmails = () => list('ADMIN_EMAILS');
 
-export function roleFor(email) {
-  const e = String(email || '').trim().toLowerCase();
-  if (!e) return null;
-  if (adminEmails().includes(e)) return 'admin';
-  if (list('OPERATOR_ALLOWED_EMAILS').includes(e)) return 'operator';
-  return null;
+/** True when a query failed only because supabase/schema.sql hasn't been re-run yet. */
+export const isMissingTable = (error) => ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(error?.code);
+
+/** { email, role: 'admin' | 'operator', operatorCode, operatorName } or null. operatorCode null = sees everything. */
+export async function accessFor(rawEmail) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!email) return null;
+  if (adminEmails().includes(email)) return { email, role: 'admin', operatorCode: null, operatorName: null };
+
+  const { data, error } = await supabase.from('operators').select('code, name, active').contains('emails', [email]).limit(1).maybeSingle();
+  if (error && !isMissingTable(error)) throw new Error(`Operator lookup failed: ${error.message}`); // never fall through to full access
+  if (data) return data.active ? { email, role: 'operator', operatorCode: data.code, operatorName: data.name } : null;
+
+  return list('OPERATOR_ALLOWED_EMAILS').includes(email) ? { email, role: 'operator', operatorCode: null, operatorName: null } : null;
 }
 
-export const isOperatorEmail = (email) => roleFor(email) !== null;
-
-/** Returns { email, role } for the signed-in portal user, or null if missing/invalid/not allow-listed. */
+/** The signed-in portal user (see accessFor), or null if missing, invalid or not allow-listed. */
 export async function operatorFromRequest(request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!token) return null;
   const { data, error } = await supabase.auth.getUser(token);
-  const email = data?.user?.email?.toLowerCase();
-  const role = roleFor(email);
-  if (error || !role) return null;
-  return { email, role };
+  if (error) return null;
+  return accessFor(data?.user?.email);
+}
+
+/** Active operators' alert addresses: { code: [emails] } */
+export async function operatorEmails(codes = []) {
+  if (!codes?.length) return {};
+  const { data, error } = await supabase.from('operators').select('code, emails').in('code', codes).eq('active', true);
+  if (error) {
+    console.error('Operator email lookup failed:', error.message);
+    return {};
+  }
+  return Object.fromEntries(data.map((o) => [o.code, o.emails || []]));
 }
 
 /**
