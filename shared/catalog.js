@@ -139,6 +139,7 @@ export function sanitizeOfferings(input) {
     }
     clean.operatorCode = /^[a-z0-9-]{2,30}$/.test(o.operatorCode || '') ? o.operatorCode : '';
     clean.mode = Object.hasOwn(OFFERING_MODES, o.mode) ? o.mode : 'own';
+    clean.taxable = o.taxable !== false; // taxes are charged unless switched off
     clean.visualGradient = GRADIENT_RE.test(o.visualGradient || '') ? o.visualGradient : '';
     clean.fees = (Array.isArray(o.fees) ? o.fees : []).slice(0, 10).map((f, j) => ({
       id: ID_RE.test(String(f?.id || '')) ? f.id : `fee-${id}-${j + 1}`,
@@ -184,6 +185,7 @@ export function describeCatalogChanges(before = [], after = []) {
     }
     if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Wheelz'} → ${o.operatorCode || 'Wheelz'}`);
     if ((old.mode || 'own') !== (o.mode || 'own')) lines.push(`${o.titleEn}: ${OFFERING_MODES[old.mode || 'own']} → ${OFFERING_MODES[o.mode || 'own']}`);
+    if ((old.taxable !== false) !== (o.taxable !== false)) lines.push(`${o.titleEn}: taxes turned ${o.taxable !== false ? 'on' : 'off'}`);
     const feeKey = (f) => `${f.name}|${f.amount}|${f.refundable}|${f.active}`;
     const oldFees = (old.fees || []).map(feeKey).join(',');
     const newFees = (o.fees || []).map(feeKey).join(',');
@@ -211,8 +213,8 @@ export function mergeOperatorOfferings(live, proposed, code) {
   const taken = new Set(live.filter((o) => o.operatorCode !== code).map((o) => o.id));
   const merged = live
     .filter((o) => o.operatorCode !== code || mine.has(o.id))
-    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode } : o));
+    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode, taxable: o.taxable !== false } : o));
   const existing = new Set(live.map((o) => o.id));
-  for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only' });
+  for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only', taxable: true });
   return merged;
 }

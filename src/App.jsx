@@ -838,8 +838,9 @@ function WheelzBookingWidget({
       };
     }
 
-    const t1Rate = config.tax1?.enabled ? Number(config.tax1.ratePercent || 0) : 0;
-    const t2Rate = config.tax2?.enabled ? Number(config.tax2.ratePercent || 0) : 0;
+    const taxable = selectedOffering?.taxable !== false;
+    const t1Rate = taxable && config.tax1?.enabled ? Number(config.tax1.ratePercent || 0) : 0;
+    const t2Rate = taxable && config.tax2?.enabled ? Number(config.tax2.ratePercent || 0) : 0;
     const combinedTaxRate = Number((t1Rate + t2Rate).toFixed(3));
 
     const activeFees = (selectedOffering.fees || [])

@@ -59,6 +59,13 @@ async function alertStaff(b, { subject, html, key }) {
   await Promise.all(groups.filter(([to]) => to.length).map(([to, k]) => send({ to, subject, html, key: k })));
 }
 
+/** Tax lines, left out when the offering has taxes switched off. */
+const taxRows = (b) =>
+  [['PR State IVU (10.5%)', b.tax1_amount], ['Municipal IVU (1%)', b.tax2_amount]]
+    .filter(([, amount]) => Number(amount) > 0)
+    .map(([name, amount]) => `<tr><td>${name}</td><td align="right">${money(amount)}</td></tr>`)
+    .join('');
+
 const receiptRows = (b) => {
   const discount = Number(b.discount_amount || 0);
   return `${discount > 0
@@ -97,8 +104,7 @@ function customerHtml(b, origin) {
     <h3>Receipt</h3>
     <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:14px">
       ${receiptRows(b)}
-      <tr><td>PR State IVU (10.5%)</td><td align="right">${money(b.tax1_amount)}</td></tr>
-      <tr><td>Municipal IVU (1%)</td><td align="right">${money(b.tax2_amount)}</td></tr>
+      ${taxRows(b)}
       ${fees}
       <tr><td style="border-top:1px solid #ccc"><strong>${b.payment_status === 'cash_due' ? 'Total due in cash at check-in' : 'Total paid'}</strong></td>
           <td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
@@ -277,8 +283,7 @@ export async function sendCashReceipt(b) {
       <table width="100%" cellpadding="4" style="border-collapse:collapse;font-size:14px">
         <tr><td colspan="2"><strong>${escapeHtml(b.title)}</strong> (${escapeHtml(b.schedule_summary)})</td></tr>
         ${receiptRows(b)}
-        <tr><td>PR State IVU (10.5%)</td><td align="right">${money(b.tax1_amount)}</td></tr>
-        <tr><td>Municipal IVU (1%)</td><td align="right">${money(b.tax2_amount)}</td></tr>
+        ${taxRows(b)}
         ${(b.fees || []).map((f) => `<tr><td>${escapeHtml(f.name)}</td><td align="right">${money(f.amount)}</td></tr>`).join('')}
         <tr><td style="border-top:1px solid #ccc"><strong>Total paid (cash)</strong></td><td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
       </table>
