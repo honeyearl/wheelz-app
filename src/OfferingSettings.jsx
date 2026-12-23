@@ -69,6 +69,10 @@ export function ServiceSettings({ offering: o, operators, onChange }) {
           {Object.entries(OFFERING_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </div>
+      <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium cursor-pointer">
+        <input type="checkbox" checked={o.taxable !== false} onChange={(e) => onChange({ taxable: e.target.checked })} className="accent-[#3D3D40]" />
+        Charge taxes
+      </label>
     </div>
   );
 }

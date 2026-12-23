@@ -114,8 +114,9 @@ export function buildQuote(input, offerings, promo = null) {
     discountAmount = amount;
     baseSubtotal = round2(baseSubtotal - amount); // taxes and commissions are on the discounted price
   }
-  const tax1Amount = round2((baseSubtotal * TAXES.tax1.ratePercent) / 100);
-  const tax2Amount = round2((baseSubtotal * TAXES.tax2.ratePercent) / 100);
+  const taxable = offering.taxable !== false;
+  const tax1Amount = taxable ? round2((baseSubtotal * TAXES.tax1.ratePercent) / 100) : 0;
+  const tax2Amount = taxable ? round2((baseSubtotal * TAXES.tax2.ratePercent) / 100) : 0;
   const fees = offering.fees
     .filter((f) => f.active && f.amount > 0)
     .map(({ id, name, amount, refundable }) => ({ id, name, amount: round2(amount), refundable }));
