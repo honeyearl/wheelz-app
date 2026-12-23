@@ -43,6 +43,11 @@ export async function assertCapacity(offeringId, quote) {
     if (taken + quantity > offering.maxCapacityPerSlot) throw new BookingError('That time slot is sold out', 409);
   }
 
+  if (offering.type === 'open_day_pass') {
+    const taken = await seatsTaken(offeringId, schedule.booking_date, schedule.booking_time);
+    if (taken + quantity > offering.maxCapacityPerSlot) throw new BookingError('That date is sold out', 409);
+  }
+
   if (offering.type === 'multi_leg_bundle') {
     const leg1 = await seatsTaken('tour-catano', schedule.leg1_date, schedule.leg1_time);
     const leg2 = await seatsTaken('tour-osj', schedule.leg2_date, schedule.leg2_time);
