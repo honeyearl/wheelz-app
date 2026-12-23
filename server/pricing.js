@@ -102,6 +102,14 @@ export function buildQuote(input, offerings, promo = null) {
       scheduleSummary = `${schedule.booking_date} ${schedule.booking_time} → ${schedule.dropoff_date} ${schedule.dropoff_time}`;
       break;
     }
+    case 'open_day_pass': {
+      if (quantity > offering.maxCapacityPerSlot) throw new BookingError('Not enough spots available');
+      schedule.booking_date = requireDate(input.date, 'date');
+      schedule.booking_time = 'Anytime';
+      baseSubtotal = offering.pricePerGuest * quantity;
+      scheduleSummary = `${schedule.booking_date} • ${lang === 'es' ? 'Entrada Flexible' : 'Anytime Day Entry'}`;
+      break;
+    }
     default:
       throw new BookingError('This experience cannot be booked online yet');
   }

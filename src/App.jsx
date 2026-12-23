@@ -701,7 +701,7 @@ function WheelzBookingWidget({
 
   const [singleDate, setSingleDate] = useState(saved(resume?.date));
   const [singleTime, setSingleTime] = useState(config.dailyLaunchTimes.includes(resume?.time) ? resume.time : config.dailyLaunchTimes[0]);
-  const [passDate, setPassDate] = useState(todayKey);
+  const [passDate, setPassDate] = useState(saved(resume?.date));
   const [leg1Date, setLeg1Date] = useState(saved(resume?.leg1Date));
   const [leg1Time, setLeg1Time] = useState(resume?.leg1Time || '10:00 AM');
   const [leg2Date, setLeg2Date] = useState(saved(resume?.leg2Date));
