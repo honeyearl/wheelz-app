@@ -6,6 +6,7 @@ import { supabase } from '../server/clients.js';
 import { catchMissedPayments } from '../server/payments.js';
 import { sendCartReminders } from '../server/carts.js';
 import { siteOrigin } from '../server/links.js';
+import { isMissingTable } from '../server/operators.js';
 
 const GAP = 10 * 60000;
 
@@ -19,16 +20,32 @@ async function takeTurn() {
   return !exists;
 }
 
+/** Runs one step. A failure is logged and reported, and never stops the other step. */
+const run = (step) =>
+  step.catch((err) => {
+    console.error('/api/cron error:', err);
+    return { failed: isMissingTable(err) ? 'database needs an update' : 'error', detail: String(err?.message || err).slice(0, 140) };
+  });
+
 export async function GET(request) {
   if (process.env.VERCEL_ENV === 'preview') return Response.json({ ok: true, skipped: 'preview' }); // only the live site sends reminders
   const origin = siteOrigin(request);
   try {
     if (!(await takeTurn())) return Response.json({ ok: true, skipped: 'ran recently' });
-    const payments = await catchMissedPayments(origin);
-    const reminders = await sendCartReminders(origin);
-    const note = reminders.skipped || `${reminders.sent} sent`;
+    const payments = await run(catchMissedPayments(origin));
+    const reminders = await run(sendCartReminders(origin));
+    // The Carts tab shows this note to admins
+    const note = [
+      payments.failed && `payment check failed: ${payments.detail}`,
+      reminders.failed ? `reminders failed: ${reminders.detail}` : reminders.skipped || `${reminders.sent} sent`
+    ].filter(Boolean).join(' • ');
     await supabase.from('catalog').update({ updated_by: note }).eq('id', 'cron');
-    return Response.json({ ok: true, payments, reminders });
+    const ok = !payments.failed && !reminders.failed;
+    return Response.json({
+      ok,
+      payments: payments.failed || { checked: payments.checked, fixed: payments.fixed?.length || 0 },
+      reminders: reminders.failed || { sent: reminders.sent, ...(reminders.skipped ? { skipped: reminders.skipped } : {}) }
+    }, { status: ok ? 200 : 500 });
   } catch (err) {
     console.error('/api/cron error:', err);
     return Response.json({ ok: false, error: 'Scheduled job failed' }, { status: 500 });
