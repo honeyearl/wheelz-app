@@ -1,5 +1,6 @@
 // Scooters and their maintenance history.
 import { supabase } from './clients.js';
+import { runs } from './operators.js';
 
 export const FLEET_STATUSES = ['available', 'maintenance', 'retired'];
 export const LOG_KINDS = ['Inspection', 'Tires', 'Brakes', 'Battery', 'Lights', 'Repair', 'Cleaning', 'Damage', 'Other'];
@@ -25,19 +26,22 @@ export async function loadFleet(operatorCode = null) {
 
 export const fleetActions = {
   async saveScooter(user, body) {
-    if (user.role !== 'admin') return { status: 403, error: 'Only admins can add or move scooters.' };
+    if (!runs(user)) return { status: 403, error: 'Only admins and operators can add or move scooters.' };
     const s = body.scooter || {};
     const id = String(s.id || '').trim().toUpperCase();
     if (!/^[A-Z0-9-]{1,20}$/.test(id)) return { status: 400, error: 'Scooter number: letters, numbers and dashes only (for example C80-01).' };
     if (!FLEET_STATUSES.includes(s.status)) return { status: 400, error: 'Pick a status.' };
     const row = {
       id, model: text(s.model, 60) || 'Segway C80', color: text(s.color, 30), rear_seat: Boolean(s.rearSeat), location: text(s.location, 60),
-      operator_code: s.operatorCode || null, status: s.status, plate: text(s.plate, 40), next_service_on: DATE.test(s.nextServiceOn || '') ? s.nextServiceOn : null, notes: text(s.notes, 500)
+      operator_code: user.operatorCode || s.operatorCode || null, status: s.status, plate: text(s.plate, 40), next_service_on: DATE.test(s.nextServiceOn || '') ? s.nextServiceOn : null, notes: text(s.notes, 500)
     };
-    const { error } = s.isNew ? await supabase.from('fleet').insert(row) : await supabase.from('fleet').update(row).eq('id', id);
+    let change = s.isNew ? supabase.from('fleet').insert(row) : supabase.from('fleet').update(row).eq('id', id);
+    if (!s.isNew && user.operatorCode) change = change.eq('operator_code', user.operatorCode);
+    const { data, error } = await change.select('id');
     if (error?.code === '23505') return { status: 409, error: `Scooter ${id} already exists.` };
     if (error) throw error;
-    return { fleet: await loadFleet() };
+    if (!data.length) return { status: 404, error: 'Scooter not found.' };
+    return { fleet: await loadFleet(user.operatorCode) };
   },
 
   async logMaintenance(user, body) {

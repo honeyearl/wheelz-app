@@ -1,10 +1,10 @@
 import { supabase } from './clients.js';
 
-// Who can sign in to the portal, and what they see:
-//   ADMIN_EMAILS (env)            → everything, full control
-//   Operators tab (operators table) → ONLY that operator's bookings, carts, scooters and offerings
-//   OPERATOR_ALLOWED_EMAILS (env)  → Wheelz staff: see everything, SUGGEST changes for approval
-// An email listed in both the Operators tab and OPERATOR_ALLOWED_EMAILS gets the limited view.
+// Who can sign in to the portal, and what they can do:
+//   admin     everything, everywhere
+//   operator  everything for their own company: offerings, bookings, refunds, scooters, reports and staff
+//   staff     check-in, cash, returns and suggestions. Wheelz staff see every booking; an operator's staff see that operator's.
+// People live in the `team` table (Team tab). ADMIN_EMAILS in Vercel is the owner's backup key and always works.
 const list = (name) =>
   (process.env[name] || '')
     .split(',')
@@ -12,21 +12,35 @@ const list = (name) =>
     .filter(Boolean);
 
 export const adminEmails = () => list('ADMIN_EMAILS');
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAILS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+/** OPERATOR_ALERT_EMAIL: the address guests reply to. It always gets alerts. Tolerates pasted formats like <a@x.com>. */
+export const replyEmails = () => [...new Set(((process.env.OPERATOR_ALERT_EMAIL || '').match(EMAILS) || []).map((e) => e.toLowerCase()))];
 
 /** True when a query failed only because supabase/schema.sql hasn't been re-run yet. */
 export const isMissingTable = (error) => ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(error?.code);
 
-/** { email, role: 'admin' | 'operator', operatorCode, operatorName } or null. operatorCode null = sees everything. */
+/** Admins and operators run things; staff help. */
+export const runs = (user) => user.role !== 'staff';
+
+/** { email, role: 'admin' | 'operator' | 'staff', operatorCode, operatorName } or null. operatorCode null = Wheelz, sees everything. */
 export async function accessFor(rawEmail) {
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!email) return null;
-  if (adminEmails().includes(email)) return { email, role: 'admin', operatorCode: null, operatorName: null };
+  const wheelz = (role) => ({ email, role, operatorCode: null, operatorName: null });
+  if (adminEmails().includes(email)) return wheelz('admin');
 
-  const { data, error } = await supabase.from('operators').select('code, name, active').contains('emails', [email]).limit(1).maybeSingle();
-  if (error && !isMissingTable(error)) throw new Error(`Operator lookup failed: ${error.message}`); // never fall through to full access
-  if (data) return data.active ? { email, role: 'operator', operatorCode: data.code, operatorName: data.name } : null;
+  const { data: member, error } = await supabase.from('team').select('role, operator_code').eq('email', email).maybeSingle();
+  if (error && !isMissingTable(error)) throw new Error(`Team lookup failed: ${error.message}`); // never fall through to more access
+  if (member && !member.operator_code) return wheelz(member.role === 'admin' ? 'admin' : 'staff');
 
-  return list('OPERATOR_ALLOWED_EMAILS').includes(email) ? { email, role: 'operator', operatorCode: null, operatorName: null } : null;
+  // An operator's people: from the Team tab, or the operator's old email list until the database is updated
+  const query = supabase.from('operators').select('code, name, active');
+  const { data: op, error: opError } = await (member ? query.eq('code', member.operator_code) : query.contains('emails', [email])).limit(1).maybeSingle();
+  if (opError && !isMissingTable(opError)) throw new Error(`Operator lookup failed: ${opError.message}`);
+  if (op) return op.active ? { email, role: member?.role || 'operator', operatorCode: op.code, operatorName: op.name } : null;
+  if (member) return null;
+  return list('OPERATOR_ALLOWED_EMAILS').includes(email) ? wheelz('staff') : null;
 }
 
 /** The signed-in portal user (see accessFor), or null if missing, invalid or not allow-listed. */
@@ -38,16 +52,90 @@ export async function operatorFromRequest(request) {
   return accessFor(data?.user?.email);
 }
 
-/** Active operators' alert addresses: { code: [emails] } */
-export async function operatorEmails(codes = []) {
-  if (!codes?.length) return {};
-  const { data, error } = await supabase.from('operators').select('code, emails').in('code', codes).eq('active', true);
-  if (error) {
-    console.error('Operator email lookup failed:', error.message);
-    return {};
-  }
-  return Object.fromEntries(data.map((o) => [o.code, o.emails || []]));
+const teamRows = async () => {
+  const { data, error } = await supabase.from('team').select('*').order('created_at', { ascending: true });
+  if (error && !isMissingTable(error)) console.error('Team lookup failed:', error.message);
+  return data || [];
+};
+
+/** Who is emailed about a booking: { wheelz: [emails], byOperator: { code: [emails] } }. Each person can switch alerts off. */
+export async function alertsFor(codes = []) {
+  const [team, ops] = await Promise.all([
+    teamRows(),
+    codes?.length ? supabase.from('operators').select('code, emails').in('code', codes).eq('active', true) : { data: [] }
+  ]);
+  if (ops.error) console.error('Operator lookup failed:', ops.error.message);
+  const on = team.filter((m) => m.alerts);
+  const wheelz = [...new Set([...replyEmails(), ...on.filter((m) => !m.operator_code).map((m) => m.email)])];
+  const byOperator = Object.fromEntries((ops.data || []).map((o) => [o.code, [...new Set([...(o.emails || []), ...on.filter((m) => m.operator_code === o.code).map((m) => m.email)])]]));
+  return { wheelz, byOperator };
 }
+
+/** Who decides on a staff request: that operator's people, else the admins. */
+export async function deciders(operatorCode = null) {
+  const on = (await teamRows()).filter((m) => m.alerts);
+  const own = operatorCode ? on.filter((m) => m.operator_code === operatorCode && m.role === 'operator').map((m) => m.email) : [];
+  return own.length ? own : [...new Set([...adminEmails(), ...on.filter((m) => m.role === 'admin').map((m) => m.email)])];
+}
+
+// ---------------------------------------------------------------------------
+// Team tab
+// ---------------------------------------------------------------------------
+const mapMember = (m) => ({ email: m.email, role: m.role, operatorCode: m.operator_code || '', alerts: m.alerts });
+
+/** Admins get everyone; an operator gets their own company. */
+export async function loadTeam(user) {
+  const rows = (await teamRows()).filter((m) => !user.operatorCode || m.operator_code === user.operatorCode).map(mapMember);
+  if (user.operatorCode) return { members: rows };
+  const owners = adminEmails();
+  const saved = new Set(rows.map((m) => m.email));
+  return {
+    members: [
+      ...owners.filter((e) => !saved.has(e)).map((email) => ({ email, role: 'admin', operatorCode: '', alerts: replyEmails().includes(email) })),
+      ...rows
+    ].map((m) => ({ ...m, owner: owners.includes(m.email) })),
+    // Still set in Vercel; they keep working until removed there
+    vercel: { staff: list('OPERATOR_ALLOWED_EMAILS').filter((e) => !saved.has(e) && !owners.includes(e)), alerts: replyEmails() }
+  };
+}
+
+export const teamActions = {
+  // Admins manage everyone. Operators add and remove their own staff.
+  async saveMember(user, body) {
+    if (!runs(user)) return { status: 403, error: 'Only admins and operators can manage the team.' };
+    const m = body.member || {};
+    const email = String(m.email || '').trim().toLowerCase();
+    const operatorCode = user.operatorCode || String(m.operatorCode || '') || null;
+    const role = user.operatorCode ? 'staff' : m.role;
+    if (!EMAIL.test(email)) return { status: 400, error: 'Enter a valid email.' };
+    if (!['admin', 'operator', 'staff'].includes(role) || (role === 'admin' && operatorCode) || (role === 'operator' && !operatorCode)) return { status: 400, error: 'Pick a role.' };
+    if (adminEmails().includes(email) && role !== 'admin') return { status: 400, error: `${email} is the owner and stays an admin.` };
+    if (email === user.email && role !== user.role) return { status: 400, error: 'You cannot change your own role.' };
+
+    const { data: old, error: oldError } = await supabase.from('team').select('*').eq('email', email).maybeSingle();
+    if (oldError) throw oldError;
+    if (user.operatorCode && (old ? old.operator_code !== user.operatorCode || old.role !== 'staff' : await accessFor(email))) return { status: 409, error: `${email} already has access.` };
+    if (operatorCode) {
+      const { data: op } = await supabase.from('operators').select('code').eq('code', operatorCode).maybeSingle();
+      if (!op) return { status: 400, error: 'Operator not found.' };
+    }
+    const row = { role, operator_code: operatorCode, alerts: m.alerts !== false };
+    const { error } = old ? await supabase.from('team').update(row).eq('email', email) : await supabase.from('team').insert({ email, ...row, added_by: user.email });
+    if (error) throw error;
+    return { team: await loadTeam(user) };
+  },
+
+  async removeMember(user, body) {
+    if (!runs(user)) return { status: 403, error: 'Only admins and operators can manage the team.' };
+    const email = String(body.email || '').trim().toLowerCase();
+    if (email === user.email) return { status: 400, error: 'You cannot remove yourself.' };
+    let q = supabase.from('team').delete().eq('email', email);
+    if (user.operatorCode) q = q.eq('operator_code', user.operatorCode).eq('role', 'staff');
+    const { error } = await q;
+    if (error) throw error;
+    return { team: await loadTeam(user) };
+  }
+};
 
 /**
  * Creates a one-time sign-in link for an allow-listed operator (creates the account on first use).

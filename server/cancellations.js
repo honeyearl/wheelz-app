@@ -2,6 +2,8 @@
 import { stripe, supabase } from './clients.js';
 import { sendCancellationEmails, sendCancelRequestEmail, sendCancelDeclinedEmail } from './emails.js';
 import { siteOrigin } from './links.js';
+import { runs } from './operators.js';
+import { owns } from './catalog.js';
 import { refundFor } from '../shared/pricing.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -19,12 +21,15 @@ export async function loadFor(user, bookingId) {
   return data;
 }
 
+const SHARED = { status: 403, error: 'This booking is shared with another company. Ask an admin.' };
+
 export const cancelActions = {
-  // Admin only: cancel a paid booking and choose the refund
+  // Admins, and operators for their own bookings: cancel a paid booking and choose the refund
   async cancelPaidBooking(user, body) {
-    if (user.role !== 'admin') return { status: 403, error: 'Only admins can cancel paid bookings. Send a cancellation request instead.' };
+    if (!runs(user)) return { status: 403, error: 'Staff send a cancellation request instead.' };
     const b = await loadFor(user, body.bookingId);
     if (!b) return { status: 404, error: 'Booking not found' };
+    if (!(await owns(user, b))) return SHARED;
     if (b.payment_status !== 'paid') return { status: 409, error: 'This booking is no longer active. Refresh the page.' };
     const refund = refundAmountFor(b, body.refund);
     if (refund === null) return { status: 400, error: 'Pick a refund option.' };
@@ -73,10 +78,10 @@ export const cancelActions = {
     return { canceled: { id: b.id, paymentStatus: status, amountRefunded: total, canceledBy: user.email, cancelRequestedBy: null } };
   },
 
-  // Operators: ask an admin to cancel a paid booking
+  // Staff: ask their operator (or an admin) to cancel a paid booking
   async requestCancel(user, body, request) {
     const note = text(body.note);
-    if (note.length < 3) return { status: 400, error: 'Add a short reason so an admin can decide.' };
+    if (note.length < 3) return { status: 400, error: 'Add a short reason.' };
     const b = await loadFor(user, body.bookingId);
     if (!b) return { status: 404, error: 'Booking not found' };
     if (b.payment_status !== 'paid') return { status: 409, error: 'This booking is no longer active.' };
@@ -84,14 +89,15 @@ export const cancelActions = {
     const fields = { cancel_requested_by: user.email, cancel_requested_at: new Date().toISOString(), cancel_request_note: note };
     const { error } = await supabase.from('bookings').update(fields).eq('id', b.id);
     if (error) throw error;
-    await sendCancelRequestEmail({ booking: { ...b, ...fields }, origin: siteOrigin(request) }).catch((e) => console.error('Cancel request email failed:', e));
+    await sendCancelRequestEmail({ booking: { ...b, ...fields }, operatorCode: (await owns(user, b)) ? user.operatorCode : null, origin: siteOrigin(request) }).catch((e) => console.error('Cancel request email failed:', e));
     return { cancelRequest: { id: b.id, cancelRequestedBy: user.email, cancelRequestNote: note } };
   },
 
   async declineCancel(user, body) {
-    if (user.role !== 'admin') return { status: 403, error: 'Only admins can review cancellation requests.' };
+    if (!runs(user)) return { status: 403, error: 'Only admins and operators can review cancellation requests.' };
     const b = await loadFor(user, body.bookingId);
     if (!b?.cancel_requested_by) return { status: 404, error: 'No open request for this booking.' };
+    if (!(await owns(user, b))) return SHARED;
     const { error } = await supabase.from('bookings').update({ cancel_requested_by: null, cancel_requested_at: null, cancel_request_note: null }).eq('id', b.id);
     if (error) throw error;
     await sendCancelDeclinedEmail({ booking: b, to: b.cancel_requested_by, note: text(body.note), by: user.email }).catch((e) => console.error('Decline email failed:', e));

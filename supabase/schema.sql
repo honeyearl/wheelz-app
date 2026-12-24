@@ -322,4 +322,32 @@ alter table public.booking_returns enable row level security;
 alter table public.qr_codes        enable row level security;
 alter table public.qr_scans        enable row level security;
 grant select, insert, update, delete on table public.booking_returns, public.qr_codes, public.qr_scans to service_role;
+
+-- ----------------------------------------------------------------------------
+-- Pickup choice, new page addresses, and the Team tab
+-- ----------------------------------------------------------------------------
+alter table public.bookings add column if not exists pickup text;  -- location id the guest chose, when a ride has more than one
+
+update public.qr_codes set path = '/'     where path = '/catano';
+update public.qr_codes set path = '/srpr' where path in ('/loiza', '/old-san-juan');
+
+-- Who can sign in. operator_code empty = Wheelz. Roles: admin (Wheelz only), operator, staff.
+create table if not exists public.team (
+  email          text primary key check (email = lower(email)),
+  created_at     timestamptz not null default now(),
+  added_by       text,
+  role           text not null check (role in ('admin', 'operator', 'staff')),
+  operator_code  text references public.operators(code) on delete cascade,
+  alerts         boolean not null default true,  -- booking emails on or off
+  check ((role = 'admin' and operator_code is null) or (role = 'operator' and operator_code is not null) or role = 'staff')
+);
+alter table public.team enable row level security;
+grant select, insert, update, delete on table public.team to service_role;
+
+-- Operator emails move from the old list into the team
+insert into public.team (email, role, operator_code)
+  select distinct lower(e), 'operator', o.code from public.operators o, unnest(o.emails) e
+  on conflict (email) do nothing;
+update public.operators set emails = '{}' where emails <> '{}';
+
 notify pgrst, 'reload schema';

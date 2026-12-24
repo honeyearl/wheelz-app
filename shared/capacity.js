@@ -19,7 +19,7 @@ export function usesOf(b, offerings) {
   if (b.dropoff_date) {
     const due = wallMs(b.dropoff_date, b.dropoff_time);
     const back = b.returned_at ? Math.min(due, wallFromInstant(b.returned_at)) : due; // an early return frees the scooter
-    return [{ rentalId: b.offering_id, location: scootersFrom(o), start: wallMs(b.booking_date, b.booking_time), end: back, quantity: b.quantity }].filter(hoursNeeded);
+    return [{ rentalId: b.offering_id, location: b.pickup || scootersFrom(o), start: wallMs(b.booking_date, b.booking_time), end: back, quantity: b.quantity }].filter(hoursNeeded);
   }
   if (!b.booking_date) return [];
   return [tour(b.offering_id, b.booking_date, b.booking_time, o?.type === 'fixed_slot_activity' ? scootersFrom(o) : '')];
@@ -39,7 +39,8 @@ function peak(uses, start, end) {
 export function scootersAt(locationId, offerings, locations) {
   const place = locations.find((l) => l.id === locationId);
   if (!place) return null;
-  const rentals = offerings.filter((o) => o.type === 'duration_rental' && scootersFrom(o) === locationId).map((o) => o.maxFleetCount || 0);
+  // A rental picked up at several places shares its own scooter count until each place has a count
+  const rentals = offerings.filter((o) => o.type === 'duration_rental' && scootersFrom(o) === locationId && !(o.pickups?.length > 1)).map((o) => o.maxFleetCount || 0);
   const owned = place.scooters ?? (rentals.length ? Math.max(...rentals) : null);
   return owned === null ? null : Math.max(0, owned - (place.inMaintenance || 0));
 }

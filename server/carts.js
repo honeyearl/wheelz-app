@@ -5,6 +5,7 @@ import { stripe, supabase } from './clients.js';
 import { UNPAID } from './payments.js';
 import { todayInPR } from './partners.js';
 import { sendCartReminder, emailConfigured } from './emails.js';
+import { getLocations } from './catalog.js';
 
 const HOUR = 3600000;
 const REMINDER_PERCENT = 10;
@@ -30,10 +31,54 @@ export async function openCarts({ days = 14, operatorCode = null } = {}) {
   });
 }
 
+/** The postal address US law (CAN-SPAM) requires in promotional email. */
+export async function mailingAddress() {
+  if (process.env.BUSINESS_ADDRESS) return process.env.BUSINESS_ADDRESS;
+  const [place] = await getLocations();
+  return place?.address ? `Wheelz, ${place.address}` : '';
+}
+
+/** Emails one cart a personal, single-use code. Returns false when another run got there first. */
+async function remind(cart, { percent, origin, address, by, again = false }) {
+  const stamp = { cart_reminder_sent_at: new Date().toISOString() };
+  let claim = supabase.from('bookings').update(stamp).eq('id', cart.id);
+  if (!again) claim = claim.is('cart_reminder_sent_at', null); // so two runs can't both send
+  const { data: claimed, error } = await claim.select('id').maybeSingle();
+  if (error) throw error;
+  if (!claimed) return false;
+  try {
+    const code = `BACK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const expiresOn = todayInPR(new Date(Date.now() + CODE_DAYS * 24 * HOUR));
+    const { error: codeError } = await supabase.from('promo_codes').insert({
+      code, kind: 'percent', value: percent, expires_on: expiresOn, max_uses: 1, guest_email: cart.guest_email, offering_ids: [cart.offering_id], created_by: by
+    });
+    if (codeError) throw codeError;
+    await sendCartReminder({ cart, code, percent, expiresOn, origin, address });
+    return true;
+  } catch (err) {
+    await supabase.from('bookings').update({ cart_reminder_sent_at: again ? cart.cart_reminder_sent_at : null }).eq('id', cart.id);
+    throw err;
+  }
+}
+
+/** Portal: send one cart an offer right now. */
+export async function sendOffer(cart, percent, origin, by) {
+  if (!(Number.isInteger(percent) && percent >= 1 && percent <= 100)) return { status: 400, error: 'Enter a discount from 1 to 100%.' };
+  if (!emailConfigured()) return { status: 503, error: 'Email is not set up.' };
+  if (!UNPAID.includes(cart.payment_status)) return { status: 409, error: 'This guest already booked.' };
+  if (cart.booking_date < todayInPR()) return { status: 409, error: 'That date has passed.' };
+  const { data: out } = await supabase.from('email_optouts').select('email').eq('email', cart.guest_email).maybeSingle();
+  if (out) return { status: 409, error: 'This guest unsubscribed.' };
+  const address = await mailingAddress();
+  if (!address) return { status: 503, error: 'Add an address under Scooters → Locations first.' };
+  await remind(cart, { percent, origin, address, by, again: true });
+  return {};
+}
+
 export async function sendCartReminders(origin) {
-  if (!emailConfigured()) return { sent: 0, skipped: 'email is not configured' };
-  // US law (CAN-SPAM) requires a postal address in promotional email
-  if (!process.env.BUSINESS_ADDRESS) return { sent: 0, skipped: 'BUSINESS_ADDRESS is not set' };
+  if (!emailConfigured()) return { sent: 0, skipped: 'email is not set up' };
+  const address = await mailingAddress();
+  if (!address) return { sent: 0, skipped: 'no mailing address' };
 
   const today = todayInPR();
   const due = (await openCarts({ days: 1 })).filter((c) => Date.now() - new Date(c.created_at).getTime() >= HOUR && c.booking_date >= today);
@@ -54,26 +99,7 @@ export async function sendCartReminders(origin) {
     try {
       const intent = await stripe.paymentIntents.retrieve(cart.payment_intent_id);
       if (['succeeded', 'processing', 'requires_capture'].includes(intent.status)) continue; // never nudge someone who paid
-
-      // Claim it first so two runs can't both send
-      const { data: claimed, error } = await supabase
-        .from('bookings').update({ cart_reminder_sent_at: new Date().toISOString() })
-        .eq('id', cart.id).is('cart_reminder_sent_at', null).select('id').maybeSingle();
-      if (error) throw error;
-      if (!claimed) continue;
-      try {
-        const code = `BACK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-        const expiresOn = todayInPR(new Date(Date.now() + CODE_DAYS * 24 * HOUR));
-        const { error: codeError } = await supabase.from('promo_codes').insert({
-          code, kind: 'percent', value: REMINDER_PERCENT, expires_on: expiresOn, max_uses: 1, guest_email: cart.guest_email, created_by: 'cart reminder'
-        });
-        if (codeError) throw codeError;
-        await sendCartReminder({ cart, code, percent: REMINDER_PERCENT, expiresOn, origin });
-        sent += 1;
-      } catch (err) {
-        await supabase.from('bookings').update({ cart_reminder_sent_at: null }).eq('id', cart.id); // try again next run
-        throw err;
-      }
+      if (await remind(cart, { percent: REMINDER_PERCENT, origin, address, by: 'cart reminder' })) sent += 1;
     } catch (err) {
       console.error(`Cart reminder failed for ${cart.id}:`, err.message);
     }

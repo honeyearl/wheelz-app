@@ -27,8 +27,8 @@ export async function activeBookings() {
 
 /** What the storefront needs to show availability: dates and quantities only, nothing about guests. */
 export const publicBusy = (rows) =>
-  rows.map(({ offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at }) => ({
-    offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at
+  rows.map(({ offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at, pickup }) => ({
+    offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at, ...(pickup ? { pickup } : {})
   }));
 
 const SOLD_OUT = {
@@ -38,7 +38,7 @@ const SOLD_OUT = {
   duration_rental: 'Not enough scooters available for those dates'
 };
 
-export async function assertCapacity(offeringId, { offering, quantity, schedule }, offerings) {
+export async function assertCapacity(offeringId, { offering, quantity, schedule, pickup }, offerings) {
   const [busy, locations] = await Promise.all([activeBookings(), getLocations()]);
-  if (unitsLeft({ offering_id: offeringId, ...schedule }, { offerings, locations, busy }) < quantity) throw new BookingError(SOLD_OUT[offering.type], 409);
+  if (unitsLeft({ offering_id: offeringId, ...schedule, pickup }, { offerings, locations, busy }) < quantity) throw new BookingError(SOLD_OUT[offering.type], 409);
 }

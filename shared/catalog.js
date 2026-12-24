@@ -144,6 +144,9 @@ export function sanitizeOfferings(input) {
       if (!clean.times.length) throw invalid(`${clean.titleEn}: add at least one departure time`);
     }
     clean.locationId = ID_RE.test(scootersFrom(o)) ? scootersFrom(o) : '';
+    // Rentals picked up at more than one place: the guest chooses at checkout
+    const places = o.type === 'duration_rental' ? [...new Set([clean.locationId, ...(Array.isArray(o.pickups) ? o.pickups : [])].filter((p) => ID_RE.test(p || '')))] : [];
+    clean.pickups = places.length > 1 ? places.slice(0, 10) : [];
     clean.operatorCode = /^[a-z0-9-]{2,30}$/.test(o.operatorCode || '') ? o.operatorCode : '';
     clean.mode = Object.hasOwn(OFFERING_MODES, o.mode) ? o.mode : 'own';
     clean.taxable = o.taxable !== false; // taxes are charged unless switched off
@@ -191,7 +194,8 @@ export function describeCatalogChanges(before = [], after = []) {
       for (const k of Object.keys(names)) if (isOn(old, k) !== isOn(o, k)) lines.push(`${o.titleEn}: ${names[k]} turned ${isOn(o, k) ? 'on' : 'off'}`);
     }
     if (o.type === 'fixed_slot_activity' && timesFor(old).join() !== timesFor(o).join()) lines.push(`${o.titleEn}: departures ${timesFor(old).join(', ')} → ${timesFor(o).join(', ')}`);
-    if (scootersFrom(old) !== scootersFrom(o)) lines.push(`${o.titleEn}: scooters from ${scootersFrom(old) || 'none'} → ${scootersFrom(o) || 'none'}`);
+    if ((old.pickups || []).join() !== (o.pickups || []).join()) lines.push(`${o.titleEn}: pickup at ${(o.pickups || []).join(', ') || scootersFrom(o) || 'none'}`);
+    else if (scootersFrom(old) !== scootersFrom(o)) lines.push(`${o.titleEn}: scooters from ${scootersFrom(old) || 'none'} → ${scootersFrom(o) || 'none'}`);
     if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Wheelz'} → ${o.operatorCode || 'Wheelz'}`);
     if ((old.mode || 'own') !== (o.mode || 'own')) lines.push(`${o.titleEn}: ${OFFERING_MODES[old.mode || 'own']} → ${OFFERING_MODES[o.mode || 'own']}`);
     if ((old.taxable !== false) !== (o.taxable !== false)) lines.push(`${o.titleEn}: taxes turned ${o.taxable !== false ? 'on' : 'off'}`);
@@ -222,7 +226,7 @@ export function mergeOperatorOfferings(live, proposed, code) {
   const taken = new Set(live.filter((o) => o.operatorCode !== code).map((o) => o.id));
   const merged = live
     .filter((o) => o.operatorCode !== code || mine.has(o.id))
-    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode, taxable: o.taxable !== false, locationId: scootersFrom(o) } : o));
+    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode, taxable: o.taxable !== false, locationId: scootersFrom(o), pickups: o.pickups || [] } : o));
   const existing = new Set(live.map((o) => o.id));
   for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only', taxable: true, locationId: '' });
   return merged;

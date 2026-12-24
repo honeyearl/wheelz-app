@@ -83,4 +83,11 @@ export const DEFAULT_LOCATIONS = [
 const FIRST_LOCATION = { 'tour-catano': 'catano', 'rental-scooter': 'catano', 'tour-osj': 'old-san-juan' };
 
 /** Where an offering's scooters come from. '' = it does not use scooters. */
+/** Booking pages and the places each one shows. '/' is Cataño; any other address shows everything. */
+export const PAGES = { '': ['catano'], srpr: ['loiza', 'old-san-juan'] };
+export const MOVED = { catano: '', loiza: 'srpr', 'old-san-juan': 'srpr' }; // old addresses
+
 export const scootersFrom = (offering) => (typeof offering?.locationId === 'string' ? offering.locationId : FIRST_LOCATION[offering?.id] || '');
+
+/** Every place an offering runs from. */
+export const placesOf = (offering) => (offering?.pickups?.length ? offering.pickups : [scootersFrom(offering)].filter(Boolean));
