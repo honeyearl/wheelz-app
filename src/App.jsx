@@ -3,22 +3,32 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
-import { rentalPrice, rentalRates, promoDiscount, describePromo } from '../shared/pricing.js';
+import { rentalPrice, rentalRates, promoDiscount, describePromo, feesFor, feeLabel } from '../shared/pricing.js';
+import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, scootersFrom, timeOf, timesFor, wallMs } from '../shared/schedule.js';
+import { scootersAt, unitsLeft, usesOf } from '../shared/capacity.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
 import { fetchCatalog, fetchPortal, portalAction, checkPartnerCode, checkPromoCode, fetchCart } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
+import { captureSource, savedSource } from './source.js';
 import PartnersPanel from './PartnersPanel.jsx';
 import ReportsPanel from './ReportsPanel.jsx';
 import PromosPanel from './PromosPanel.jsx';
 import CartsPanel from './CartsPanel.jsx';
 import FleetPanel from './FleetPanel.jsx';
+import LocationsPanel from './LocationsPanel.jsx';
+import QrPanel from './QrPanel.jsx';
+import ReturnPanel from './ReturnPanel.jsx';
+import ScannerModal from './ScannerModal.jsx';
 import OperatorsPanel from './OperatorsPanel.jsx';
 import CancelBookingModal from './CancelBookingModal.jsx';
-import { RentalRatesEditor, ServiceSettings } from './OfferingSettings.jsx';
+import { PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor } from './OfferingSettings.jsx';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate } from './Manifests.jsx';
 
-captureReferral(); // ?ref=CODE partner links, before anything reads the URL
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
+
+// ?ref=CODE partner links and ?qr=CODE printed signs, before anything reads the URL
+captureReferral();
+captureSource();
 
 // Publishable key is safe in the browser. Set VITE_STRIPE_PUBLISHABLE_KEY in .env.local and Vercel.
 const STRIPE_PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
@@ -131,7 +141,17 @@ const I18N = {
     heroEyebrow: 'San Juan Bay Coastal Rides',
     heroTitle: 'Ride the bayfront & cobblestone streets on a Segway C80 e-moped.',
     heroSubtitle:
-      'Guided electric scooter tours departing daily at 10:00 AM, 12:00 PM, 2:00 PM & 4:00 PM—or ride at your own pace with an hourly or multi-day scooter rental.',
+      'Guided electric scooter tours departing daily, or ride at your own pace with an hourly or multi-day scooter rental.',
+    howLong: 'How long?',
+    hoursOpt: (h) => `${h} hours`,
+    customOpt: 'Custom',
+    returnBy: 'Return by',
+    rideNow: 'Ride now',
+    pickupAt: 'Pickup',
+    bookNow: 'Book now',
+    available: 'available',
+    unitsTitle: 'Scooters',
+    noTimes: 'No departures left on this date.',
     step1Title: 'Choose Your Experience',
     step2Date: 'Select Date',
     step3Time: 'Daily Departure',
@@ -196,7 +216,17 @@ const I18N = {
     heroEyebrow: 'Rutas Costeras en la Bahía de San Juan',
     heroTitle: 'Recorre el malecón y las calles adoquinadas en un e-moped Segway C80.',
     heroSubtitle:
-      'Tours guiados en scooter eléctrico con salidas diarias a las 10:00 AM, 12:00 PM, 2:00 PM y 4:00 PM—o alquila un scooter por hora o varios días.',
+      'Tours guiados en scooter eléctrico con salidas diarias, o alquila un scooter por hora o varios días.',
+    howLong: '¿Cuánto tiempo?',
+    hoursOpt: (h) => `${h} horas`,
+    customOpt: 'Otro',
+    returnBy: 'Devolver antes de',
+    rideNow: 'Sal ahora',
+    pickupAt: 'Recogido',
+    bookNow: 'Reservar',
+    available: 'disponibles',
+    unitsTitle: 'Scooters',
+    noTimes: 'No quedan salidas en esta fecha.',
     step1Title: 'Elige Tu Experiencia',
     step2Date: 'Selecciona Fecha',
     step3Time: 'Salida Diaria',
@@ -282,12 +312,6 @@ const DEFAULT_WHEELZ_CONFIG = {
     description: 'Local municipal sales tax applied strictly to base experience subtotal.',
     ratePercent: 1.0
   },
-  dailyLaunchTimes: ['10:00 AM', '12:00 PM', '2:00 PM', '4:00 PM'],
-  rentalHours: [
-    '09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM',
-    '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM',
-    '05:00 PM', '06:00 PM'
-  ],
   offerings: DEFAULT_OFFERINGS
 };
 
@@ -383,16 +407,8 @@ function parseTimeToMinutes(timeStr) {
   return hours * 60 + minutes;
 }
 
-function buildDateTime(dateStr, timeStr) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const totalMins = parseTimeToMinutes(timeStr);
-  return new Date(y, m - 1, d, Math.floor(totalMins / 60), totalMins % 60, 0, 0);
-}
-
 function calculateScooterRentalQuote(offering, pickupDate, pickupTime, dropoffDate, dropoffTime, units) {
-  const start = buildDateTime(pickupDate, pickupTime);
-  const end = buildDateTime(dropoffDate, dropoffTime);
-  const diffMs = end.getTime() - start.getTime();
+  const diffMs = wallMs(dropoffDate, dropoffTime) - wallMs(pickupDate, pickupTime);
   const totalHours = Math.round((diffMs / (1000 * 60 * 60)) * 10) / 10;
 
   if (Number.isNaN(diffMs) || diffMs <= 0) {
@@ -669,6 +685,9 @@ function RateTiles({ offering, t }) {
 
 function WheelzBookingWidget({
   config,
+  locations,
+  busy,
+  quickRide = null, // the location, when the page was opened from its own link or QR code
   bookings,
   onCreateBooking,
   onOpenWaiverModal,
@@ -681,15 +700,20 @@ function WheelzBookingWidget({
   const t = I18N[lang] || I18N.en;
 
   const today = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
+    const [y, m, d] = dateOf(nowWall()).split('-').map(Number); // today in Puerto Rico
+    return new Date(y, m - 1, d);
   }, []);
   const todayKey = useMemo(() => formatDateKey(today), [today]);
 
   // Dates that passed since the cart was saved move to today
   const saved = (date) => (date && date >= todayKey ? date : todayKey);
   const resumeOk = Boolean(resume && config.offerings.some((o) => o.id === resume.offeringId));
+  const ahead = (date, time) => Boolean(date && time) && wallMs(date, time) > nowWall();
+  // A saved cart whose time has passed starts at the schedule instead of checkout
+  const resumeFresh = resumeOk && (resume.leg1Date
+    ? ahead(resume.leg1Date, resume.leg1Time) && ahead(resume.leg2Date, resume.leg2Time)
+    : resume.time && resume.time !== 'Anytime' ? ahead(resume.date, resume.time) : resume.date >= todayKey);
+  const savedRental = resumeFresh && resume.dropoffDate && isRentalTime(resume.time) ? resume : null;
 
   const [selectedOfferingId, setSelectedOfferingId] = useState(resumeOk ? resume.offeringId : config.offerings[0]?.id || 'tour-catano');
 
@@ -700,19 +724,22 @@ function WheelzBookingWidget({
   }, [config.offerings, selectedOfferingId]);
 
   const [singleDate, setSingleDate] = useState(saved(resume?.date));
-  const [singleTime, setSingleTime] = useState(config.dailyLaunchTimes.includes(resume?.time) ? resume.time : config.dailyLaunchTimes[0]);
+  const [singleTime, setSingleTime] = useState(resume?.time || DAILY_LAUNCH_TIMES[0]);
   const [passDate, setPassDate] = useState(saved(resume?.date));
   const [leg1Date, setLeg1Date] = useState(saved(resume?.leg1Date));
   const [leg1Time, setLeg1Time] = useState(resume?.leg1Time || '10:00 AM');
   const [leg2Date, setLeg2Date] = useState(saved(resume?.leg2Date));
   const [leg2Time, setLeg2Time] = useState(resume?.leg2Time || '2:00 PM');
-  const [pickupDate, setPickupDate] = useState(saved(resume?.date));
-  const [pickupTime, setPickupTime] = useState(config.rentalHours.includes(resume?.time) ? resume.time : '10:00 AM');
-  const [dropoffDate, setDropoffDate] = useState(saved(resume?.dropoffDate));
-  const [dropoffTime, setDropoffTime] = useState(resume?.dropoffTime || '02:00 PM');
-  const [quantity, setQuantity] = useState(resume?.quantity || 2);
+  const [hoursPick, setHoursPick] = useState(() => {
+    if (!savedRental) return 2;
+    const h = (wallMs(resume.dropoffDate, resume.dropoffTime) - wallMs(resume.date, resume.time)) / 3600000;
+    return [2, 4, 24].includes(h) ? h : 0;
+  }); // 0 = custom return
+  const [pickup, setPickup] = useState(() => (savedRental ? { date: resume.date, time: resume.time } : nextPickup(2)));
+  const [customReturn, setCustomReturn] = useState(() => (savedRental ? { date: resume.dropoffDate, time: resume.dropoffTime } : null));
+  const [quantity, setQuantity] = useState(resume?.quantity || (quickRide ? 1 : 2));
 
-  const [step, setStep] = useState(resumeOk ? 'checkout' : 'select');
+  const [step, setStep] = useState(resumeFresh ? 'checkout' : 'select');
   const [guestName, setGuestName] = useState(resume?.guestName || '');
   const [guestEmail, setGuestEmail] = useState(resume?.guestEmail || '');
   const [guestPhone, setGuestPhone] = useState(resume?.guestPhone || '');
@@ -786,28 +813,66 @@ function WheelzBookingWidget({
     [bookings, confirmedBookingId]
   );
 
-  const getTourSlotRemaining = (tourKey, dateKey, timeSlot) => {
-    const baseTour = config.offerings.find((o) => o.id === tourKey);
-    const maxCap = baseTour?.maxCapacityPerSlot || 8;
-    const bookedGuests = bookings.reduce((sum, b) => {
-      if (b.offeringId === tourKey && b.date === dateKey && b.time === timeSlot) return sum + b.quantity;
-      if (b.offeringId === 'tour-joint') {
-        if (tourKey === 'tour-catano' && b.leg1Date === dateKey && b.leg1Time === timeSlot) return sum + b.quantity;
-        if (tourKey === 'tour-osj' && b.leg2Date === dateKey && b.leg2Time === timeSlot) return sum + b.quantity;
-      }
-      return sum;
-    }, 0);
-    return Math.max(0, maxCap - bookedGuests);
+  // Same availability rules as the server (shared/capacity.js)
+  const taken = useMemo(() => busy.flatMap((b) => usesOf(b, config.offerings)), [busy, config.offerings]);
+  const left = (selection) => unitsLeft(selection, { offerings: config.offerings, locations, taken });
+  const tourById = (id) => config.offerings.find((o) => o.id === id);
+  const getTourSlotRemaining = (tourId, date, time) =>
+    ahead(date, time) ? left({ offering_id: tourId, booking_date: date, booking_time: time }) : 0;
+  const getDayPassRemaining = (passId, date) => left({ offering_id: passId, booking_date: date, booking_time: 'Anytime' });
+  const openTimes = (tourId, date) => timesFor(tourById(tourId)).filter((time) => ahead(date, time));
+  const daySpots = (tourId, date) => openTimes(tourId, date).reduce((sum, time) => sum + getTourSlotRemaining(tourId, date, time), 0);
+
+  // Rentals: 2, 4 or 24 hours set the return automatically; custom lets the guest pick it
+  const durations = selectedOffering?.type === 'duration_rental' && !rentalRates(selectedOffering).hourly.on ? [24] : [2, 4, 24];
+  const hours = hoursPick && !durations.includes(hoursPick) ? durations[0] : hoursPick;
+  const returnAt = wallMs(pickup.date, pickup.time) + hours * 3600000;
+  const pickupDate = pickup.date;
+  const pickupTime = pickup.time;
+  const { date: dropoffDate, time: dropoffTime } = hours || !customReturn ? { date: dateOf(returnAt), time: timeOf(returnAt, true) } : customReturn;
+  const pickupOptions = (date, h, current = '') => {
+    const next = nextPickup(h || 2);
+    return [...new Set([...pickupTimes(date, h, current), ...(next.date === date ? pickupTimes(date, h, next.time) : [])])].sort((a, b) => parseTimeToMinutes(a) - parseTimeToMinutes(b));
+  };
+  const changePickup = (date, h = hours) => {
+    const options = pickupOptions(date, h, pickup.time);
+    const next = options.includes(pickup.time) ? { date, time: pickup.time } : options.length ? { date, time: options[0] } : nextPickup(h || 2);
+    setPickup(next);
+    if (!h && customReturn && customReturn.date < next.date) setCustomReturn({ ...customReturn, date: next.date });
+  };
+  const changeHours = (h) => {
+    if (!h) setCustomReturn({ date: dropoffDate, time: dropoffTime });
+    setHoursPick(h);
+    changePickup(pickup.date, h);
   };
 
-  const getDayPassRemaining = (passId, dateKey) => {
-    const passOffering = config.offerings.find((o) => o.id === passId);
-    const maxDaily = passOffering?.maxCapacityPerSlot || 40;
-    const booked = bookings
-      .filter((b) => b.offeringId === passId && b.date === dateKey)
-      .reduce((sum, b) => sum + b.quantity, 0);
-    return Math.max(0, maxDaily - booked);
-  };
+  // Keep the chosen departure bookable: skip times that passed, sold out or were removed
+  useEffect(() => {
+    if (step !== 'select' || !selectedOffering) return;
+    const pick = (tourId, date, time, after = 0) => {
+      const free = (d, x) => getTourSlotRemaining(tourId, d, x) > 0 && wallMs(d, x) > after;
+      if (openTimes(tourId, date).includes(time) && getTourSlotRemaining(tourId, date, time) > 0) return { date, time };
+      for (let n = 0; n < 60; n++) {
+        const day = dateOf(wallMs(date, '12:00 AM') + n * 86400000);
+        const slot = timesFor(tourById(tourId)).find((x) => free(day, x));
+        if (slot) return { date: day, time: slot };
+      }
+      return { date, time };
+    };
+    if (selectedOffering.type === 'fixed_slot_activity') {
+      const next = pick(selectedOffering.id, singleDate, singleTime);
+      setSingleDate(next.date);
+      setSingleTime(next.time);
+    } else if (selectedOffering.type === 'multi_leg_bundle') {
+      const one = pick('tour-catano', leg1Date, leg1Time);
+      const two = pick('tour-osj', leg2Date, leg2Time, wallMs(one.date, one.time));
+      setLeg1Date(one.date);
+      setLeg1Time(one.time);
+      setLeg2Date(two.date);
+      setLeg2Time(two.time);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, selectedOffering, taken, singleDate, singleTime, leg1Date, leg1Time, leg2Date, leg2Time]);
 
   const scooterQuote = useMemo(() => {
     if (!selectedOffering || selectedOffering.type !== 'duration_rental') return null;
@@ -843,14 +908,7 @@ function WheelzBookingWidget({
     const t2Rate = taxable && config.tax2?.enabled ? Number(config.tax2.ratePercent || 0) : 0;
     const combinedTaxRate = Number((t1Rate + t2Rate).toFixed(3));
 
-    const activeFees = (selectedOffering.fees || [])
-      .filter((f) => f.active && Number(f.amount || 0) > 0)
-      .map((f) => ({
-        id: f.id,
-        name: f.name?.trim() || (f.refundable ? 'Security Deposit' : 'Additional Fee'),
-        amount: Number(Number(f.amount).toFixed(2)),
-        refundable: Boolean(f.refundable)
-      }));
+    const activeFees = feesFor(selectedOffering, quantity);
 
     const refundableTotal = Number(
       activeFees.filter((f) => f.refundable).reduce((s, f) => s + f.amount, 0).toFixed(2)
@@ -870,14 +928,14 @@ function WheelzBookingWidget({
       const spots = getTourSlotRemaining(selectedOffering.id, singleDate, singleTime);
       baseSubtotal = Number((selectedOffering.pricePerGuest * quantity).toFixed(2));
       canProceed = spots >= quantity && quantity >= 1;
-      maxAllowed = Math.max(1, spots);
+      maxAllowed = spots;
       scheduleLine = `${formatDisplayDate(singleDate, lang)} • ${singleTime}`;
       subLine = `${quantity} × $${selectedOffering.pricePerGuest}`;
     } else if (selectedOffering.type === 'open_day_pass') {
       const spots = getDayPassRemaining(selectedOffering.id, passDate);
       baseSubtotal = Number((selectedOffering.pricePerGuest * quantity).toFixed(2));
       canProceed = spots >= quantity && quantity >= 1;
-      maxAllowed = Math.max(1, spots);
+      maxAllowed = spots;
       scheduleLine = `${formatDisplayDate(passDate, lang)} • ${lang === 'es' ? 'Entrada Flexible' : 'Anytime Day Entry'}`;
       subLine = `${quantity} × $${selectedOffering.pricePerGuest}`;
     } else if (selectedOffering.type === 'multi_leg_bundle') {
@@ -887,14 +945,14 @@ function WheelzBookingWidget({
       sameScheduleWarning = leg1Date === leg2Date && leg1Time === leg2Time;
       baseSubtotal = Number((selectedOffering.pricePerGuest * quantity).toFixed(2));
       canProceed = !sameScheduleWarning && minSpots >= quantity && quantity >= 1;
-      maxAllowed = Math.max(1, minSpots);
+      maxAllowed = minSpots;
       scheduleLine = `Cataño: ${formatDisplayDate(leg1Date, lang)} (${leg1Time}) + Old San Juan: ${formatDisplayDate(leg2Date, lang)} (${leg2Time})`;
       subLine = `${quantity} × $${selectedOffering.pricePerGuest.toFixed(2)} (${t.ferryIncluded})`;
     } else {
-      const fleetMax = selectedOffering.maxFleetCount || 12;
+      const free = left({ offering_id: selectedOffering.id, booking_date: pickupDate, booking_time: pickupTime, dropoff_date: dropoffDate, dropoff_time: dropoffTime });
       baseSubtotal = Number((scooterQuote?.totalPrice || 0).toFixed(2));
-      canProceed = Boolean(scooterQuote?.isValid && quantity >= 1);
-      maxAllowed = fleetMax;
+      canProceed = Boolean(scooterQuote?.isValid && free >= quantity && quantity >= 1);
+      maxAllowed = free;
       scheduleLine = `${formatDisplayDate(pickupDate, lang)} ${pickupTime} → ${formatDisplayDate(dropoffDate, lang)} ${dropoffTime}`;
       subLine = scooterQuote?.breakdown || '';
     }
@@ -933,7 +991,25 @@ function WheelzBookingWidget({
       scheduleLine,
       subLine
     };
-  }, [config.tax1, config.tax2, selectedOffering, singleDate, singleTime, passDate, leg1Date, leg1Time, leg2Date, leg2Time, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity, scooterQuote, bookings, lang, t.ferryIncluded, promo]);
+  }, [config.tax1, config.tax2, selectedOffering, singleDate, singleTime, passDate, leg1Date, leg1Time, leg2Date, leg2Time, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity, scooterQuote, taken, locations, lang, t.ferryIncluded, promo]);
+
+  useEffect(() => {
+    if (step === 'select' && selectionSummary.maxAllowed > 0 && quantity > selectionSummary.maxAllowed) setQuantity(selectionSummary.maxAllowed);
+  }, [step, quantity, selectionSummary.maxAllowed]);
+
+  // "Ride now" on a location page: two hours from the next pickup, straight to checkout
+  const rideNow = quickRide && config.offerings.find((o) => o.type === 'duration_rental' && scootersFrom(o) === quickRide.id && rentalRates(o).hourly.on);
+  const ridePickup = nextPickup(2);
+  const rideEnd = wallMs(ridePickup.date, ridePickup.time) + 2 * 3600000;
+  const rideLeft = rideNow ? left({ offering_id: rideNow.id, booking_date: ridePickup.date, booking_time: ridePickup.time, dropoff_date: dateOf(rideEnd), dropoff_time: timeOf(rideEnd) }) : 0;
+  const startRideNow = () => {
+    setSelectedOfferingId(rideNow.id);
+    setHoursPick(2);
+    setPickup(ridePickup);
+    setQuantity(Math.min(quantity, rideLeft));
+    setCheckoutError('');
+    setStep('checkout');
+  };
 
   // Step A: guest details submitted → server prices the booking and returns a Stripe clientSecret
   const handleConfirmCheckout = async (e) => {
@@ -955,6 +1031,7 @@ function WheelzBookingWidget({
       quantity,
       lang,
       affiliateId,
+      source: savedSource(),
       partnerCode: partnerCheck.status === 'ok' ? partnerCode : '',
       promoCode: promo && !selectionSummary.promoProblem ? promo.code : '',
       replaces,
@@ -1059,6 +1136,23 @@ function WheelzBookingWidget({
 
       {step === 'select' && (
         <div className="p-5 sm:p-7 space-y-6">
+          {rideNow && (
+            <section aria-label={t.rideNow} className="p-5 rounded-2xl bg-[#FFFBEA] border-2 border-[#FEC008] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="font-display text-xl font-bold">{t.rideNow}</div>
+                <div className="text-sm tabular-nums">{t.hoursOpt(2)} • {formatMoney(rentalPrice(rideNow, 7200000).unit * Math.max(1, Math.min(quantity, rideLeft)))}</div>
+                <div className="text-xs text-[#636368] tabular-nums mt-0.5">
+                  {rideLeft > 0 ? `${t.pickupAt} ${ridePickup.date === todayKey ? '' : `${formatDisplayDate(ridePickup.date, lang)} `}${ridePickup.time.replace(/^0/, '')}` : t.soldOut}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <button type="button" aria-label="−" onClick={() => setQuantity(Math.max(1, quantity - 1))} className="w-10 h-10 rounded-full bg-white border-2 border-[#D9D9DB] font-bold cursor-pointer">−</button>
+                <span className="font-display font-bold text-lg w-6 text-center tabular-nums">{Math.max(1, Math.min(quantity, rideLeft))}</span>
+                <button type="button" aria-label="+" onClick={() => setQuantity(Math.max(1, Math.min(rideLeft, quantity + 1)))} className="w-10 h-10 rounded-full bg-white border-2 border-[#D9D9DB] font-bold cursor-pointer">+</button>
+                <button type="button" disabled={rideLeft < 1} onClick={startRideNow} className="ml-1 px-6 py-3 rounded-full bg-[#FEC008] font-bold text-sm cursor-pointer disabled:opacity-40">{t.bookNow}</button>
+              </div>
+            </section>
+          )}
           <div>
             <label className="block text-xs font-bold uppercase tracking-[0.14em] text-[#636368] mb-3">
               01 • {t.step1Title}
@@ -1147,8 +1241,7 @@ function WheelzBookingWidget({
                   today={today}
                   accentColor={accentColor}
                   lang={lang}
-                  getDaySpotCount={(dateKey) =>
-                    config.dailyLaunchTimes.reduce((acc, slot) => acc + getTourSlotRemaining(selectedOffering.id, dateKey, slot), 0)
+                  getDaySpotCount={(dateKey) => daySpots(selectedOffering.id, dateKey)
                   }
                 />
               </div>
@@ -1156,7 +1249,7 @@ function WheelzBookingWidget({
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-[0.14em] text-[#636368] mb-2.5">03 • {t.step3Time}</label>
                   <div className="grid grid-cols-2 gap-2.5">
-                    {config.dailyLaunchTimes.map((slot) => {
+                    {openTimes(selectedOffering.id, singleDate).map((slot) => {
                       const spots = getTourSlotRemaining(selectedOffering.id, singleDate, slot);
                       const soldOut = spots === 0;
                       const active = singleTime === slot;
@@ -1187,6 +1280,7 @@ function WheelzBookingWidget({
                       );
                     })}
                   </div>
+                  {openTimes(selectedOffering.id, singleDate).length === 0 && <div className="text-xs text-[#636368]">{t.noTimes}</div>}
                 </div>
                 <BoutiqueQuantityCounter
                   label={`04 • ${t.step4Guests}`}
@@ -1224,12 +1318,11 @@ function WheelzBookingWidget({
                     today={today}
                     accentColor="#FEC008"
                     lang={lang}
-                    getDaySpotCount={(dateKey) =>
-                      config.dailyLaunchTimes.reduce((acc, slot) => acc + getTourSlotRemaining('tour-catano', dateKey, slot), 0)
+                    getDaySpotCount={(dateKey) => daySpots('tour-catano', dateKey)
                     }
                   />
                   <div className="grid grid-cols-2 gap-2">
-                    {config.dailyLaunchTimes.map((slot) => {
+                    {openTimes('tour-catano', leg1Date).map((slot) => {
                       const spots = getTourSlotRemaining('tour-catano', leg1Date, slot);
                       const active = leg1Time === slot;
                       return (
@@ -1265,12 +1358,11 @@ function WheelzBookingWidget({
                     today={today}
                     accentColor="#F96015"
                     lang={lang}
-                    getDaySpotCount={(dateKey) =>
-                      config.dailyLaunchTimes.reduce((acc, slot) => acc + getTourSlotRemaining('tour-osj', dateKey, slot), 0)
+                    getDaySpotCount={(dateKey) => daySpots('tour-osj', dateKey)
                     }
                   />
                   <div className="grid grid-cols-2 gap-2">
-                    {config.dailyLaunchTimes.map((slot) => {
+                    {openTimes('tour-osj', leg2Date).map((slot) => {
                       const spots = getTourSlotRemaining('tour-osj', leg2Date, slot);
                       const active = leg2Time === slot;
                       return (
@@ -1317,44 +1409,69 @@ function WheelzBookingWidget({
             <div className="space-y-4 pt-1">
               <RateTiles offering={selectedOffering} t={t} />
 
+              <div>
+                <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#636368] mb-2.5">02 • {t.howLong}</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {[...durations, 0].map((h) => (
+                    <button
+                      key={h}
+                      type="button"
+                      aria-pressed={hours === h}
+                      onClick={() => changeHours(h)}
+                      className={`p-3 rounded-2xl border-2 text-left cursor-pointer ${hours === h ? 'border-[#FEC008] bg-[#FEC008]' : 'border-[#ECECEC] bg-white hover:border-[#FEC008]'}`}
+                    >
+                      <div className="text-sm font-bold">{h ? t.hoursOpt(h) : t.customOpt}</div>
+                      <div className="text-xs tabular-nums mt-0.5">{h ? formatMoney(rentalPrice(selectedOffering, h * 3600000).unit) : '\u00a0'}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="p-4 rounded-2xl border-2 border-[#FEC008]/40 bg-white space-y-2.5">
-                  <label className="block text-xs font-extrabold uppercase tracking-wider text-[#3D3D40]">02 • {t.pickupTitle}</label>
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#3D3D40]">03 • {t.pickupTitle}</div>
                   <input
                     type="date"
+                    aria-label={t.pickupTitle}
                     min={todayKey}
                     value={pickupDate}
-                    onChange={(e) => {
-                      setPickupDate(e.target.value);
-                      if (dropoffDate < e.target.value) setDropoffDate(e.target.value);
-                    }}
+                    onChange={(e) => e.target.value && changePickup(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9D9DB] text-xs font-semibold text-[#3D3D40] bg-[#F6F6F6]"
                   />
                   <select
+                    aria-label={t.pickupTitle}
                     value={pickupTime}
-                    onChange={(e) => setPickupTime(e.target.value)}
+                    onChange={(e) => setPickup({ date: pickupDate, time: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9D9DB] text-xs font-semibold text-[#3D3D40] bg-white tabular-nums"
                   >
-                    {config.rentalHours.map((hr) => <option key={hr} value={hr}>{hr}</option>)}
+                    {pickupOptions(pickupDate, hours, pickupTime).map((hr) => <option key={hr} value={hr}>{hr}</option>)}
                   </select>
                 </div>
 
                 <div className="p-4 rounded-2xl border-2 border-[#F96015]/40 bg-white space-y-2.5">
-                  <label className="block text-xs font-extrabold uppercase tracking-wider text-[#F96015]">03 • {t.dropoffTitle}</label>
-                  <input
-                    type="date"
-                    min={pickupDate}
-                    value={dropoffDate}
-                    onChange={(e) => setDropoffDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9D9DB] text-xs font-semibold text-[#3D3D40] bg-[#F6F6F6]"
-                  />
-                  <select
-                    value={dropoffTime}
-                    onChange={(e) => setDropoffTime(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9D9DB] text-xs font-semibold text-[#3D3D40] bg-white tabular-nums"
-                  >
-                    {config.rentalHours.map((hr) => <option key={hr} value={hr}>{hr}</option>)}
-                  </select>
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#F96015]">{hours ? t.returnBy : t.dropoffTitle}</div>
+                  {hours ? (
+                    <div className="font-display font-bold text-lg tabular-nums">{formatDisplayDate(dropoffDate, lang)} • {dropoffTime.replace(/^0/, '')}</div>
+                  ) : (
+                    <>
+                      <input
+                        type="date"
+                        aria-label={t.dropoffTitle}
+                        min={pickupDate}
+                        value={dropoffDate}
+                        onChange={(e) => e.target.value && setCustomReturn({ date: e.target.value, time: dropoffTime })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9D9DB] text-xs font-semibold text-[#3D3D40] bg-[#F6F6F6]"
+                      />
+                      <select
+                        aria-label={t.dropoffTitle}
+                        value={dropoffTime}
+                        onChange={(e) => setCustomReturn({ date: dropoffDate, time: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9D9DB] text-xs font-semibold text-[#3D3D40] bg-white tabular-nums"
+                      >
+                        {[...new Set([...RENTAL_HOURS, dropoffTime])].sort((a, b) => parseTimeToMinutes(a) - parseTimeToMinutes(b)).map((hr) => <option key={hr} value={hr}>{hr}</option>)}
+                      </select>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1376,10 +1493,10 @@ function WheelzBookingWidget({
               )}
 
               <BoutiqueQuantityCounter
-                label={`04 • ${lang === 'es' ? 'Unidades' : 'Units'}`}
-                sublabel={`${selectedOffering.maxFleetCount} available`}
+                label={`04 • ${t.unitsTitle}`}
+                sublabel={selectionSummary.maxAllowed > 0 ? `${selectionSummary.maxAllowed} ${t.available}` : t.soldOut}
                 value={quantity}
-                max={selectedOffering.maxFleetCount}
+                max={selectionSummary.maxAllowed}
                 onChange={setQuantity}
                 accentColor={accentColor}
               />
@@ -1511,7 +1628,7 @@ function WheelzBookingWidget({
               {selectionSummary.activeFees.map((f) => (
                 <div key={f.id} className={`flex items-center justify-between gap-2 ${f.refundable ? 'text-[#3D3D40]' : 'text-[#D9251C]'}`}>
                   <span className="flex items-center gap-1.5">
-                    <span>{f.name}</span>
+                    <span>{feeLabel(f)}</span>
                     <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${f.refundable ? 'bg-[#E8F2CF] text-[#3D3D40]' : 'bg-[#FAD9D6] text-[#D9251C]'}`}>
                       {f.refundable ? t.refundableTag : t.nonRefundableTag}
                     </span>
@@ -1760,7 +1877,7 @@ function WheelzBookingWidget({
               )}
               {(confirmedBooking.activeFees || []).map((f) => (
                 <div key={f.id} className="flex justify-between text-[#636368]">
-                  <span>{f.name} ({f.refundable ? t.refundableTag : t.nonRefundableTag})</span>
+                  <span>{feeLabel(f)} ({f.refundable ? t.refundableTag : t.nonRefundableTag})</span>
                   <span>{formatMoney(f.amount)}</span>
                 </div>
               ))}
@@ -2104,6 +2221,7 @@ function BookingRow({ booking: b, isCheckin, busy, isAdmin, operatorNames, onCle
   const verified = waivers.filter((w) => w.dockVerifiedAt).length;
   const cashDueNow = b.paymentStatus === 'cash_due';
   const amount = `$${Number(b.totalAmount || 0).toFixed(2)}`;
+  const depositDue = !cashDueNow && !closed && b.depositHeld > 0;
 
   const payment = cashDueNow
     ? { tone: 'due', label: 'Cash due' }
@@ -2151,6 +2269,11 @@ function BookingRow({ booking: b, isCheckin, busy, isAdmin, operatorNames, onCle
         <div className="truncate">{b.title}</div>
         <div className="text-[11px] text-[#636368] truncate">{b.guestEmail}{b.guestPhone ? ` · ${b.guestPhone}` : ''}</div>
         {origin && <div className="text-[11px] text-[#636368] break-words">{origin}</div>}
+        {(b.returnedAt || b.depositSettledAt) && (
+          <div className="text-[11px] text-[#4D6A10]">
+            {[b.returnedAt && `Returned ${bookedAt(b.returnedAt)}`, b.depositSettledAt && (b.depositReturned > 0 ? `Deposit $${b.depositReturned.toFixed(2)} back` : 'Deposit kept')].filter(Boolean).join(' · ')}
+          </div>
+        )}
         {(closed || b.amountRefunded > 0) && (
           <div className="text-[11px] text-[#D9251C]">
             {[b.amountRefunded > 0 && `Refunded $${b.amountRefunded.toFixed(2)}`, b.canceledBy && `by ${b.canceledBy}`, b.cancelReason].filter(Boolean).join(' · ')}
@@ -2193,7 +2316,7 @@ function BookingRow({ booking: b, isCheckin, busy, isAdmin, operatorNames, onCle
               </button>
             ) : (
               <button type="button" onClick={() => onOpenWaivers(b.id)} className="px-3.5 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer hover:border-[#3D3D40]">
-                {signed > 0 ? 'View IDs' : 'Check-in'}
+                {depositDue && signed > 0 && !b.returnedAt ? 'Return' : signed > 0 ? 'View IDs' : 'Check-in'}
               </button>
             )}
             <button
@@ -2211,6 +2334,11 @@ function BookingRow({ booking: b, isCheckin, busy, isAdmin, operatorNames, onCle
                   <button type="button" onClick={() => { setMenuOpen(false); onOpenWaivers(b.id); }} className="block w-full text-left px-3.5 py-2 text-xs hover:bg-[#F6F6F6] cursor-pointer">
                     View IDs &amp; waivers
                   </button>
+                  {depositDue && (
+                    <button type="button" onClick={() => { setMenuOpen(false); onOpenWaivers(b.id); }} className="block w-full text-left px-3.5 py-2 text-xs hover:bg-[#F6F6F6] cursor-pointer">
+                      Return deposit
+                    </button>
+                  )}
                   {cashDueNow && (
                     <button type="button" onClick={() => { setMenuOpen(false); setConfirming('cancel'); }} className="block w-full text-left px-3.5 py-2 text-xs text-[#D9251C] hover:bg-[#FDEDEB] cursor-pointer">
                       No-show / cancel booking
@@ -2434,7 +2562,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   );
 }
 
-const EMPTY_PORTAL = { carts: [], promos: [], operators: [], fleet: [] };
+const EMPTY_PORTAL = { carts: [], promos: [], operators: [], fleet: [], qrCodes: [], locations: [] };
 
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
@@ -2503,7 +2631,18 @@ export default function WheelzApp() {
   const [storeOfferings, setStoreOfferings] = useState(DEFAULT_OFFERINGS);
   const [resumeCart, setResumeCart] = useState(null);
   const [storeNotice, setStoreNotice] = useState('');
-  const storeConfig = useMemo(() => ({ ...config, offerings: storeOfferings }), [config, storeOfferings]);
+  const [storeStock, setStoreStock] = useState({ locations: DEFAULT_LOCATIONS, busy: [] });
+  // /catano, /loiza… show that location's own scooters and tours
+  const [pageSlug] = useState(() => window.location.pathname.slice(1));
+  const pageLocation = storeStock.locations.find((l) => l.id === pageSlug) || null;
+  const storeConfig = useMemo(() => {
+    const here = storeOfferings.filter((o) => o.type !== 'multi_leg_bundle' && scootersFrom(o) === pageSlug);
+    return { ...config, offerings: pageLocation && here.length ? here : storeOfferings };
+  }, [config, storeOfferings, pageLocation, pageSlug]);
+  const applyStore = (d) => {
+    setStoreOfferings(d.offerings);
+    setStoreStock({ locations: d.locations || DEFAULT_LOCATIONS, busy: d.busy || [] });
+  };
 
   const [operatorScope, setOperatorScope] = useState(null); // partner operator's name, or null for the Wheelz team
   const [closedBookings, setClosedBookings] = useState([]);
@@ -2556,7 +2695,7 @@ export default function WheelzApp() {
   useEffect(() => {
     const loadStore = async () => {
       const d = await fetchCatalog();
-      setStoreOfferings(d.offerings);
+      applyStore(d);
       setConfig((prev) => ({ ...prev, cashEnabled: d.cashEnabled !== false }));
       if (!deepLink.resumeId) return;
       try {
@@ -2599,7 +2738,7 @@ export default function WheelzApp() {
     setLiveOfferings(offerings);
     setConfig((prev) => ({ ...prev, offerings }));
   };
-  const refreshStore = () => fetchCatalog().then((d) => setStoreOfferings(d.offerings)).catch(() => {});
+  const refreshStore = () => fetchCatalog().then(applyStore).catch(() => {});
 
   const handlePublishDraft = async () => {
     const res = await runPortalAction('publish', 'publishCatalog', { offerings: config.offerings });
@@ -2677,9 +2816,49 @@ export default function WheelzApp() {
   const savePortal = async (action, payload, message) => {
     const data = await runPortalAction(action, action, payload);
     if (!data) return false;
-    setPortal((prev) => ({ ...prev, ...data }));
+    const { catalog, ...lists } = data;
+    setPortal((prev) => ({ ...prev, ...lists }));
+    if (catalog) applyLiveCatalog(catalog.offerings);
+    if (catalog || lists.locations) refreshStore();
     notify('ok', message);
     return true;
+  };
+
+  const patchBooking = (patch) => setBookings((prev) => prev.map((b) => (b.id === patch.id ? { ...b, ...patch } : b)));
+
+  const handleReturn = async (payload) => {
+    const data = await runPortalAction('recordReturn', 'recordReturn', payload);
+    if (!data) return;
+    patchBooking(data.patch);
+    setPortal((prev) => ({ ...prev, fleet: data.fleet }));
+    if (data.photosFailed) notify('error', `The return was saved, but ${data.photosFailed} photo(s) were not.`);
+    else notify('ok', `${payload.bookingId} returned.`);
+  };
+
+  const handleSettleDeposit = async (payload) => {
+    const data = await runPortalAction('settleDeposit', 'settleDeposit', payload);
+    if (!data) return;
+    patchBooking(data.patch);
+    notify('ok', payload.amount > 0 ? `Deposit returned for ${payload.bookingId}.` : `Deposit kept for ${payload.bookingId}.`);
+  };
+
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const handleScanned = async (id) => {
+    const match = (b) => b.id === id;
+    let open = bookings;
+    let closed = closedBookings;
+    if (![...open, ...closed].some(match)) {
+      const data = await loadLiveBookings(); // it may be minutes old
+      open = data?.bookings || [];
+      closed = data?.closedBookings || [];
+    }
+    if (open.some(match)) {
+      setPortalNotice({ type: '', text: '' });
+      setScannerOpen(false);
+      setWaiverReviewId(id);
+      return '';
+    }
+    return closed.some(match) ? `Booking ${id} was canceled.` : `Booking ${id} not found.`;
   };
 
   const applyPartnerData = (data) => {
@@ -2758,6 +2937,8 @@ export default function WheelzApp() {
   const [newHighlightEn, setNewHighlightEn] = useState('');
   const [newBasePrice, setNewBasePrice] = useState(95);
   const [newCapacity, setNewCapacity] = useState(8);
+  const [newTimes, setNewTimes] = useState(DAILY_LAUNCH_TIMES);
+  const [newPlace, setNewPlace] = useState(DEFAULT_LOCATIONS[0].address);
   const [newHourlyRate, setNewHourlyRate] = useState(45);
   const [newDay1Rate, setNewDay1Rate] = useState(195);
   const [newExtraDayRate, setNewExtraDayRate] = useState(125);
@@ -2785,7 +2966,8 @@ export default function WheelzApp() {
       firstDayRate: Number(newDay1Rate) || 150,
       additionalDayRate: Number(newExtraDayRate) || 95,
       maxFleetCount: Number(newCapacity) || 10,
-      meetingPoint: 'Cataño Waterfront Hub',
+      meetingPoint: newPlace.trim() || DEFAULT_LOCATIONS[0].address,
+      ...(newTemplateType === 'fixed_slot_activity' ? { times: newTimes } : {}),
       highlightEn: newHighlightEn.trim() || 'Curated coastal experience with instant digital boarding pass.',
       highlightEs: newHighlightEn.trim() || 'Experiencia costera con pase de abordar digital instantáneo.',
       badgeEn: preset.badgeEn,
@@ -2813,7 +2995,7 @@ export default function WheelzApp() {
       setBookings(data.bookings);
       setClosedBookings(data.closedBookings || []);
       setOperatorScope(data.operatorCode ? data.operatorName : null);
-      setPortal({ carts: data.carts || [], promos: data.promos || [], operators: data.operators || [], fleet: data.fleet || [] });
+      setPortal({ carts: data.carts || [], promos: data.promos || [], operators: data.operators || [], fleet: data.fleet || [], qrCodes: data.qrCodes || [], locations: data.locations || [] });
       setChangeRequests(data.requests);
       setPartners(data.partners || []);
       setPayouts(data.payouts || []);
@@ -2825,6 +3007,7 @@ export default function WheelzApp() {
       );
       setLiveOfferings(data.catalog.offerings);
       setLiveStatus({ loading: false, error: '', loadedAt: new Date() });
+      return data;
     } catch (err) {
       if (err.code === 403) {
         await signOutOperator();
@@ -2884,7 +3067,7 @@ export default function WheelzApp() {
     ['requests', `${isAdmin ? 'Approvals' : 'My Suggestions'}${count(pendingRequests)}`],
     ['fleet', 'Scooters'],
     ['reports', 'Reports'],
-    ...(isAdmin ? [['promos', 'Promo codes'], ['partners', 'Partners'], ['operators', 'Operators']] : [])
+    ...(isAdmin ? [['qr', 'QR codes'], ['promos', 'Promo codes'], ['partners', 'Partners'], ['operators', 'Operators']] : [])
   ];
 
   return (
@@ -2944,7 +3127,7 @@ export default function WheelzApp() {
             <div className="max-w-2xl space-y-2">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#F96015]">
                 <IconCompass className="w-3.5 h-3.5" />
-                <span>{t.heroEyebrow}</span>
+                <span>{pageLocation ? `${pageLocation.name} • ${pageLocation.address}` : t.heroEyebrow}</span>
               </div>
               <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#3D3D40] leading-[1.12]">{t.heroTitle}</h1>
               <p className="text-sm text-[#636368] leading-relaxed">{t.heroSubtitle}</p>
@@ -2956,8 +3139,14 @@ export default function WheelzApp() {
               key={resumeCart?.id || 'new'}
               resume={resumeCart}
               config={storeConfig}
+              locations={storeStock.locations}
+              busy={storeStock.busy}
+              quickRide={pageLocation}
               bookings={bookings}
-              onCreateBooking={(b) => setBookings((prev) => [b, ...prev])}
+              onCreateBooking={(b) => {
+                setBookings((prev) => [b, ...prev]);
+                refreshStore();
+              }}
               onOpenWaiverModal={(ref) => setWaiverSign(ref)}
               affiliateId="direct"
               accentColor="#FEC008"
@@ -2982,7 +3171,12 @@ export default function WheelzApp() {
                 </div>
               </div>
 
-              <div className="inline-flex flex-wrap self-start lg:self-auto bg-white p-1 rounded-2xl sm:rounded-full border border-[#ECECEC]">
+              <button type="button" onClick={() => setScannerOpen(true)} className="w-full sm:w-auto shrink-0 px-8 py-4 rounded-full bg-[#3D3D40] text-white text-base font-bold cursor-pointer hover:opacity-90">
+                Open scanner
+              </button>
+            </div>
+            <div>
+              <div className="inline-flex flex-wrap bg-white p-1 rounded-2xl sm:rounded-full border border-[#ECECEC]">
                 {portalTabs.map(([key, label]) => (
                   <button
                     key={key}
@@ -3170,6 +3364,12 @@ export default function WheelzApp() {
                     </div>
                   </div>
 
+                  {newTemplateType === 'fixed_slot_activity' && <TimesEditor times={newTimes} onChange={setNewTimes} />}
+                  <div>
+                    <label htmlFor="new-place" className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">{newTemplateType === 'duration_rental' ? 'Pickup address' : 'Meeting point'}</label>
+                    <input id="new-place" required value={newPlace} onChange={(e) => setNewPlace(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs" />
+                  </div>
+
                   <MultiFeeEditor fees={newFees} onChangeFees={setNewFees} />
                 </form>
 
@@ -3267,7 +3467,8 @@ export default function WheelzApp() {
                         )}
                       </div>
 
-                      {isAdmin && <ServiceSettings offering={item} operators={portal.operators} onChange={(patch) => updateOffering(idx, patch)} />}
+                      <PlaceSettings offering={item} onChange={(patch) => updateOffering(idx, patch)} />
+                      {isAdmin && <ServiceSettings offering={item} operators={portal.operators} locations={portal.locations} onChange={(patch) => updateOffering(idx, patch)} />}
 
                       <MultiFeeEditor
                         fees={item.fees || []}
@@ -3330,9 +3531,22 @@ export default function WheelzApp() {
 
             {operatorTab === 'carts' && <CartsPanel carts={portal.carts} />}
 
+            {operatorTab === 'fleet' && isAdmin && (
+              <LocationsPanel
+                locations={portal.locations}
+                operators={portal.operators}
+                available={(id) => scootersAt(id, liveOfferings || [], portal.locations)}
+                busy={portalBusy === 'saveLocation'}
+                onSave={(location) => savePortal('saveLocation', { location }, `${location.name} saved.`)}
+              />
+            )}
+            {operatorTab === 'qr' && isAdmin && (
+              <QrPanel codes={portal.qrCodes} locations={portal.locations} origin={window.location.origin} busy={portalBusy === 'saveQrCode'} onSave={(qr) => savePortal('saveQrCode', { qr }, `QR code ${qr.code} saved.`)} />
+            )}
             {operatorTab === 'fleet' && (
               <FleetPanel
                 fleet={portal.fleet}
+                locations={portal.locations}
                 operators={portal.operators}
                 isAdmin={isAdmin}
                 busy={portalBusy}
@@ -3402,6 +3616,8 @@ export default function WheelzApp() {
         />
       )}
 
+      {scannerOpen && <ScannerModal onFound={handleScanned} onClose={() => setScannerOpen(false)} />}
+
       {waiverReviewBooking && !waiverSign && (
         <WaiverReviewModal
           booking={waiverReviewBooking}
@@ -3411,7 +3627,12 @@ export default function WheelzApp() {
           onSignAtDock={() => setWaiverSign({ id: waiverReviewBooking.id, token: waiverReviewBooking.waiverToken })}
           onCollectCash={handleCollectCash}
           onCancelCash={handleCancelCash}
-        />
+        >
+          {waiverReviewBooking.paymentStatus === 'paid' && (
+            <ReturnPanel booking={waiverReviewBooking} fleet={portal.fleet} busyKey={portalBusy} onReturn={handleReturn} onSettle={handleSettleDeposit} />
+          )}
+          {portalNotice.type === 'error' && <div role="alert" className="p-3 rounded-xl bg-[#FDEDEB] text-xs font-bold text-[#D9251C]">{portalNotice.text}</div>}
+        </WaiverReviewModal>
       )}
     </div>
   );
