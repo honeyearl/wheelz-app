@@ -8,7 +8,7 @@ const KINDS = ['Inspection', 'Tires', 'Brakes', 'Battery', 'Lights', 'Repair', '
 const EMPTY = { isNew: true, id: '', model: 'Segway C80', color: 'Yellow', rearSeat: false, location: 'Cataño', operatorCode: '', status: 'available', plate: '', nextServiceOn: '', notes: '' };
 const spent = (s) => s.log.reduce((n, l) => n + l.cost, 0);
 
-function ScooterForm({ initial, operators, busy, onSave, onCancel }) {
+function ScooterForm({ initial, operators, locations, busy, onSave, onCancel }) {
   const [s, setS] = useState(initial);
   const bind = (k) => ({ value: s[k] ?? '', onChange: (e) => setS((prev) => ({ ...prev, [k]: e.target.value })) });
   return (
@@ -37,7 +37,7 @@ function ScooterForm({ initial, operators, busy, onSave, onCancel }) {
         <Field label="Notes" className="col-span-2 sm:col-span-3"><input className={inputCls} {...bind('notes')} /></Field>
       </div>
       <datalist id="scooter-colors"><option value="Yellow" /><option value="Blue" /></datalist>
-      <datalist id="scooter-places"><option value="Cataño" /><option value="Old San Juan" /><option value="Loíza" /></datalist>
+      <datalist id="scooter-places">{locations.map((l) => <option key={l.id} value={l.name} />)}</datalist>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={plainBtn}>Cancel</button>
         <button type="submit" disabled={busy} className={primaryBtn}>{busy ? 'Saving…' : 'Save scooter'}</button>
@@ -118,7 +118,7 @@ async function downloadFleet(fleet, names) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-export default function FleetPanel({ fleet, operators, isAdmin, busy, onSave, onLog }) {
+export default function FleetPanel({ fleet, operators, locations, isAdmin, busy, onSave, onLog }) {
   const [editing, setEditing] = useState(null);
   const [open, setOpen] = useState(null);
   const names = Object.fromEntries(operators.map((o) => [o.code, o.name]));
@@ -153,6 +153,7 @@ export default function FleetPanel({ fleet, operators, isAdmin, busy, onSave, on
           key={editing.id || 'new'}
           initial={editing}
           operators={operators}
+          locations={locations}
           busy={busy === 'saveScooter'}
           onCancel={() => setEditing(null)}
           onSave={async (s) => (await onSave({ ...s, id: s.id.toUpperCase() })) && setEditing(null)}

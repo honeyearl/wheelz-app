@@ -1,5 +1,6 @@
-import { rentalPrice, promoDiscount } from '../shared/pricing.js';
-import { TAXES, DAILY_LAUNCH_TIMES, RENTAL_HOURS } from './catalog.js';
+import { rentalPrice, promoDiscount, feesFor } from '../shared/pricing.js';
+import { timesFor, isRentalTime, wallMs, nowWall } from '../shared/schedule.js';
+import { TAXES } from './catalog.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -22,25 +23,11 @@ function requireDate(value, label) {
   return value;
 }
 
-function requireTime(value, allowed, label) {
-  if (!allowed.includes(value)) throw new BookingError(`Invalid ${label}`);
+/** A real time on that day that has not passed yet. */
+function requireTime(value, ok, date, label, graceMinutes = 0) {
+  if (!ok) throw new BookingError(`Invalid ${label}`);
+  if (wallMs(date, value) < nowWall() - graceMinutes * 60000) throw new BookingError('That time has already passed. Please pick a later one.');
   return value;
-}
-
-function parseTimeToMinutes(timeStr) {
-  const m = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-  if (!m) return 0;
-  let h = parseInt(m[1], 10);
-  const min = parseInt(m[2], 10);
-  const p = m[3].toUpperCase();
-  if (p === 'PM' && h !== 12) h += 12;
-  if (p === 'AM' && h === 12) h = 0;
-  return h * 60 + min;
-}
-
-function toUtcMs(dateStr, timeStr) {
-  const [y, mo, d] = dateStr.split('-').map(Number);
-  return Date.UTC(y, mo - 1, d) + parseTimeToMinutes(timeStr) * 60000;
 }
 
 /**
@@ -70,7 +57,7 @@ export function buildQuote(input, offerings, promo = null) {
     case 'fixed_slot_activity': {
       if (quantity > offering.maxCapacityPerSlot) throw new BookingError('Too many guests for one slot');
       schedule.booking_date = requireDate(input.date, 'date');
-      schedule.booking_time = requireTime(input.time, DAILY_LAUNCH_TIMES, 'time');
+      schedule.booking_time = requireTime(input.time, timesFor(offering).includes(input.time), schedule.booking_date, 'time');
       baseSubtotal = offering.pricePerGuest * quantity;
       scheduleSummary = `${schedule.booking_date} • ${schedule.booking_time}`;
       break;
@@ -78,9 +65,9 @@ export function buildQuote(input, offerings, promo = null) {
     case 'multi_leg_bundle': {
       if (quantity > offering.maxCapacityPerSlot) throw new BookingError('Too many guests for one slot');
       schedule.leg1_date = requireDate(input.leg1Date, 'Cataño date');
-      schedule.leg1_time = requireTime(input.leg1Time, DAILY_LAUNCH_TIMES, 'Cataño time');
+      schedule.leg1_time = requireTime(input.leg1Time, timesFor(offerings.find((o) => o.id === 'tour-catano')).includes(input.leg1Time), schedule.leg1_date, 'Cataño time');
       schedule.leg2_date = requireDate(input.leg2Date, 'Old San Juan date');
-      schedule.leg2_time = requireTime(input.leg2Time, DAILY_LAUNCH_TIMES, 'Old San Juan time');
+      schedule.leg2_time = requireTime(input.leg2Time, timesFor(offerings.find((o) => o.id === 'tour-osj')).includes(input.leg2Time), schedule.leg2_date, 'Old San Juan time');
       if (schedule.leg1_date === schedule.leg2_date && schedule.leg1_time === schedule.leg2_time) {
         throw new BookingError('The two tour legs cannot be at the same time');
       }
@@ -91,12 +78,11 @@ export function buildQuote(input, offerings, promo = null) {
       break;
     }
     case 'duration_rental': {
-      if (quantity > offering.maxFleetCount) throw new BookingError('Not enough scooters available');
       schedule.booking_date = requireDate(input.pickupDate, 'pickup date');
-      schedule.booking_time = requireTime(input.pickupTime, RENTAL_HOURS, 'pickup time');
+      schedule.booking_time = requireTime(input.pickupTime, isRentalTime(input.pickupTime), schedule.booking_date, 'pickup time', 60);
       schedule.dropoff_date = requireDate(input.dropoffDate, 'drop-off date');
-      schedule.dropoff_time = requireTime(input.dropoffTime, RENTAL_HOURS, 'drop-off time');
-      rental = rentalPrice(offering, toUtcMs(schedule.dropoff_date, schedule.dropoff_time) - toUtcMs(schedule.booking_date, schedule.booking_time));
+      schedule.dropoff_time = requireTime(input.dropoffTime, isRentalTime(input.dropoffTime), schedule.dropoff_date, 'drop-off time');
+      rental = rentalPrice(offering, wallMs(schedule.dropoff_date, schedule.dropoff_time) - wallMs(schedule.booking_date, schedule.booking_time));
       if (!rental) throw new BookingError('Drop-off must be after pickup');
       baseSubtotal = rental.unit * quantity;
       scheduleSummary = `${schedule.booking_date} ${schedule.booking_time} → ${schedule.dropoff_date} ${schedule.dropoff_time}`;
@@ -125,9 +111,7 @@ export function buildQuote(input, offerings, promo = null) {
   const taxable = offering.taxable !== false;
   const tax1Amount = taxable ? round2((baseSubtotal * TAXES.tax1.ratePercent) / 100) : 0;
   const tax2Amount = taxable ? round2((baseSubtotal * TAXES.tax2.ratePercent) / 100) : 0;
-  const fees = offering.fees
-    .filter((f) => f.active && f.amount > 0)
-    .map(({ id, name, amount, refundable }) => ({ id, name, amount: round2(amount), refundable }));
+  const fees = feesFor(offering, quantity);
   const refundableTotal = round2(fees.filter((f) => f.refundable).reduce((s, f) => s + f.amount, 0));
   const nonRefundableTotal = round2(fees.filter((f) => !f.refundable).reduce((s, f) => s + f.amount, 0));
   const totalAmount = round2(baseSubtotal + tax1Amount + tax2Amount + refundableTotal + nonRefundableTotal);

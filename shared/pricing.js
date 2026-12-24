@@ -82,6 +82,19 @@ export function promoDiscount(promo, { offeringId, subtotal, quantity, rental })
   return { amount: round2(Math.min(amount, subtotal)) };
 }
 
+/** Deposits and fees are per scooter (or guest), so they grow with the quantity. */
+export const feesFor = (offering, quantity) =>
+  (offering.fees || [])
+    .filter((f) => f.active && Number(f.amount) > 0)
+    .map((f) => ({
+      id: f.id, name: f.name?.trim() || (f.refundable ? 'Security Deposit' : 'Additional Fee'), amount: round2(f.amount * quantity),
+      unitAmount: round2(Number(f.amount)), quantity, refundable: Boolean(f.refundable)
+    }));
+export const feeLabel = (f) => (f.quantity > 1 ? `${f.name} × ${f.quantity}` : f.name);
+
+/** Deposit money still held. Money already refunded another way (e.g. in Stripe) counts first, so it is never paid twice. */
+export const depositHeld = ({ paid, deposit, refunded, closed }) => (paid && !closed ? Math.max(0, round2(deposit - refunded)) : 0);
+
 /** Money given back when a paid booking is canceled, on top of earlier refunds. choice: full | minus_fees | none */
 export function refundFor({ total, refunded, fees }, choice) {
   const left = round2(total - refunded);

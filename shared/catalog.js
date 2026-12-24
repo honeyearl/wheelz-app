@@ -1,3 +1,5 @@
+import { DEFAULT_LOCATIONS, timesFor, cleanTimes, scootersFrom } from './schedule.js';
+
 // Default offerings (used until an admin publishes a catalog to Supabase).
 // Shared by the storefront and the server so prices can never drift apart.
 const createFee = (id, name, amount, refundable = false, active = true) => ({ id, name, amount, refundable, active });
@@ -77,7 +79,7 @@ export const DEFAULT_OFFERINGS = [
     firstDayRate: 125,
     additionalDayRate: 75,
     maxFleetCount: 12,
-    meetingPoint: 'Wheelz Cataño Hub (Waterfront)',
+    meetingPoint: DEFAULT_LOCATIONS[0].address,
     highlightEn: '$25/hr under 24h • $125 for 24h (1 day) • +$75 each additional day.',
     highlightEs: '$25/hr (<24h) • $125 por 24h (1 día) • +$75 cada día adicional.',
     badgeEn: 'Flexible Duration',
@@ -137,6 +139,11 @@ export function sanitizeOfferings(input) {
       if (!clean.hourlyOn && !clean.firstDayOn) throw invalid(`${clean.titleEn}: turn on the hourly rate or the 24-hour price`);
       for (const [k, [rate, label]] of Object.entries(RATE_OF)) if (clean[k] && !clean[rate]) throw invalid(`${clean.titleEn}: enter the ${label} or turn it off`);
     }
+    if (o.type === 'fixed_slot_activity') {
+      clean.times = cleanTimes(timesFor(o));
+      if (!clean.times.length) throw invalid(`${clean.titleEn}: add at least one departure time`);
+    }
+    clean.locationId = ID_RE.test(scootersFrom(o)) ? scootersFrom(o) : '';
     clean.operatorCode = /^[a-z0-9-]{2,30}$/.test(o.operatorCode || '') ? o.operatorCode : '';
     clean.mode = Object.hasOwn(OFFERING_MODES, o.mode) ? o.mode : 'own';
     clean.taxable = o.taxable !== false; // taxes are charged unless switched off
@@ -183,6 +190,8 @@ export function describeCatalogChanges(before = [], after = []) {
       const names = { firstHourOn: 'first-hour rate', hourlyOn: 'hourly rate', firstDayOn: 'day-1 rate', additionalDayOn: 'extra-day rate', dayCapOn: 'day-price cap' };
       for (const k of Object.keys(names)) if (isOn(old, k) !== isOn(o, k)) lines.push(`${o.titleEn}: ${names[k]} turned ${isOn(o, k) ? 'on' : 'off'}`);
     }
+    if (o.type === 'fixed_slot_activity' && timesFor(old).join() !== timesFor(o).join()) lines.push(`${o.titleEn}: departures ${timesFor(old).join(', ')} → ${timesFor(o).join(', ')}`);
+    if (scootersFrom(old) !== scootersFrom(o)) lines.push(`${o.titleEn}: scooters from ${scootersFrom(old) || 'none'} → ${scootersFrom(o) || 'none'}`);
     if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Wheelz'} → ${o.operatorCode || 'Wheelz'}`);
     if ((old.mode || 'own') !== (o.mode || 'own')) lines.push(`${o.titleEn}: ${OFFERING_MODES[old.mode || 'own']} → ${OFFERING_MODES[o.mode || 'own']}`);
     if ((old.taxable !== false) !== (o.taxable !== false)) lines.push(`${o.titleEn}: taxes turned ${o.taxable !== false ? 'on' : 'off'}`);
@@ -213,8 +222,8 @@ export function mergeOperatorOfferings(live, proposed, code) {
   const taken = new Set(live.filter((o) => o.operatorCode !== code).map((o) => o.id));
   const merged = live
     .filter((o) => o.operatorCode !== code || mine.has(o.id))
-    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode, taxable: o.taxable !== false } : o));
+    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode, taxable: o.taxable !== false, locationId: scootersFrom(o) } : o));
   const existing = new Set(live.map((o) => o.id));
-  for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only', taxable: true });
+  for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only', taxable: true, locationId: '' });
   return merged;
 }

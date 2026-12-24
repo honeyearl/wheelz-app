@@ -22,6 +22,14 @@ export async function findPartner(code) {
 export const commissionFor = (baseSubtotal, percent, refundedShare = 0) =>
   round2(Number(baseSubtotal) * (Number(percent) / 100) * Math.max(0, 1 - refundedShare));
 
+/** Share of the ride itself that was refunded. Returning the deposit does not count: it was never revenue. */
+export function rideRefundShare(b, refunded) {
+  const deposit = Number(b.refundable_fees_total || 0);
+  const depositPart = b.deposit_returned_at ? Number(b.deposit_returned || 0) : deposit;
+  const ride = Number(b.total_amount) - deposit;
+  return ride > 0 ? Math.min(1, Math.max(0, refunded - depositPart) / ride) : 0;
+}
+
 /** Last day of the booking (rentals and two-leg tours end later than they start). */
 export const bookingEndDate = (b) => b.dropoff_date || b.leg2_date || b.booking_date;
 

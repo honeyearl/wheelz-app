@@ -7,7 +7,7 @@
 // receive their own data: every query here goes through onlyMine() or filters by operatorCode.
 import { supabase, resend } from '../server/clients.js';
 import { accessFor, operatorFromRequest, createOperatorSignInLink, isMissingTable, adminEmails } from '../server/operators.js';
-import { getCatalog, publishCatalog } from '../server/catalog.js';
+import { getCatalog, publishCatalog, getLocations, locationActions } from '../server/catalog.js';
 import { waiversForBookings } from '../server/waivers.js';
 import {
   sendChangeRequestEmail, sendChangeDecisionEmail, sendPayoutStatement, sendCashReceipt, sendCancellationEmails, send, wrap, button
@@ -19,6 +19,9 @@ import { mapPromo, promoUses } from '../server/promos.js';
 import { catchMissedPayments } from '../server/payments.js';
 import { loadFleet, fleetActions } from '../server/fleet.js';
 import { cancelActions } from '../server/cancellations.js';
+import { returnActions, returnsFor } from '../server/returns.js';
+import { qrActions, loadQrCodes } from '../server/qr.js';
+import { depositHeld } from '../shared/pricing.js';
 import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings } from '../shared/catalog.js';
 
 const onlyMine = (query, user) => (user.operatorCode ? query.contains('operator_codes', [user.operatorCode]) : query);
@@ -55,7 +58,7 @@ async function sendSignInLink(request, email) {
 // ---------------------------------------------------------------------------
 // Dashboard data
 // ---------------------------------------------------------------------------
-const mapBooking = (b, waivers, user) => ({
+const mapBooking = (b, waivers, user, returnInfo = null) => ({
   id: b.id,
   offeringId: b.offering_id,
   title: b.title,
@@ -90,6 +93,14 @@ const mapBooking = (b, waivers, user) => ({
   promoCode: b.promo_code || null,
   discountAmount: Number(b.discount_amount || 0),
   nonRefundableFees: Number(b.non_refundable_fees_total || 0),
+  depositHeld: b.deposit_returned_at ? 0 : depositHeld({ paid: b.payment_status === 'paid', deposit: Number(b.refundable_fees_total || 0), refunded: Number(b.amount_refunded || 0) }),
+  depositReturned: b.deposit_returned == null ? null : Number(b.deposit_returned),
+  depositSettledAt: b.deposit_returned_at || null,
+  depositSettledBy: b.deposit_returned_by || null,
+  depositNote: b.deposit_note || null,
+  returnedAt: b.returned_at || null,
+  returnInfo,
+  source: b.source || null,
   cancelReason: b.cancel_reason || null,
   cancelRequestedBy: b.cancel_requested_by || null,
   cancelRequestNote: b.cancel_request_note || null,
@@ -187,7 +198,7 @@ async function loadOperators() {
 }
 
 /** Newer features stay empty (with a notice) until supabase/schema.sql is re-run, instead of blocking the dashboard. */
-async function loadExtras(user) {
+async function loadExtras(user, bookings) {
   const isAdmin = user.role === 'admin';
   let needsUpdate = false;
   const safe = (promise) =>
@@ -196,13 +207,16 @@ async function loadExtras(user) {
       needsUpdate = true;
       return [];
     });
-  const [carts, fleet, promos, operators] = await Promise.all([
+  const [carts, fleet, promos, operators, qrCodes, returns, locations] = await Promise.all([
     safe(openCarts({ operatorCode: user.operatorCode })),
     safe(loadFleet(user.operatorCode)),
     isAdmin ? safe(loadPromos()) : [],
-    user.operatorCode ? [] : safe(loadOperators())
+    user.operatorCode ? [] : safe(loadOperators()),
+    isAdmin ? safe(loadQrCodes()) : [],
+    safe(returnsFor(bookings.filter((b) => b.returned_at).map((b) => b.id))),
+    getLocations()
   ]);
-  return { carts: carts.map(mapCart), fleet, promos, operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })), databaseNeedsUpdate: needsUpdate };
+  return { carts: carts.map(mapCart), fleet, promos, qrCodes, returns, locations: isAdmin ? locations : locations.map(({ operatorCode, ...l }) => l), operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })), databaseNeedsUpdate: needsUpdate };
 }
 
 export async function GET(request) {
@@ -223,11 +237,11 @@ export async function GET(request) {
 
     let requestsQuery = supabase.from('change_requests').select('*').order('created_at', { ascending: false }).limit(100);
     if (user.role !== 'admin') requestsQuery = requestsQuery.eq('requested_by', user.email); // operators see their own
-    const [waivers, catalog, requests, extras] = await Promise.all([
+    const [waivers, catalog, requests, { returns, ...extras }] = await Promise.all([
       waiversForBookings(data.map((b) => b.id)),
       getCatalog(),
       requestsQuery,
-      loadExtras(user)
+      loadExtras(user, data)
     ]);
     if (requests.error) throw requests.error;
     const partnerData = user.role === 'admin' ? await loadPartners() : { partners: [], payouts: [] };
@@ -238,7 +252,7 @@ export async function GET(request) {
       role: user.role,
       operatorCode: user.operatorCode,
       operatorName: user.operatorName,
-      bookings: data.map((b) => mapBooking(b, waivers[b.id], user)),
+      bookings: data.map((b) => mapBooking(b, waivers[b.id], user, returns[b.id])),
       closedBookings: closedRows.map((b) => mapBooking(b, [], user)),
       catalog: user.operatorCode ? { offerings: catalog.offerings.filter((o) => o.operatorCode === user.operatorCode) } : catalog,
       requests: requests.data.map((r) => mapRequest(user.role === 'admin' ? forAdmin(r, catalog.offerings) : r)),
@@ -320,13 +334,13 @@ const ACTIONS = {
   }
 };
 
-/** Sales, tax and fees for a report row. A canceled booking counts only what was really kept. */
+/** Sales, tax and fees (deposits given back are left out) for a report row. A canceled booking counts only what was really kept. */
 function amounts(b) {
   const price = Number(b.base_subtotal);
   const stateIvu = Number(b.tax1_amount);
   const municipalIvu = Number(b.tax2_amount);
   const fees = Number(b.refundable_fees_total || 0) + Number(b.non_refundable_fees_total || 0);
-  if (b.payment_status !== 'canceled') return { price, stateIvu, municipalIvu, fees };
+  if (b.payment_status !== 'canceled') return { price, stateIvu, municipalIvu, fees: fees - Number(b.deposit_returned || 0) };
   const kept = Number(b.total_amount) - Number(b.amount_refunded || 0);
   const ride = price + stateIvu + municipalIvu;
   const round = (n) => Math.round(n * 100) / 100;
@@ -387,6 +401,8 @@ Object.assign(ACTIONS, {
         refunded: Number(b.amount_refunded || 0),
         partner: user.operatorCode ? '' : b.partner_code || '',
         commission: isAdmin ? Number(b.commission_amount || 0) : null,
+        depositReturned: Number(b.deposit_returned || 0),
+        source: b.source || '',
         discount: Number(b.discount_amount || 0),
         promo: b.promo_code || '',
         operator: user.operatorCode ? user.operatorName : (b.operator_codes || []).join(', ') || 'Wheelz',
@@ -399,7 +415,7 @@ Object.assign(ACTIONS, {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Cancellations, scooters, promo codes, operators, payment check
-Object.assign(ACTIONS, cancelActions, fleetActions, {
+Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, qrActions, locationActions, {
   async savePromo(user, body) {
     if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage promo codes.' };
     const p = body.promo || {};

@@ -5,7 +5,7 @@ import { stripe, supabase } from '../../server/clients.js';
 import { confirmPayment, UNPAID } from '../../server/payments.js';
 import { sendCancellationEmails } from '../../server/emails.js';
 import { siteOrigin } from '../../server/links.js';
-import { commissionFor } from '../../server/partners.js';
+import { commissionFor, rideRefundShare } from '../../server/partners.js';
 
 export async function POST(request) {
   const signature = request.headers.get('stripe-signature');
@@ -66,7 +66,7 @@ async function handleRefund(charge) {
   const update = { amount_refunded: refunded };
   if (fullRefund) update.payment_status = 'refunded';
   if (booking.commission_percent != null) {
-    update.commission_amount = fullRefund || booking.payment_status === 'canceled' ? 0 : commissionFor(booking.base_subtotal, booking.commission_percent, refunded / (charge.amount / 100));
+    update.commission_amount = fullRefund || booking.payment_status === 'canceled' ? 0 : commissionFor(booking.base_subtotal, booking.commission_percent, rideRefundShare(booking, refunded));
   }
   await supabase.from('bookings').update(update).eq('id', booking.id);
 

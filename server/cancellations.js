@@ -10,7 +10,8 @@ const text = (v) => String(v || '').trim().slice(0, 500);
 const refundAmountFor = (b, choice) =>
   refundFor({ total: Number(b.total_amount), refunded: Number(b.amount_refunded || 0), fees: Number(b.non_refundable_fees_total || 0) }, choice);
 
-async function loadFor(user, bookingId) {
+/** A booking this user is allowed to touch, or null. */
+export async function loadFor(user, bookingId) {
   let q = supabase.from('bookings').select('*').eq('id', String(bookingId || ''));
   if (user.operatorCode) q = q.contains('operator_codes', [user.operatorCode]);
   const { data, error } = await q.maybeSingle();
@@ -99,7 +100,7 @@ export const cancelActions = {
 };
 
 /** true / false, or null when Stripe can't be reached. */
-async function refundWentThrough(b, expectedTotal) {
+export async function refundWentThrough(b, expectedTotal) {
   try {
     const { data } = await stripe.refunds.list({ payment_intent: b.payment_intent_id, limit: 100 });
     const refunded = data.filter((r) => r.status !== 'failed' && r.status !== 'canceled').reduce((s, r) => s + r.amount, 0);
