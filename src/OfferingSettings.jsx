@@ -1,5 +1,6 @@
 // Per-offering settings in Pricing & Offerings: rental rates with on/off switches, and who runs the experience.
-import React from 'react';
+import React, { useState } from 'react';
+import { cleanTimes, scootersFrom, timesFor } from '../shared/schedule.js';
 import { RATE_SWITCHES, OFFERING_MODES } from '../shared/catalog.js';
 import { rentalSummary } from '../shared/pricing.js';
 
@@ -47,12 +48,65 @@ export function RentalRatesEditor({ offering: o, onChange }) {
   );
 }
 
-export function ServiceSettings({ offering: o, operators, onChange }) {
+/** Departure times of a guided tour: remove one with ✕, add one with the clock. */
+export function TimesEditor({ times, onChange }) {
+  const [next, setNext] = useState('');
+  const add = () => {
+    const [h, m] = next.split(':').map(Number);
+    if (Number.isNaN(m)) return;
+    onChange(cleanTimes([...times, `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`]));
+    setNext('');
+  };
+  return (
+    <div>
+      <span className={label}>Departure times</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {times.map((time) => (
+          <span key={time} className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full bg-[#FFFBEA] border border-[#FEC008] text-xs font-medium tabular-nums">
+            {time}
+            {times.length > 1 && <button type="button" aria-label={`Remove ${time}`} onClick={() => onChange(times.filter((x) => x !== time))} className="w-5 h-5 rounded-full hover:bg-[#FEC008] cursor-pointer">✕</button>}
+          </span>
+        ))}
+        <input
+          type="time"
+          aria-label="New departure time"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            add();
+          }}
+          className="px-2 py-1 rounded-lg border border-[#D9D9DB] bg-white text-xs"
+        />
+        <button type="button" disabled={!next} onClick={add} className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold cursor-pointer disabled:opacity-50">Add</button>
+      </div>
+    </div>
+  );
+}
+
+export function PlaceSettings({ offering: o, onChange }) {
+  return (
+    <div className="space-y-3">
+      {o.type === 'fixed_slot_activity' && <TimesEditor times={timesFor(o)} onChange={(times) => onChange({ times })} />}
+      <div>
+        <label className={label} htmlFor={`place-${o.id}`}>{o.type === 'duration_rental' ? 'Pickup address' : 'Meeting point'}</label>
+        <input id={`place-${o.id}`} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs" value={o.meetingPoint || ''} onChange={(e) => onChange({ meetingPoint: e.target.value })} />
+      </div>
+    </div>
+  );
+}
+
+export function ServiceSettings({ offering: o, operators, locations, onChange }) {
   const select = 'w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs';
   const pickOperator = (operatorCode) => {
     // A partner-run experience defaults to "we only take the booking"
     const mode = o.mode === 'track_only' ? 'track_only' : operatorCode ? 'book_only' : 'own';
     onChange({ operatorCode, mode });
+  };
+  const pickLocation = (locationId) => {
+    const place = locations.find((l) => l.id === locationId);
+    onChange({ locationId, ...(place && o.type === 'duration_rental' ? { meetingPoint: place.address } : {}) });
   };
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -69,6 +123,15 @@ export function ServiceSettings({ offering: o, operators, onChange }) {
           {Object.entries(OFFERING_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </div>
+      {['fixed_slot_activity', 'duration_rental'].includes(o.type) && (
+        <div>
+          <label className={label} htmlFor={`from-${o.id}`}>Scooters from</label>
+          <select id={`from-${o.id}`} className={select} value={scootersFrom(o)} onChange={(e) => pickLocation(e.target.value)}>
+            <option value="">None</option>
+            {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </div>
+      )}
       <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium cursor-pointer">
         <input type="checkbox" checked={o.taxable !== false} onChange={(e) => onChange({ taxable: e.target.checked })} className="accent-[#3D3D40]" />
         Charge taxes

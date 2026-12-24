@@ -9,6 +9,7 @@ import { assertCapacity } from '../server/capacity.js';
 import { getCatalog, cashEnabled } from '../server/catalog.js';
 import { sendConfirmationEmails } from '../server/emails.js';
 import { siteOrigin } from '../server/links.js';
+import { knownSource } from '../server/qr.js';
 import { findPromo } from '../server/promos.js';
 import { tokenMatches } from '../server/waivers.js';
 import { UNPAID } from '../server/payments.js';
@@ -26,7 +27,7 @@ function newBookingId() {
 }
 
 // Columns added over time. If the database hasn't been updated yet (re-run supabase/schema.sql), save without them.
-const NEWER_COLUMNS = ['booked_device', 'booked_location', 'operator_codes', 'promo_code', 'discount_amount'];
+const NEWER_COLUMNS = ['booked_device', 'booked_location', 'operator_codes', 'promo_code', 'discount_amount', 'source'];
 async function insertBooking(row) {
   for (;;) {
     const { error } = await supabase.from('bookings').insert(row);
@@ -74,7 +75,7 @@ export async function POST(request) {
     const promo = await findPromo(body.promoCode, guestEmail);
     const quote = buildQuote(body, offerings, promo);
     await dropEarlierCheckout(body.replaces);
-    await assertCapacity(body.offeringId, quote);
+    await assertCapacity(body.offeringId, quote, offerings);
 
     // Partner code (from a ?ref= link or typed at checkout). Unknown codes are ignored.
     const partner = await findPartner(body.partnerCode || body.affiliateId);
@@ -122,6 +123,7 @@ export async function POST(request) {
       promo_code: promo?.code || null,
       discount_amount: quote.discountAmount,
       operator_codes: operatorsOf(quote.offering, offerings),
+      source: await knownSource(body.source),
       affiliate_id: affiliateId,
       partner_code: partner?.code || null,
       commission_percent: partner ? partner.commission_percent : null,

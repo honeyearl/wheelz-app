@@ -51,7 +51,7 @@ function IconCamera({ className = 'w-4 h-4' }) {
 }
 
 // Shrinks phone photos (often 5–10 MB) to a sharp ~300 KB JPEG before upload.
-function toJpegDataUrl(src, maxDim = 1600, quality = 0.85) {
+export function toJpegDataUrl(src, maxDim = 1600, quality = 0.85) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -79,7 +79,7 @@ function sampleIdSvg(name = 'Test Rider') {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-function ModalShell({ title, subtitle, eyebrow, onClose, children }) {
+export function ModalShell({ title, subtitle, eyebrow, onClose, children }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div className="bg-white border-2 border-[#FEC008] rounded-3xl max-w-2xl w-full my-6 overflow-hidden shadow-2xl">
@@ -422,13 +422,13 @@ function WaiverForm({ booking, token, lang, defaultName, onCancel, onSaved }) {
 // ----------------------------------------------------------------------------
 // Operator view: every rider's ID + signature, and the dock check
 // ----------------------------------------------------------------------------
-export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDock, busyId, onCollectCash, onCancelCash }) {
+export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDock, busyId, onCollectCash, onCancelCash, children }) {
   const waivers = booking.waivers || [];
   const fmt = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' }) : '');
   return (
     <ModalShell
       eyebrow={`Booking ${booking.id}`}
-      title="Rider IDs & Waivers"
+      title="Check-in & return"
       subtitle={`${booking.guestName} • ${booking.title} • ${booking.scheduleSummary}`}
       onClose={onClose}
     >
@@ -501,6 +501,7 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
             </div>
           </div>
         ))}
+        {children}
       </div>
     </ModalShell>
   );

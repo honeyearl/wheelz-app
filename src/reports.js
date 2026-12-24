@@ -66,7 +66,7 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
     ['Fees & deposits', 14], ['Total charged', 14], ['Refunded', 11], ['Net collected', 14], ['Partner', 12]
   ];
   if (isAdmin) cols.push(['Partner commission', 17]);
-  cols.push(['Discount (already in price)', 16], ['Promo code', 14], ['Operator', 14]);
+  cols.push(['Discount (already in price)', 16], ['Promo code', 14], ['Operator', 14], ['Deposit returned', 15], ['QR code', 14]);
   const usd = (v) => ({ v: Number(v) || 0, s: S.usd });
   const dataRows = [{ cells: cols.map(([h]) => h), s: S.header, height: 30 }];
   rows.forEach((row, i) => {
@@ -78,11 +78,11 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
       { f: `IF(J${n}="Cash due",0,O${n}-P${n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
     ];
     if (isAdmin) cells.push(usd(row.commission));
-    cells.push(usd(row.discount), row.promo || '', row.operator || '');
+    cells.push(usd(row.discount), row.promo || '', row.operator || '', usd(row.depositReturned), row.source || '');
     dataRows.push({ cells });
   });
   const last = rows.length + 1;
-  const lastCol = isAdmin ? 'V' : 'U';
+  const lastCol = isAdmin ? 'X' : 'W';
 
   // --- Summary (formulas over the Bookings sheet) ---
   const R = (col) => `Bookings!$${col}$2:$${col}$${Math.max(last, 2)}`;

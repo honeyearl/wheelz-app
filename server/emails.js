@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { resend } from './clients.js';
 import { adminEmails, operatorEmails } from './operators.js';
 import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from './links.js';
+import { feeLabel } from '../shared/pricing.js';
 import { describeDevice } from './visitor.js';
 import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT } from './logo.js';
 
@@ -79,7 +80,7 @@ const receiptRows = (b) => {
 // ---------------------------------------------------------------------------
 function customerHtml(b, origin) {
   const fees = (b.fees || [])
-    .map((f) => `<tr><td>${escapeHtml(f.name)} (${f.refundable ? 'Refundable' : 'Non-refundable'})</td><td align="right">${money(f.amount)}</td></tr>`)
+    .map((f) => `<tr><td>${escapeHtml(feeLabel(f))} (${f.refundable ? 'Refundable' : 'Non-refundable'})</td><td align="right">${money(f.amount)}</td></tr>`)
     .join('');
   return wrap(`
     <h2 style="color:#3D3D40">You're booked! Wheelz confirmation${b.payment_status === 'cash_due' ? '' : ' &amp; receipt'}</h2>
@@ -284,7 +285,7 @@ export async function sendCashReceipt(b) {
         <tr><td colspan="2"><strong>${escapeHtml(b.title)}</strong> (${escapeHtml(b.schedule_summary)})</td></tr>
         ${receiptRows(b)}
         ${taxRows(b)}
-        ${(b.fees || []).map((f) => `<tr><td>${escapeHtml(f.name)}</td><td align="right">${money(f.amount)}</td></tr>`).join('')}
+        ${(b.fees || []).map((f) => `<tr><td>${escapeHtml(feeLabel(f))}</td><td align="right">${money(f.amount)}</td></tr>`).join('')}
         <tr><td style="border-top:1px solid #ccc"><strong>Total paid (cash)</strong></td><td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
       </table>
       <p style="font-size:13px;color:#636368">Paid ${new Date(b.paid_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })}.</p>`),

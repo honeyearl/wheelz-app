@@ -282,4 +282,44 @@ alter table public.email_optouts enable row level security;
 alter table public.fleet         enable row level security;
 alter table public.fleet_log     enable row level security;
 grant select, insert, update, delete on table public.operators, public.promo_codes, public.email_optouts, public.fleet, public.fleet_log to service_role;
+
+-- ============================================================================
+-- RETURNS, DEPOSITS, QR CODES (safe to re-run)
+-- ============================================================================
+alter table public.bookings add column if not exists returned_at         timestamptz;
+alter table public.bookings add column if not exists deposit_returned    numeric(10,2);  -- how much of the deposit went back
+alter table public.bookings add column if not exists deposit_returned_at timestamptz;
+alter table public.bookings add column if not exists deposit_returned_by text;
+alter table public.bookings add column if not exists deposit_note        text;
+alter table public.bookings add column if not exists source              text;           -- QR code that brought the guest
+create index if not exists bookings_source_idx on public.bookings (source);
+
+create table if not exists public.booking_returns (
+  booking_id   text primary key references public.bookings(id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  returned_by  text not null,
+  scooters     jsonb not null default '[]'::jsonb,  -- [{ id, battery, damaged }]
+  note         text,
+  photo_paths  text[] not null default '{}'         -- files in the private "waivers" bucket
+);
+
+create table if not exists public.qr_codes (
+  code        text primary key check (code ~ '^[a-z0-9-]{2,40}$'),
+  created_at  timestamptz not null default now(),
+  created_by  text,
+  name        text not null,
+  path        text not null default '/',
+  active      boolean not null default true
+);
+create table if not exists public.qr_scans (
+  id          bigint generated always as identity primary key,
+  created_at  timestamptz not null default now(),
+  code        text not null references public.qr_codes(code) on delete cascade
+);
+create index if not exists qr_scans_code_idx on public.qr_scans (code);
+
+alter table public.booking_returns enable row level security;
+alter table public.qr_codes        enable row level security;
+alter table public.qr_scans        enable row level security;
+grant select, insert, update, delete on table public.booking_returns, public.qr_codes, public.qr_scans to service_role;
 notify pgrst, 'reload schema';

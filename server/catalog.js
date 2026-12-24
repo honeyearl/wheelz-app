@@ -7,6 +7,7 @@
 // ============================================================================
 import { supabase } from './clients.js';
 import { todayInPR } from './partners.js';
+import { DEFAULT_LOCATIONS } from '../shared/schedule.js';
 import { DEFAULT_OFFERINGS, sanitizeOfferings, operatorsOf } from '../shared/catalog.js';
 
 export const TAXES = {
@@ -14,21 +15,18 @@ export const TAXES = {
   tax2: { name: 'Municipal IVU', ratePercent: 1.0 }
 };
 
-export const DAILY_LAUNCH_TIMES = ['10:00 AM', '12:00 PM', '2:00 PM', '4:00 PM'];
-export const RENTAL_HOURS = [
-  '09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM',
-  '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM'
-];
-
 /** "Pay cash at check-in" is on unless CASH_PAYMENTS=off */
 export const cashEnabled = () => String(process.env.CASH_PAYMENTS || 'on').toLowerCase() !== 'off';
+
+const OLD_RENTAL_PLACE = 'Wheelz Cataño Hub (Waterfront)'; // rentals saved before they had a real address
 
 /** Live catalog: { offerings, updatedAt, updatedBy } */
 export async function getCatalog() {
   const { data, error } = await supabase.from('catalog').select('offerings, updated_at, updated_by').eq('id', 'live').maybeSingle();
   if (error) console.error('Catalog lookup failed, using defaults:', error.message);
   if (!data?.offerings?.length) return { offerings: sanitizeOfferings(DEFAULT_OFFERINGS), updatedAt: null, updatedBy: null };
-  return { offerings: data.offerings, updatedAt: data.updated_at, updatedBy: data.updated_by };
+  const offerings = data.offerings.map((o) => (o.meetingPoint === OLD_RENTAL_PLACE ? { ...o, meetingPoint: DEFAULT_LOCATIONS[0].address } : o));
+  return { offerings, updatedAt: data.updated_at, updatedBy: data.updated_by };
 }
 
 /** Validates and publishes a new catalog. Returns the saved offerings. */
@@ -50,3 +48,44 @@ export async function publishCatalog(offerings, byEmail) {
   }
   return clean;
 }
+
+/** Pickup locations with their scooter counts. Kept in the catalog table as the row 'locations'. */
+export async function getLocations() {
+  const [saved, fleet] = await Promise.all([
+    supabase.from('catalog').select('offerings').eq('id', 'locations').maybeSingle(),
+    supabase.from('fleet').select('location').eq('status', 'maintenance')
+  ]);
+  if (saved.error) console.error('Locations lookup failed, using defaults:', saved.error.message);
+  const list = saved.data?.offerings?.length ? saved.data.offerings : DEFAULT_LOCATIONS;
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  return list.map((l) => ({ ...l, inMaintenance: (fleet.data || []).filter((s) => same(s.location, l.name)).length }));
+}
+
+export const locationActions = {
+  async saveLocation(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can change locations.' };
+    const l = body.location || {};
+    const name = String(l.name || '').trim().slice(0, 60);
+    const address = String(l.address || '').trim().slice(0, 200);
+    const scooters = l.scooters === '' || l.scooters == null ? null : Number(l.scooters);
+    if (!name || !address) return { status: 400, error: 'Enter the location name and address.' };
+    if (scooters !== null && !(Number.isInteger(scooters) && scooters >= 0 && scooters <= 500)) return { status: 400, error: 'Scooters must be a whole number.' };
+    const list = (await getLocations()).map(({ inMaintenance, ...x }) => x);
+    const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    const old = list.find((x) => x.id === l.id);
+    if (!old && (!slug || list.some((x) => x.id === slug))) return { status: 409, error: 'That location already exists.' };
+    const row = { id: old?.id || slug, name, address, operatorCode: String(l.operatorCode || ''), scooters };
+    const next = old ? list.map((x) => (x.id === old.id ? row : x)) : [...list, row];
+    const save = (id, offerings) => supabase.from('catalog').upsert({ id, offerings, updated_at: new Date().toISOString(), updated_by: user.email });
+    const { error } = await save('locations', next);
+    if (error) throw error;
+
+    // Rentals that showed the old address now show the new one
+    const { offerings } = await getCatalog();
+    let catalog;
+    if (old && old.address !== address && offerings.some((o) => o.meetingPoint === old.address)) {
+      catalog = { offerings: await publishCatalog(offerings.map((o) => (o.meetingPoint === old.address ? { ...o, meetingPoint: address } : o)), user.email) };
+    }
+    return { locations: await getLocations(), ...(catalog ? { catalog } : {}) };
+  }
+};
