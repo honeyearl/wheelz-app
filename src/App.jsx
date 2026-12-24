@@ -18,6 +18,7 @@ import LocationsPanel from './LocationsPanel.jsx';
 import ReturnPanel from './ReturnPanel.jsx';
 import ScannerModal from './ScannerModal.jsx';
 import TeamPanel from './TeamPanel.jsx';
+import TransferModal from './TransferModal.jsx';
 import CancelBookingModal from './CancelBookingModal.jsx';
 import { PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor } from './OfferingSettings.jsx';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate } from './Manifests.jsx';
@@ -2231,6 +2232,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
           {b.affiliateId && b.affiliateId !== 'direct' ? ` · via ${b.affiliateId}` : ''}
           {servedBy ? ` · ${servedBy}` : ''}
           {b.promoCode ? ` · promo ${b.promoCode}` : ''}
+          {b.transfer ? ` · from ${operatorNames[b.transfer.from] || b.transfer.from}${b.transfer.ref ? ` #${b.transfer.ref}` : ''}` : ''}
         </div>
         {b.cancelRequestedBy && !closed && (
           <span title={b.cancelRequestNote || ''} className="mt-1 inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#FDEDEB] text-[#D9251C]">Cancellation requested</span>
@@ -2542,7 +2544,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   );
 }
 
-const EMPTY_PORTAL = { carts: [], codes: [], payouts: [], operators: [], fleet: [], locations: [], team: null, reminders: null };
+const EMPTY_PORTAL = { carts: [], codes: [], payouts: [], operators: [], fleet: [], locations: [], team: null, reminders: null, owed: [] };
 
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
@@ -2634,6 +2636,7 @@ export default function WheelzApp() {
   const [closedBookings, setClosedBookings] = useState([]);
   const [portal, setPortal] = useState(EMPTY_PORTAL);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [transferOpen, setTransferOpen] = useState(false);
   const operatorNames = useMemo(() => Object.fromEntries(portal.operators.map((o) => [o.code, o.name])), [portal.operators]);
 
   const [bookings, setBookings] = useState(() => {
@@ -3029,7 +3032,7 @@ export default function WheelzApp() {
 
   // Money kept: everything collected, minus refunds (canceled bookings included)
   const totalRevenue = useMemo(
-    () => [...bookings, ...closedBookings].filter((b) => b.paidAt).reduce((sum, b) => sum + b.totalAmount - (b.amountRefunded || 0), 0),
+    () => [...bookings, ...closedBookings].filter((b) => b.paidAt).reduce((sum, b) => sum + b.totalAmount - (b.amountRefunded || 0) - (b.transfer && !b.transfer.settled && b.paymentStatus === 'paid' ? b.transfer.paid : 0), 0),
     [bookings, closedBookings]
   );
   const isAdmin = role === 'admin';
@@ -3148,9 +3151,16 @@ export default function WheelzApp() {
                 </div>
               </div>
 
-              <button type="button" onClick={() => setScannerOpen(true)} className="w-full sm:w-auto shrink-0 px-8 py-4 rounded-full bg-[#3D3D40] text-white text-base font-bold cursor-pointer hover:opacity-90">
-                Open scanner
-              </button>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+                {!operatorScope && portal.operators.length > 0 && (
+                  <button type="button" onClick={() => setTransferOpen(true)} className="px-5 py-3 rounded-full border border-[#D9D9DB] bg-white text-sm font-semibold cursor-pointer hover:border-[#3D3D40]">
+                    Transfer in
+                  </button>
+                )}
+                <button type="button" onClick={() => setScannerOpen(true)} className="w-full sm:w-auto px-8 py-4 rounded-full bg-[#3D3D40] text-white text-base font-bold cursor-pointer hover:opacity-90">
+                  Open scanner
+                </button>
+              </div>
             </div>
             <div>
               <div className="inline-flex flex-wrap bg-white p-1 rounded-2xl sm:rounded-full border border-[#ECECEC]">
@@ -3509,6 +3519,10 @@ export default function WheelzApp() {
                 isAdmin={isAdmin}
                 generatedBy={operatorSession.user?.email}
                 runReport={(from, to) => runPortalAction('report', 'report', { from, to })}
+                owed={portal.owed}
+                operatorNames={operatorNames}
+                busy={portalBusy === 'settle'}
+                onSettle={(from, expected) => savePortal('settle', { from, expected }, 'Settled.')}
               />
             )}
 
@@ -3603,6 +3617,20 @@ export default function WheelzApp() {
       )}
 
       {scannerOpen && <ScannerModal onFound={handleScanned} onClose={() => setScannerOpen(false)} />}
+      {transferOpen && (
+        <TransferModal
+          offerings={liveOfferings || []}
+          operators={portal.operators.filter((o) => o.active !== false)}
+          locations={portal.locations}
+          run={(payload) => portalAction(operatorSession.access_token, 'transferIn', payload)}
+          onClose={() => setTransferOpen(false)}
+          onDone={(data) => {
+            setTransferOpen(false);
+            loadLiveBookings();
+            notify('ok', `${data.bookingId} booked.`);
+          }}
+        />
+      )}
 
       {waiverReviewBooking && !waiverSign && (
         <WaiverReviewModal

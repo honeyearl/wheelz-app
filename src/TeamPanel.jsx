@@ -57,6 +57,27 @@ function Group({ title, paused, roles, members, extra = [], locked = [], busy, o
   );
 }
 
+/** An operator's share of their own sales. Empty = none. */
+function Terms({ o, busy, onSave }) {
+  const [share, setShare] = useState(o.share ?? '');
+  const [fees, setFees] = useState(Boolean(o.feesSplit));
+  const changed = String(share) !== String(o.share ?? '') || fees !== Boolean(o.feesSplit);
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ ...o, share, feesSplit: fees }); }} className="flex flex-wrap items-center gap-3 text-xs">
+      <label className="flex items-center gap-1.5">
+        Share
+        <input type="number" min="0" max="100" step="0.5" aria-label={`${o.name} share %`} className="w-16 px-2 py-1 rounded-lg border border-[#D9D9DB]" value={share} onChange={(e) => setShare(e.target.value)} />
+        %
+      </label>
+      <label className="flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" className="accent-[#3D3D40]" checked={fees} onChange={(e) => setFees(e.target.checked)} />
+        Split fees
+      </label>
+      {changed && <button type="submit" disabled={busy} className={primaryBtn}>Save</button>}
+    </form>
+  );
+}
+
 export default function TeamPanel({ team, operators, scope, busy, onSave, onRemove, onSaveOperator }) {
   const [name, setName] = useState('');
   const members = team?.members || [];
@@ -67,7 +88,10 @@ export default function TeamPanel({ team, operators, scope, busy, onSave, onRemo
       <Group title="Wheelz" roles={['admin', 'staff']} members={members.filter((m) => !m.operatorCode)} extra={team?.vercel?.staff} locked={team?.vercel?.alerts} busy={busy} onSave={onSave} onRemove={onRemove} />
       {operators.map((o) => (
         <Group key={o.code} title={o.name} paused={!o.active} roles={['operator', 'staff']} members={members.filter((m) => m.operatorCode === o.code)} busy={busy} onSave={(m) => onSave({ ...m, operatorCode: o.code })} onRemove={onRemove}>
-          <button type="button" disabled={busy} onClick={() => onSaveOperator({ ...o, active: !o.active })} className={plainBtn}>{o.active ? 'Pause' : 'Restore'}</button>
+          <span className="flex flex-wrap items-center gap-3">
+            <Terms key={`${o.share}-${o.feesSplit}`} o={o} busy={busy} onSave={onSaveOperator} />
+            <button type="button" disabled={busy} onClick={() => onSaveOperator({ code: o.code, name: o.name, active: !o.active })} className={plainBtn}>{o.active ? 'Pause' : 'Restore'}</button>
+          </span>
         </Group>
       ))}
       <form onSubmit={async (e) => { e.preventDefault(); if (await onSaveOperator({ isNew: true, name, active: true })) setName(''); }} className={`${card} flex flex-wrap gap-2`}>

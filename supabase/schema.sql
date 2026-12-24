@@ -350,4 +350,22 @@ insert into public.team (email, role, operator_code)
   on conflict (email) do nothing;
 update public.operators set emails = '{}' where emails <> '{}';
 
+-- ----------------------------------------------------------------------------
+-- Transfers in, operator shares, card fees
+-- ----------------------------------------------------------------------------
+alter table public.bookings add column if not exists transfer_from       text;           -- operator the guest first booked with
+alter table public.bookings add column if not exists transfer_ref        text;           -- their order number
+alter table public.bookings add column if not exists transfer_paid       numeric(10,2);  -- paid to that operator, owed to Wheelz
+alter table public.bookings add column if not exists transfer_settled_at timestamptz;
+alter table public.bookings add column if not exists stripe_fee          numeric(10,2);  -- what Stripe kept
+
+-- share: the operator's % of their own sales (empty = none). fees_split: fees such as damage waivers are shared too.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'operators' and column_name = 'share') then
+    alter table public.operators add column share numeric(5,2) check (share >= 0 and share <= 100);
+    alter table public.operators add column fees_split boolean not null default false;
+    update public.operators set share = 75 where code = 'mariah';
+  end if;
+end $$;
+
 notify pgrst, 'reload schema';
