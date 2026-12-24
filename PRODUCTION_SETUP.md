@@ -223,10 +223,14 @@ You only edit 3 settings: `STRIPE_SECRET_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY` and
 
 ## Part 9: Day-to-day operations
 
-- **Check-in:** scan the guest's QR code. It opens their booking in the portal. Compare the ID photo, then tap **Mark ID verified at dock**. Use **Sign a rider here** for anyone without a signed waiver.
+- **Check-in:** Operator Portal → **Open scanner** → point the phone at the guest's QR code, or type the booking ID. Allow camera access the first time. Compare the ID photo, then tap **Mark ID verified at dock**. Use **Sign a rider here** for anyone without a signed waiver.
 - **Cash:** at check-in, tap **Collect $X cash** → **Yes, mark paid** (the guest is emailed a receipt). For a no-show, tap **No-show / cancel**. To turn cash off, set `CASH_PAYMENTS=off` in Vercel and redeploy.
 - **Cancel a paid booking:** Operator Portal → Bookings → **⋯** → **Cancel & refund**. Pick a full refund, a refund that keeps the non-refundable fees, or no refund. The guest is emailed and the seats open up. Operators see **Request cancellation** instead, and an admin decides under **Approvals**.
-- **Return a deposit:** do it in Stripe → Payments → Refund, with the deposit amount. Wheelz updates by itself, emails the guest and keeps the booking active.
+- **Returns:** open the booking → **Check-in & return**. Record the scooter ID, battery, damage, notes and photos. A scooter marked damaged moves to maintenance and stops counting as available.
+- **Return a deposit:** in the same window, choose full, partial or keep. Partial and keep need a reason. Card deposits go back to the card through Stripe; cash deposits are handed back in person and recorded. The guest is emailed and the booking stays active.
+- **Locations and shared scooter count (admins):** Operator Portal → Scooters → **Locations**. Set the address and how many scooters each location has. Every rental and tour that draws from that location shares the count, minus scooters in maintenance. Choose the location for each offering under **Pricing & Offerings** → **Scooters from**.
+- **QR codes (admins):** Operator Portal → QR codes → new code. Give it a name, a short code and the page it opens, then download PNG or SVG. The printed code points to `/q/your-code`, so you can change the page or turn it off later without reprinting. The tab shows scans, bookings and sales for each code.
+- **Departure times:** Operator Portal → Pricing & Offerings → open a tour → edit its times → publish. New offerings have the same editor.
 - **Promo codes (admins):** Operator Portal → Promo codes → **+ New code**. Choose percent off, dollars off, or dollars off each rental hour. You can limit it to some experiences, set a last day and set a maximum number of uses. **Turn off** stops a code right away.
 - **Abandoned carts:** Operator Portal → Carts lists guests who reached payment but didn't pay. Each gets one reminder email with a personal, single-use 10% code that lasts 7 days.
 - **Scooters:** Operator Portal → Scooters. Admins add scooters and set the location, color, rear seat and who has them. Anyone can open **Maintenance** and add work done, cost and the next service date. **Download Excel** saves the full list and maintenance history.

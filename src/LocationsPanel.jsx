@@ -44,7 +44,7 @@ export default function LocationsPanel({ locations, operators, available, busy, 
             <div className="flex items-end justify-between gap-2">
               <div>
                 <div className="text-2xl font-semibold tabular-nums">{available(l.id) ?? 'Not set'}</div>
-                <div className="text-[#636368]">{l.inMaintenance > 0 ? `bookable, ${l.inMaintenance} in maintenance` : 'bookable'}</div>
+                <div className="text-[#636368]">{[available(l.id) == null ? '' : 'bookable', l.inMaintenance > 0 ? `${l.inMaintenance} in maintenance` : ''].filter(Boolean).join(', ')}</div>
               </div>
               <button type="button" aria-label={`Edit ${l.name}`} onClick={() => setEditing(l)} className={plainBtn}>Edit</button>
             </div>

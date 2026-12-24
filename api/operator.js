@@ -216,7 +216,7 @@ async function loadExtras(user, bookings) {
     safe(returnsFor(bookings.filter((b) => b.returned_at).map((b) => b.id))),
     getLocations()
   ]);
-  return { carts: carts.map(mapCart), fleet, promos, qrCodes, returns, locations, operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })), databaseNeedsUpdate: needsUpdate };
+  return { carts: carts.map(mapCart), fleet, promos, qrCodes, returns, locations: isAdmin ? locations : locations.map(({ operatorCode, ...l }) => l), operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })), databaseNeedsUpdate: needsUpdate };
 }
 
 export async function GET(request) {
