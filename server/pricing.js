@@ -1,6 +1,7 @@
 import { rentalPrice, promoDiscount, feesFor } from '../shared/pricing.js';
 import { timesFor, isRentalTime, wallMs, nowWall } from '../shared/schedule.js';
-import { TAXES } from './catalog.js';
+import crypto from 'node:crypto';
+import { TAXES, getLocations } from './catalog.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -135,4 +136,53 @@ export function buildQuote(input, offerings, promo = null) {
     nonRefundableTotal,
     totalAmount
   };
+}
+
+export function newBookingId() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return 'WLZ-' + Array.from(crypto.randomBytes(6), (b) => alphabet[b % alphabet.length]).join('');
+}
+
+/** Rentals with several pickup places: the guest's choice sets the address and whose scooters are used. */
+export async function pickupFor(offering, id) {
+  const places = offering.pickups || [];
+  if (!places.length) return null;
+  const place = (await getLocations()).find((l) => l.id === id && places.includes(l.id));
+  if (!place) throw new BookingError('Choose a pickup location');
+  return place;
+}
+
+/** The columns every booking has, however it is paid. */
+export const rowOf = (quote, guest, place) => ({
+  id: newBookingId(),
+  offering_id: quote.offering.id,
+  offering_type: quote.offering.type,
+  title: quote.title,
+  meeting_point: place?.address || quote.offering.meetingPoint,
+  pickup: place?.id || null,
+  lang: quote.lang,
+  guest_name: guest.name,
+  guest_email: guest.email,
+  guest_phone: guest.phone,
+  quantity: quote.quantity,
+  schedule_summary: quote.scheduleSummary,
+  ...quote.schedule,
+  base_subtotal: quote.baseSubtotal,
+  tax1_amount: quote.tax1Amount,
+  tax2_amount: quote.tax2Amount,
+  fees: quote.fees,
+  refundable_fees_total: quote.refundableTotal,
+  non_refundable_fees_total: quote.nonRefundableTotal,
+  total_amount: quote.totalAmount,
+  waiver_token: crypto.randomBytes(18).toString('base64url') // private link for the waiver form
+});
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const clean = (v, max) => String(v ?? '').trim().slice(0, max);
+/** { name, email, phone } from a booking form, or a BookingError. */
+export function guestOf(body) {
+  const guest = { name: clean(body.guestName, 120), email: clean(body.guestEmail, 200).toLowerCase(), phone: clean(body.guestPhone, 40) || null };
+  if (!guest.name) throw new BookingError('Please enter your name');
+  if (!EMAIL_RE.test(guest.email)) throw new BookingError('Please enter a valid email');
+  return guest;
 }

@@ -21,6 +21,8 @@ import { loadFleet, fleetActions } from '../server/fleet.js';
 import { cancelActions } from '../server/cancellations.js';
 import { returnActions, returnsFor } from '../server/returns.js';
 import { depositHeld } from '../shared/pricing.js';
+import { amounts, splits } from '../server/split.js';
+import { transferActions, loadOwed } from '../server/transfers.js';
 import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings } from '../shared/catalog.js';
 
 const onlyMine = (query, user) => (user.operatorCode ? query.contains('operator_codes', [user.operatorCode]) : query);
@@ -100,6 +102,7 @@ const mapBooking = (b, waivers, user, returnInfo = null) => ({
   returnedAt: b.returned_at || null,
   returnInfo,
   source: b.source || null,
+  transfer: b.transfer_from && !user.operatorCode ? { from: b.transfer_from, ref: b.transfer_ref || '', paid: Number(b.transfer_paid || 0), settled: Boolean(b.transfer_settled_at) } : null,
   cancelReason: b.cancel_reason || null,
   cancelRequestedBy: b.cancel_requested_by || null,
   cancelRequestNote: b.cancel_request_note || null,
@@ -135,7 +138,7 @@ const mapCart = (c) => ({
 async function loadOperators() {
   const { data, error } = await supabase.from('operators').select('*').order('name', { ascending: true });
   if (error) throw error;
-  return data.map((o) => ({ code: o.code, name: o.name, active: o.active }));
+  return data.map((o) => ({ code: o.code, name: o.name, active: o.active, share: o.share == null ? null : Number(o.share), feesSplit: Boolean(o.fees_split) }));
 }
 
 /** Newer features stay empty (with a notice) until supabase/schema.sql is re-run, instead of blocking the dashboard. */
@@ -148,7 +151,7 @@ async function loadExtras(user, bookings) {
       needsUpdate = true;
       return empty;
     });
-  const [carts, fleet, codes, operators, returns, locations, team, cron] = await Promise.all([
+  const [carts, fleet, codes, operators, returns, locations, team, cron, owed] = await Promise.all([
     runs(user) ? safe(openCarts({ operatorCode: user.operatorCode })) : [],
     safe(loadFleet(user.operatorCode)),
     isAdmin ? safe(loadCodes(), { codes: [], payouts: [] }) : { codes: [], payouts: [] },
@@ -156,10 +159,11 @@ async function loadExtras(user, bookings) {
     safe(returnsFor(bookings.filter((b) => b.returned_at).map((b) => b.id))),
     getLocations(),
     runs(user) ? loadTeam(user) : null,
-    isAdmin ? supabase.from('catalog').select('updated_at, updated_by').eq('id', 'cron').maybeSingle() : { data: null }
+    isAdmin ? supabase.from('catalog').select('updated_at, updated_by').eq('id', 'cron').maybeSingle() : { data: null },
+    isAdmin ? safe(loadOwed()) : []
   ]);
   return {
-    carts: carts.map(mapCart), fleet, ...codes, returns, team,
+    carts: carts.map(mapCart), fleet, ...codes, returns, team, owed,
     locations: isAdmin ? locations : locations.map(({ operatorCode, ...l }) => l),
     operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })),
     reminders: cron.data ? { at: cron.data.updated_at, note: cron.data.updated_by } : null,
@@ -284,19 +288,6 @@ const ACTIONS = {
   }
 };
 
-/** Sales, tax and fees (deposits given back are left out) for a report row. A canceled booking counts only what was really kept. */
-function amounts(b) {
-  const price = Number(b.base_subtotal);
-  const stateIvu = Number(b.tax1_amount);
-  const municipalIvu = Number(b.tax2_amount);
-  const fees = Number(b.refundable_fees_total || 0) + Number(b.non_refundable_fees_total || 0);
-  if (b.payment_status !== 'canceled') return { price, stateIvu, municipalIvu, fees: fees - Number(b.deposit_returned || 0) };
-  const kept = Number(b.total_amount) - Number(b.amount_refunded || 0);
-  const ride = price + stateIvu + municipalIvu;
-  const round = (n) => Math.round(n * 100) / 100;
-  return kept + 0.009 >= ride ? { price, stateIvu, municipalIvu, fees: round(kept - ride) } : { price: 0, stateIvu: 0, municipalIvu: 0, fees: round(kept) };
-}
-
 // Cash at the dock (anyone signed in) + reports
 Object.assign(ACTIONS, {
   async collectCash(user, body) {
@@ -335,8 +326,10 @@ Object.assign(ACTIONS, {
       .limit(5000);
     if (error) throw error;
     const isAdmin = user.role === 'admin';
+    const rows = data.filter((b) => b.booking_date >= body.from && b.booking_date <= body.to);
     return {
-      rows: data.filter((b) => b.booking_date >= body.from && b.booking_date <= body.to).map((b) => ({
+      split: isAdmin ? await splits(rows, (await getCatalog()).offerings) : [],
+      rows: rows.map((b) => ({
         id: b.id,
         date: b.booking_date,
         time: b.booking_time || b.leg1_time || '',
@@ -357,6 +350,9 @@ Object.assign(ACTIONS, {
         discount: Number(b.discount_amount || 0),
         promo: b.promo_code || '',
         operator: user.operatorCode ? user.operatorName : (b.operator_codes || []).join(', ') || 'Wheelz',
+        transfer: isAdmin && b.transfer_from ? [b.transfer_from, b.transfer_ref].filter(Boolean).join(' ') : '',
+        paidElsewhere: isAdmin ? Number(b.transfer_paid || 0) : 0,
+        owed: b.transfer_from && !b.transfer_settled_at && b.payment_status === 'paid' ? Number(b.transfer_paid || 0) : 0,
         bookedAt: b.created_at
       }))
     };
@@ -364,7 +360,7 @@ Object.assign(ACTIONS, {
 });
 
 // Cancellations, scooters, returns, locations, team, codes, operators, payment check
-Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, locationActions, teamActions, {
+Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, locationActions, teamActions, transferActions, {
   async saveCode(user, body) {
     if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage codes.' };
     const result = await saveCode(user, body.code);
@@ -387,7 +383,9 @@ Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, locationActio
     const name = String(o.name || '').trim().slice(0, 80);
     const code = String(o.isNew ? name : o.code || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
     if (!name || code.length < 2) return { status: 400, error: 'Enter the operator name.' };
-    const row = { code, name, active: o.active !== false };
+    const share = o.share === '' || o.share == null ? null : Number(o.share);
+    if (share !== null && !(share >= 0 && share <= 100)) return { status: 400, error: 'Share is a percent from 0 to 100.' };
+    const row = { code, name, active: o.active !== false, ...('share' in o ? { share, fees_split: Boolean(o.feesSplit) } : {}) };
     const { error } = o.isNew ? await supabase.from('operators').insert(row) : await supabase.from('operators').update(row).eq('code', code);
     if (error?.code === '23505') return { status: 409, error: `${name} already exists.` };
     if (error) throw error;

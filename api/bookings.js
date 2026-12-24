@@ -2,11 +2,10 @@
 // Validates the selection, prices it on the server, holds the seats, creates a
 // Stripe PaymentIntent, and returns its clientSecret to the browser.
 // Emails are NOT sent here — they go out from the Stripe webhook once payment succeeds.
-import crypto from 'node:crypto';
 import { stripe, supabase } from '../server/clients.js';
-import { buildQuote, BookingError } from '../server/pricing.js';
+import { buildQuote, BookingError, guestOf, pickupFor, rowOf } from '../server/pricing.js';
 import { assertCapacity } from '../server/capacity.js';
-import { getCatalog, getLocations, cashEnabled } from '../server/catalog.js';
+import { getCatalog, cashEnabled } from '../server/catalog.js';
 import { sendConfirmationEmails } from '../server/emails.js';
 import { siteOrigin } from '../server/links.js';
 import { knownSource } from '../server/qr.js';
@@ -16,15 +15,6 @@ import { UNPAID } from '../server/payments.js';
 import { operatorsOf } from '../shared/catalog.js';
 import { findPartner, commissionFor } from '../server/partners.js';
 import { describeDevice, describeLocation } from '../server/visitor.js';
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
-
-function newBookingId() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = crypto.randomBytes(6);
-  return 'WLZ-' + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
-}
 
 // Columns added over time. If the database hasn't been updated yet (re-run supabase/schema.sql), save without them.
 const NEWER_COLUMNS = ['booked_device', 'booked_location', 'operator_codes', 'promo_code', 'discount_amount', 'source', 'pickup'];
@@ -62,33 +52,25 @@ export async function POST(request) {
   }
 
   try {
-    const guestName = clean(body.guestName, 120);
-    const guestEmail = clean(body.guestEmail, 200).toLowerCase();
-    const guestPhone = clean(body.guestPhone, 40) || null;
-    if (!guestName) throw new BookingError('Please enter your name');
-    if (!EMAIL_RE.test(guestEmail)) throw new BookingError('Please enter a valid email');
+    const guest = guestOf(body);
     const payCash = body.paymentMethod === 'cash';
     if (payCash && !cashEnabled()) throw new BookingError('Cash payments are not available right now.');
-    if (payCash && String(guestPhone || '').replace(/\D/g, '').length < 7) throw new BookingError('Please add a mobile number for cash bookings.');
+    if (payCash && String(guest.phone || '').replace(/\D/g, '').length < 7) throw new BookingError('Please add a mobile number for cash bookings.');
 
     const { offerings } = await getCatalog();
     // One code can discount, credit a partner, or both. `ref` is the partner link that brought the guest; older pages send promoCode/partnerCode.
-    const typed = await findCode(body.code ?? body.promoCode, guestEmail);
+    const typed = await findCode(body.code ?? body.promoCode, guest.email);
     const promo = typed.promo;
     const partner = typed.partner || (await findPartner(body.ref || body.partnerCode || body.affiliateId));
     const quote = buildQuote(body, offerings, promo);
-    // Rentals with several pickup places: the guest's choice sets the address and whose scooters are used
-    const places = quote.offering.pickups || [];
-    const place = places.length ? (await getLocations()).find((l) => l.id === body.pickup && places.includes(l.id)) : null;
-    if (places.length && !place) throw new BookingError('Choose a pickup location');
+    const place = await pickupFor(quote.offering, body.pickup);
     quote.pickup = place?.id || null;
-    const meetingPoint = place?.address || quote.offering.meetingPoint;
     await dropEarlierCheckout(body.replaces);
     await assertCapacity(body.offeringId, quote, offerings);
     const affiliateId = partner ? partner.code : 'direct';
 
-    const bookingId = newBookingId();
-    const waiverToken = crypto.randomBytes(18).toString('base64url'); // private link for the waiver form
+    const base = rowOf(quote, guest, place);
+    const { id: bookingId, waiver_token: waiverToken, meeting_point: meetingPoint } = base;
     const amountInCents = Math.round(quote.totalAmount * 100);
 
     // 1. Card: create the PaymentIntent (charged only when the customer confirms on the page).
@@ -98,7 +80,7 @@ export async function POST(request) {
         amount: amountInCents,
         currency: 'usd',
         automatic_payment_methods: { enabled: true }, // cards + Apple Pay / Google Pay
-        receipt_email: guestEmail,
+        receipt_email: guest.email,
         description: `${quote.title} — ${quote.scheduleSummary}`,
         metadata: { bookingId, offeringId: body.offeringId, affiliateId }
       },
@@ -107,26 +89,7 @@ export async function POST(request) {
 
     // 2. Save the booking. Card = "pending_payment" (holds seats for 30 minutes). Cash = "cash_due".
     const row = {
-      id: bookingId,
-      offering_id: body.offeringId,
-      offering_type: quote.offering.type,
-      title: quote.title,
-      meeting_point: meetingPoint,
-      pickup: quote.pickup,
-      lang: quote.lang,
-      guest_name: guestName,
-      guest_email: guestEmail,
-      guest_phone: guestPhone,
-      quantity: quote.quantity,
-      schedule_summary: quote.scheduleSummary,
-      ...quote.schedule,
-      base_subtotal: quote.baseSubtotal,
-      tax1_amount: quote.tax1Amount,
-      tax2_amount: quote.tax2Amount,
-      fees: quote.fees,
-      refundable_fees_total: quote.refundableTotal,
-      non_refundable_fees_total: quote.nonRefundableTotal,
-      total_amount: quote.totalAmount,
+      ...base,
       promo_code: promo?.code || null,
       discount_amount: quote.discountAmount,
       operator_codes: operatorsOf(quote.offering, offerings),
@@ -138,7 +101,6 @@ export async function POST(request) {
       payment_intent_id: paymentIntent?.id || null,
       payment_method: payCash ? 'cash' : 'card',
       payment_status: payCash ? 'cash_due' : 'pending_payment',
-      waiver_token: waiverToken,
       booked_device: describeDevice(request.headers.get('user-agent')),
       booked_location: describeLocation(request.headers)
     };

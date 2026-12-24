@@ -4,10 +4,10 @@
 export const STATUS_LABEL = { paid: 'Paid', cash_due: 'Cash due', refunded: 'Refunded', canceled: 'Canceled' };
 export const METHOD_LABEL = { card: 'Card', cash: 'Cash' };
 const r2 = (n) => Math.round(n * 100) / 100;
-export const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const money = (n) => `${n < 0 ? '-' : ''}$${Math.abs(Number(n || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** Money actually kept for a row (cash not yet collected = 0, refunds subtracted). */
-const collected = (row) => (row.status === 'cash_due' ? 0 : r2(row.total - row.refunded));
+/** Money actually kept for a row (cash not yet collected = 0, refunds and money another operator still owes subtracted). */
+const collected = (row) => (row.status === 'cash_due' ? 0 : r2(row.total - row.refunded - (row.owed || 0)));
 
 const isLive = (row) => row.status === 'paid' || row.status === 'cash_due';
 
@@ -26,6 +26,17 @@ function groupBy(rows, keyFn) {
   }
   return [...map.values()].sort((a, b) => b.collected - a.collected);
 }
+
+/** The lines of one operator's split, as [label, amount, bold]. */
+export const splitLines = (p) => [
+  ['Sales', p.sales],
+  ['Card fees', -p.cardFees],
+  ...(p.feesSplit ? [['Fees', p.fees]] : []),
+  ['Net', p.pool],
+  [`${p.name} ${p.share}%`, p.theirs, true],
+  [`Wheelz ${r2(100 - p.share)}%`, r2(p.pool - p.theirs)],
+  ...(p.feesSplit || !p.fees ? [] : [['Fees, Wheelz', p.fees]])
+];
 
 export function summarize(rows) {
   const paid = rows.filter((r) => r.status === 'paid' || r.status === 'canceled'); // canceled rows only carry money that was kept
@@ -56,8 +67,8 @@ export function summarize(rows) {
 // ---------------------------------------------------------------------------
 const TEAL = 'FF0F3D3E';
 
-export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
-  const { buildXlsx, S } = await import('./xlsx.js');
+export async function downloadExcel({ rows, split = [], from, to, generatedBy, isAdmin }) {
+  const { buildXlsx, S, colName } = await import('./xlsx.js');
 
   // --- Bookings (data) ---
   const cols = [
@@ -67,6 +78,9 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
   ];
   if (isAdmin) cols.push(['Partner commission', 17]);
   cols.push(['Discount (already in price)', 16], ['Promo code', 14], ['Operator', 14], ['Deposit returned', 15], ['QR code', 14]);
+  if (isAdmin) cols.push(['Transfer from', 16], ['Paid to operator', 15], ['Owed by operator', 15]);
+  const lastCol = colName(cols.length - 1);
+  const owes = isAdmin ? `-${lastCol}` : ''; // money another operator still owes is not collected yet
   const usd = (v) => ({ v: Number(v) || 0, s: S.usd });
   const dataRows = [{ cells: cols.map(([h]) => h), s: S.header, height: 30 }];
   rows.forEach((row, i) => {
@@ -75,14 +89,14 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
       row.id, row.date, row.time, row.experience, row.guest, row.email, row.phone, Number(row.guests) || 0,
       METHOD_LABEL[row.method] || row.method, STATUS_LABEL[row.status] || row.status,
       usd(row.price), usd(row.stateIvu), usd(row.municipalIvu), usd(row.fees), usd(row.total), usd(row.refunded),
-      { f: `IF(J${n}="Cash due",0,O${n}-P${n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
+      { f: `IF(J${n}="Cash due",0,O${n}-P${n}${owes && owes + n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
     ];
     if (isAdmin) cells.push(usd(row.commission));
     cells.push(usd(row.discount), row.promo || '', row.operator || '', usd(row.depositReturned), row.source || '');
+    if (isAdmin) cells.push(row.transfer || '', usd(row.paidElsewhere), usd(row.owed));
     dataRows.push({ cells });
   });
   const last = rows.length + 1;
-  const lastCol = isAdmin ? 'X' : 'W';
 
   // --- Summary (formulas over the Bookings sheet) ---
   const R = (col) => `Bookings!$${col}$2:$${col}$${Math.max(last, 2)}`;
@@ -114,6 +128,19 @@ export async function downloadExcel({ rows, from, to, generatedBy, isAdmin }) {
   metric('Fees & deposits', kept('N'), s.fees);
   if (isAdmin) metric('Partner commission earned', kept('S'), s.commission);
   sm.push({ cells: [] });
+  for (const p of split) {
+    section(`${p.name} split`);
+    const at = sm.length + 1; // sheet row of the first line
+    metric('Sales before tax, after refunds', '', p.sales);
+    metric('Card fees', '', p.cardFees);
+    metric('Fees in the split', '', p.feesSplit ? p.fees : 0);
+    metric('Share %', '', p.share, true);
+    metric('Net', `B${at}-B${at + 1}+B${at + 2}`, p.pool);
+    metric(p.name, `ROUND(B${at + 4}*B${at + 3}/100,2)`, p.theirs);
+    metric('Wheelz', `B${at + 4}-B${at + 5}`, r2(p.pool - p.theirs));
+    metric('Fees kept by Wheelz', '', p.feesSplit ? 0 : p.fees);
+    sm.push({ cells: [] });
+  }
 
   const breakdown = (title, groups, col) => {
     section(title);
@@ -156,7 +183,7 @@ function saveBlob(blob, filename) {
 // ---------------------------------------------------------------------------
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function printReport({ rows, from, to, generatedBy, isAdmin }) {
+export function printReport({ rows, split = [], from, to, generatedBy, isAdmin }) {
   const s = summarize(rows);
   const kpi = (label, value, sub = '') => `<div class="kpi"><div class="l">${label}</div><div class="v">${value}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
   const table = (title, groups) => `
@@ -194,6 +221,7 @@ export function printReport({ rows, from, to, generatedBy, isAdmin }) {
     </div>
     ${table('By experience', s.byExperience)}
     <div class="cols"><div>${table('By payment method', s.byMethod)}</div><div>${table('By channel', s.byChannel)}</div></div>
+    ${split.map((p) => `<h2>${esc(p.name)} split</h2><table><tbody>${splitLines(p).map(([k, v, bold]) => `<tr><td>${bold ? '<b>' : ''}${esc(k)}${bold ? '</b>' : ''}</td><td class="n">${bold ? '<b>' : ''}${money(v)}${bold ? '</b>' : ''}</td></tr>`).join('')}</tbody></table>`).join('')}
     <h2>Bookings (${rows.length})</h2>
     <table class="small"><thead><tr><th>Date</th><th>Booking</th><th>Guest</th><th>Experience</th><th class="n">Guests</th><th>Payment</th><th class="n">Total</th></tr></thead><tbody>
     ${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.id)}</td><td>${esc(r.guest)}</td><td>${esc(r.experience)}</td><td class="n">${r.guests}</td><td>${esc(METHOD_LABEL[r.method] || r.method)} • ${esc(STATUS_LABEL[r.status] || r.status)}</td><td class="n">${money(r.total)}</td></tr>`).join('')}
