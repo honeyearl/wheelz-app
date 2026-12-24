@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { resend } from './clients.js';
-import { adminEmails, operatorEmails } from './operators.js';
+import { alertsFor, deciders, replyEmails } from './operators.js';
 import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from './links.js';
 import { feeLabel } from '../shared/pricing.js';
 import { describeDevice } from './visitor.js';
@@ -29,16 +29,7 @@ export const wrap = (inner) => `<div style="background:${BRAND.light};padding:24
 </div>`;
 const LOGO_ATTACHMENT = { filename: 'wheelz-logo.png', content: Buffer.from(LOGO_PNG_BASE64, 'base64'), contentType: 'image/png', contentId: 'wheelz-logo' };
 
-// OPERATOR_ALERT_EMAIL may hold one or more addresses. Accepts commas, semicolons or spaces,
-// and tolerates pasted formats like [a@x.com](mailto:a@x.com) or <a@x.com>.
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-export function alertEmails() {
-  const raw = process.env.OPERATOR_ALERT_EMAIL || '';
-  const found = [...new Set((raw.match(EMAIL_RE) || []).map((e) => e.toLowerCase()))];
-  if (raw.trim() && found.length === 0) console.warn('OPERATOR_ALERT_EMAIL has no valid email address. Staff alerts are skipped.');
-  return found;
-}
-const alertReplyTo = () => alertEmails()[0];
+const alertReplyTo = () => replyEmails()[0];
 
 export const emailConfigured = () => Boolean(resend && process.env.EMAIL_FROM);
 
@@ -52,10 +43,9 @@ export async function send({ to, subject, html, attachments, replyTo, key, heade
   if (error) throw new Error(`Resend error: ${error.message}`);
 }
 
-/** Alerts Wheelz staff (OPERATOR_ALERT_EMAIL) and, separately, each operator serving the booking. */
+/** Alerts the Wheelz team and, separately, each operator serving the booking. */
 async function alertStaff(b, { subject, html, key }) {
-  const byOperator = await operatorEmails(b.operator_codes);
-  const wheelz = alertEmails();
+  const { wheelz, byOperator } = await alertsFor(b.operator_codes);
   const groups = [[wheelz, key], ...Object.entries(byOperator).map(([code, emails]) => [emails.filter((e) => !wheelz.includes(e)), `${key}-${code}`])];
   await Promise.all(groups.filter(([to]) => to.length).map(([to, k]) => send({ to, subject, html, key: k })));
 }
@@ -209,8 +199,7 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
 const changeList = (lines) => `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`;
 
 export async function sendChangeRequestEmail({ request, changes, origin }) {
-  const admins = adminEmails();
-  if (admins.length === 0) console.warn('Change request email skipped: ADMIN_EMAILS is empty in .env.local / Vercel');
+  const admins = await deciders(request.operator_code);
   if (!emailConfigured() || admins.length === 0) return false;
   await send({
     to: admins,
@@ -364,10 +353,11 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
 // ---------------------------------------------------------------------------
 // Operators asking an admin to cancel a paid booking
 // ---------------------------------------------------------------------------
-export async function sendCancelRequestEmail({ booking: b, origin }) {
-  if (!emailConfigured() || !adminEmails().length) return false;
+export async function sendCancelRequestEmail({ booking: b, operatorCode = null, origin }) {
+  const to = await deciders(operatorCode);
+  if (!emailConfigured() || !to.length) return false;
   await send({
-    to: adminEmails(),
+    to,
     replyTo: b.cancel_requested_by,
     subject: `Cancellation requested: ${b.id} — ${b.guest_name}`,
     html: wrap(`<h3>Cancellation requested</h3>
@@ -397,7 +387,7 @@ export async function sendCancelDeclinedEmail({ booking: b, to, note, by }) {
 // ---------------------------------------------------------------------------
 // Abandoned cart → one reminder with a personal code (promotional: needs address + unsubscribe)
 // ---------------------------------------------------------------------------
-export async function sendCartReminder({ cart: b, code, percent, expiresOn, origin }) {
+export async function sendCartReminder({ cart: b, code, percent, expiresOn, origin, address }) {
   const es = b.lang === 'es';
   const unsubscribe = unsubscribeLink(origin, b);
   const until = new Date(`${expiresOn}T12:00:00Z`).toLocaleDateString(es ? 'es-PR' : 'en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
@@ -417,7 +407,7 @@ export async function sendCartReminder({ cart: b, code, percent, expiresOn, orig
         ${text.offer} <strong style="font-size:18px">${escapeHtml(code)}</strong><br/>
         <span style="font-size:12px;color:${BRAND.grey}">${escapeHtml(text.fine)}</span></div>
       <p>${button(resumeLink(origin, b), text.cta)}</p>
-      <p style="font-size:11px;color:${BRAND.grey}">${text.ad} ${escapeHtml(process.env.BUSINESS_ADDRESS)}<br/>
+      <p style="font-size:11px;color:${BRAND.grey}">${text.ad} ${escapeHtml(address)}<br/>
         <a href="${escapeHtml(unsubscribe)}" style="color:${BRAND.grey}">${text.stop}</a></p>`),
     key: `cart-${b.id}-${code}`
   });

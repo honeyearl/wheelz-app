@@ -37,12 +37,12 @@ export async function findPromo(rawCode, guestEmail = null) {
   if (!code) return null;
   const { data: p, error } = await supabase.from('promo_codes').select('*').eq('code', code).maybeSingle();
   if (error) console.error('Promo lookup failed:', error.message);
-  if (!p || !p.active) throw new BookingError('That promo code was not found.');
-  if (p.expires_on && p.expires_on < todayInPR()) throw new BookingError('That promo code has expired.');
-  if (p.guest_email && guestEmail !== null && p.guest_email !== guestEmail) throw new BookingError('That promo code belongs to another email address.');
+  if (!p || !p.active) throw new BookingError('That code was not found.');
+  if (p.expires_on && p.expires_on < todayInPR()) throw new BookingError('That code has expired.');
+  if (p.guest_email && guestEmail !== null && p.guest_email !== guestEmail) throw new BookingError('That code belongs to another email address.');
   if (p.max_uses) {
     const uses = await promoUses([code], guestEmail || '');
-    if ((uses[code] || 0) >= p.max_uses) throw new BookingError('That promo code has been fully used.');
+    if ((uses[code] || 0) >= p.max_uses) throw new BookingError('That code has been fully used.');
   }
   return mapPromo(p);
 }

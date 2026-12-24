@@ -6,11 +6,11 @@ import crypto from 'node:crypto';
 import { stripe, supabase } from '../server/clients.js';
 import { buildQuote, BookingError } from '../server/pricing.js';
 import { assertCapacity } from '../server/capacity.js';
-import { getCatalog, cashEnabled } from '../server/catalog.js';
+import { getCatalog, getLocations, cashEnabled } from '../server/catalog.js';
 import { sendConfirmationEmails } from '../server/emails.js';
 import { siteOrigin } from '../server/links.js';
 import { knownSource } from '../server/qr.js';
-import { findPromo } from '../server/promos.js';
+import { findCode } from '../server/codes.js';
 import { tokenMatches } from '../server/waivers.js';
 import { UNPAID } from '../server/payments.js';
 import { operatorsOf } from '../shared/catalog.js';
@@ -27,7 +27,7 @@ function newBookingId() {
 }
 
 // Columns added over time. If the database hasn't been updated yet (re-run supabase/schema.sql), save without them.
-const NEWER_COLUMNS = ['booked_device', 'booked_location', 'operator_codes', 'promo_code', 'discount_amount', 'source'];
+const NEWER_COLUMNS = ['booked_device', 'booked_location', 'operator_codes', 'promo_code', 'discount_amount', 'source', 'pickup'];
 async function insertBooking(row) {
   for (;;) {
     const { error } = await supabase.from('bookings').insert(row);
@@ -72,13 +72,19 @@ export async function POST(request) {
     if (payCash && String(guestPhone || '').replace(/\D/g, '').length < 7) throw new BookingError('Please add a mobile number for cash bookings.');
 
     const { offerings } = await getCatalog();
-    const promo = await findPromo(body.promoCode, guestEmail);
+    // One code can discount, credit a partner, or both. `ref` is the partner link that brought the guest; older pages send promoCode/partnerCode.
+    const typed = await findCode(body.code ?? body.promoCode, guestEmail);
+    const promo = typed.promo;
+    const partner = typed.partner || (await findPartner(body.ref || body.partnerCode || body.affiliateId));
     const quote = buildQuote(body, offerings, promo);
+    // Rentals with several pickup places: the guest's choice sets the address and whose scooters are used
+    const places = quote.offering.pickups || [];
+    const place = places.length ? (await getLocations()).find((l) => l.id === body.pickup && places.includes(l.id)) : null;
+    if (places.length && !place) throw new BookingError('Choose a pickup location');
+    quote.pickup = place?.id || null;
+    const meetingPoint = place?.address || quote.offering.meetingPoint;
     await dropEarlierCheckout(body.replaces);
     await assertCapacity(body.offeringId, quote, offerings);
-
-    // Partner code (from a ?ref= link or typed at checkout). Unknown codes are ignored.
-    const partner = await findPartner(body.partnerCode || body.affiliateId);
     const affiliateId = partner ? partner.code : 'direct';
 
     const bookingId = newBookingId();
@@ -105,7 +111,8 @@ export async function POST(request) {
       offering_id: body.offeringId,
       offering_type: quote.offering.type,
       title: quote.title,
-      meeting_point: quote.offering.meetingPoint,
+      meeting_point: meetingPoint,
+      pickup: quote.pickup,
       lang: quote.lang,
       guest_name: guestName,
       guest_email: guestEmail,
@@ -160,7 +167,7 @@ export async function POST(request) {
       clientSecret: paymentIntent?.client_secret || null,
       paymentMethod: row.payment_method,
       title: quote.title,
-      meetingPoint: quote.offering.meetingPoint,
+      meetingPoint,
       scheduleSummary: quote.scheduleSummary,
       baseSubtotal: quote.baseSubtotal,
       discountAmount: quote.discountAmount,

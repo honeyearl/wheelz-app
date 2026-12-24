@@ -45,7 +45,7 @@ charge.refunded
 
 ---
 
-## Part 2: Your settings (all 16)
+## Part 2: Your settings (all 13)
 
 Fill these into `.env.local`, then make `.env` an identical copy (Part 4 shows how). Later you'll add the same names and values in Vercel.
 
@@ -60,12 +60,9 @@ Fill these into `.env.local`, then make `.env` an identical copy (Part 4 shows h
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` | Supabase → Project Settings → API Keys |
 | `RESEND_API_KEY` | `re_...` | Resend → API Keys → Create |
 | `EMAIL_FROM` | `Wheelz Bookings <bookings@yourdomain.com>` | Any address on your verified Resend domain |
-| `OPERATOR_ALERT_EMAIL` | where staff alerts go: one address, or several separated by commas | Your choice |
-| `ADMIN_EMAILS` | admins, comma-separated, no spaces | Your choice |
-| `OPERATOR_ALLOWED_EMAILS` | other staff, comma-separated, no spaces | Your choice |
+| `OPERATOR_ALERT_EMAIL` | the address guests reply to. It always gets booking alerts | Your choice |
+| `ADMIN_EMAILS` | the owner's email. This is your backup key: it always opens the portal as admin. Add everyone else in the portal under **Team** | Your choice |
 | `PUBLIC_SITE_URL` | `https://yourdomain.com` (on your Mac: `http://localhost:3000`) | Your website address |
-| `CRON_SECRET` | any long random text. To make one, run `openssl rand -hex 32` in Terminal | You make it up. Needed on Vercel only. It lets Wheelz check for missed payments and send cart reminders every 15 minutes. |
-| `BUSINESS_ADDRESS` | your mailing address (street, PO box or registered mailbox) | Shown at the bottom of cart reminder emails, as US law requires. No reminders are sent until this is set. |
 | `CASH_PAYMENTS` | leave it out (cash on), or `off` | Optional |
 
 Rules:
@@ -156,7 +153,7 @@ Do these in order. Each line says what you should see.
 | 13 | Refund part of a test payment in Stripe (e.g. $10), then refund the rest | First a "Refund issued" email, then a "canceled and refunded" email |
 | 14 | Operator Portal → Bookings → type part of a name or phone in the search box | Matching bookings appear, including canceled and refunded ones |
 | 15 | Operator Portal → Bookings → **Day**, then **Week** | Today's departures grouped by time, then the week at a glance |
-| 16 | Create a promo code, then use it in a booking | The discount shows before taxes, and the emails show it too |
+| 16 | Operator Portal → Codes → **+ New code** with a discount, then type it at checkout | The discount shows before taxes, and the emails show it too |
 | 17 | Cancel a paid test booking from the portal with a full refund | Stripe shows the refund, and the guest gets a "canceled" email |
 
 If something fails, see Part 10.
@@ -225,23 +222,21 @@ You only edit 3 settings: `STRIPE_SECRET_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY` and
 
 - **Check-in:** Operator Portal → **Open scanner** → point the phone at the guest's QR code, or type the booking ID. Allow camera access the first time. Compare the ID photo, then tap **Mark ID verified at dock**. Use **Sign a rider here** for anyone without a signed waiver.
 - **Cash:** at check-in, tap **Collect $X cash** → **Yes, mark paid** (the guest is emailed a receipt). For a no-show, tap **No-show / cancel**. To turn cash off, set `CASH_PAYMENTS=off` in Vercel and redeploy.
-- **Cancel a paid booking:** Operator Portal → Bookings → **⋯** → **Cancel & refund**. Pick a full refund, a refund that keeps the non-refundable fees, or no refund. The guest is emailed and the seats open up. Operators see **Request cancellation** instead, and an admin decides under **Approvals**.
+- **Cancel a paid booking:** Operator Portal → Bookings → **⋯** → **Cancel & refund**. Pick a full refund, a refund that keeps the non-refundable fees, or no refund. The guest is emailed and the seats open up. Admins and operators see this button; operators only for their own offerings. Staff see **Request cancellation** instead, and their operator or an admin decides under **Requests**.
 - **Returns:** open the booking → **Check-in & return**. Record the scooter ID, battery, damage, notes and photos. A scooter marked damaged moves to maintenance and stops counting as available.
 - **Return a deposit:** in the same window, choose full, partial or keep. Partial and keep need a reason. Card deposits go back to the card through Stripe; cash deposits are handed back in person and recorded. The guest is emailed and the booking stays active.
-- **Locations and shared scooter count (admins):** Operator Portal → Scooters → **Locations**. Set the address and how many scooters each location has. Every rental and tour that draws from that location shares the count, minus scooters in maintenance. Choose the location for each offering under **Pricing & Offerings** → **Scooters from**.
-- **QR codes (admins):** Operator Portal → QR codes → new code. Give it a name, a short code and the page it opens, then download PNG or SVG. The printed code points to `/q/your-code`, so you can change the page or turn it off later without reprinting. The tab shows scans, bookings and sales for each code.
-- **Departure times:** Operator Portal → Pricing & Offerings → open a tour → edit its times → publish. New offerings have the same editor.
-- **Promo codes (admins):** Operator Portal → Promo codes → **+ New code**. Choose percent off, dollars off, or dollars off each rental hour. You can limit it to some experiences, set a last day and set a maximum number of uses. **Turn off** stops a code right away.
-- **Abandoned carts:** Operator Portal → Carts lists guests who reached payment but didn't pay. Each gets one reminder email with a personal, single-use 10% code that lasts 7 days.
+- **Locations and shared scooter count (admins):** Operator Portal → Scooters → **Locations**. Set the address and how many scooters each location has. Every rental and tour that draws from that location shares the count, minus scooters in maintenance. Choose the location for each offering under **Offerings** → **Scooters from**. A rental can also be picked up at other locations (**Also pick up at**); the guest then chooses one when booking.
+- **Codes (admins):** Operator Portal → Codes → **+ New code**. One code can do three things, in any mix: open a page from a printed QR, take money off, and credit a partner with a commission. Download the QR as PNG or SVG; it points to `/q/your-code`, so you can change the page or turn it off later without reprinting. Guests can also type the code at checkout. Each code shows scans, bookings and sales. For partners it also shows what is owed: pay it each month, then click **Pay**. Collect a W-9 from each partner.
+- **Departure times:** Operator Portal → Offerings → open a tour → edit its times → publish. New offerings have the same editor.
+- **Carts:** Operator Portal → Carts lists guests who reached payment but didn't pay. Each gets one automatic reminder about an hour later, with a personal, single-use 10% code that lasts 7 days. To send one yourself, type a percent and click **Send offer**. The top of the tab shows when reminders last ran. The mailing address in these emails is your first location's address (Scooters → Locations).
 - **Scooters:** Operator Portal → Scooters. Admins add scooters and set the location, color, rear seat and who has them. Anyone can open **Maintenance** and add work done, cost and the next service date. **Download Excel** saves the full list and maintenance history.
-- **Operators (Moisty, Mariah):** Operator Portal → Operators → **Edit** → enter their sign-in emails. Then under **Pricing & Offerings**, set **Operated by** on each experience and publish. They see only their own bookings, carts, scooters and reports. Do **not** add their emails to `OPERATOR_ALLOWED_EMAILS` or `OPERATOR_ALERT_EMAIL`: those lists see everything.
+- **Team:** Operator Portal → Team. Type an email, pick a role, click **Add**. **Admin** does everything. **Operator** runs their own company: offerings and prices, bookings and refunds, scooters, reports, carts and their own staff. **Staff** check guests in, take cash, record returns and send requests. Untick **Alerts** for anyone who should not get booking emails. To add a company, type its name at the bottom and click **Add operator**; then set **Operated by** on its offerings under **Offerings** and publish.
 - **Missing a card payment?** Operator Portal → Bookings → **Check Stripe**. It finds payments from the last 30 days that Stripe took but Wheelz missed, and sends the emails.
 - **Find a booking:** Operator Portal → Bookings → type a name, email, phone, booking ID or partner code in the search box. Search also covers canceled bookings.
 - **Manifest:** Operator Portal → Bookings → **Day** shows each departure (time, experience, guests vs. capacity, who still owes cash or waivers) with a **Check-in** button. **Print manifest** prints a checklist. **Week** shows seven days at a glance; tap a day to open it. Rentals appear twice: at pickup and at return.
 - **Booking details:** each booking shows when it was booked (Puerto Rico time), the device (for example "iPhone • Safari") and the approximate city. The city comes from Vercel and is only shown for bookings made on the live site, not on your Mac. No IP address is stored.
-- **Staff:** add or remove people by editing `ADMIN_EMAILS` / `OPERATOR_ALLOWED_EMAILS` in Vercel, then redeploy. Admins can do everything; operators can view, check in and suggest changes.
-- **Prices and offerings:** Operator Portal → Pricing & Offerings. On rentals, tick the rates you want to offer (first hour, hourly, 24 hours, extra day) and untick the rest. Admins publish; operators' suggestions go to admins for approval.
-- **Partners:** Operator Portal → Partners (admins only). Each partner gets a link (`/?ref=CODE`) and a code; the default is 10% of the experience price. Each month, pay the "Owed now" amount, then click **Record payment**. Collect a W-9 from each partner.
+- **Pages:** `/` shows Cataño, `/srpr` shows Loíza and Old San Juan, `/all` shows everything. Old links (`/catano`, `/loiza`, `/old-san-juan`) still work.
+- **Prices and offerings:** Operator Portal → Offerings. Click an offering to open it; **+ New offering** adds one. On rentals, tick the rates you want to offer (first hour, hourly, 24 hours, extra day) and untick the rest. Admins and operators publish; staff changes go to **Requests**.
 - **Reports:** Operator Portal → Reports. Pick a date range, then **Download Excel** (summary with formulas, plus every booking) or **Download PDF** (choose "Save as PDF").
 
 ---
@@ -253,7 +248,7 @@ You only edit 3 settings: `STRIPE_SECRET_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY` and
 | Blank white page | A `VITE_` setting is wrong (often pasted as a link). Fix it in `.env.local`, run `cp .env.local .env`, then restart. |
 | Card booking stuck on "processing," no emails | The listener (window 1) isn't running, or `STRIPE_WEBHOOK_SECRET` doesn't match. Online: Stripe → Webhooks shows the errors. A **404** means the address is wrong (see 6b, step 5). After fixing it, click **Check Stripe** in the portal. |
 | Window 1 shows `[400]` | The `whsec_` in `.env` isn't the one window 1 printed. Copy it again, run `cp .env.local .env`, then restart. |
-| Staff sign-in email never arrives | The email isn't in `ADMIN_EMAILS` or `OPERATOR_ALLOWED_EMAILS`, or `.env` is out of date (run `cp .env.local .env`, then restart). |
+| Staff sign-in email never arrives | The person isn't in the portal under **Team** (the owner must be in `ADMIN_EMAILS`), or `.env` is out of date (run `cp .env.local .env`, then restart). |
 | Emails "Delivered" in Resend but late or missing | The recipient's spam filter is holding them. kreschpr.com uses Proofpoint: check its quarantine digest, and ask the email admin to add your sending domain to the safe-sender list. Test with a Gmail address to compare. |
 | Emails go to spam | Resend → Domains: every record must be green. |
 | Vercel change didn't take effect | Redeploy (6e). |

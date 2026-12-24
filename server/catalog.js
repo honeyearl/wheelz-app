@@ -29,6 +29,13 @@ export async function getCatalog() {
   return { offerings, updatedAt: data.updated_at, updatedBy: data.updated_by };
 }
 
+/** Operators decide on bookings of their own offerings. A combo shared with another company stays with the admins. */
+export async function owns(user, booking) {
+  if (!user.operatorCode) return true;
+  const { offerings } = await getCatalog();
+  return offerings.find((o) => o.id === booking.offering_id)?.operatorCode === user.operatorCode;
+}
+
 /** Validates and publishes a new catalog. Returns the saved offerings. */
 export async function publishCatalog(offerings, byEmail) {
   const clean = sanitizeOfferings(offerings);

@@ -19,12 +19,14 @@ function ScooterForm({ initial, operators, locations, busy, onSave, onCancel }) 
         <Field label="Model"><input className={inputCls} {...bind('model')} /></Field>
         <Field label="Color"><input className={inputCls} list="scooter-colors" {...bind('color')} /></Field>
         <Field label="Location"><input className={inputCls} list="scooter-places" {...bind('location')} /></Field>
-        <Field label="Who has it">
-          <select className={inputCls} {...bind('operatorCode')}>
-            <option value="">Wheelz</option>
-            {operators.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
-          </select>
-        </Field>
+        {operators.length > 0 && (
+          <Field label="Who has it">
+            <select className={inputCls} {...bind('operatorCode')}>
+              <option value="">Wheelz</option>
+              {operators.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Status">
           <select className={inputCls} {...bind('status')}>{Object.entries(STATUS).map(([k, [, text]]) => <option key={k} value={k}>{text}</option>)}</select>
         </Field>
@@ -118,7 +120,7 @@ async function downloadFleet(fleet, names) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-export default function FleetPanel({ fleet, operators, locations, isAdmin, busy, onSave, onLog }) {
+export default function FleetPanel({ fleet, operators, locations, isAdmin, canEdit, busy, onSave, onLog }) {
   const [editing, setEditing] = useState(null);
   const [open, setOpen] = useState(null);
   const names = Object.fromEntries(operators.map((o) => [o.code, o.name]));
@@ -132,7 +134,7 @@ export default function FleetPanel({ fleet, operators, locations, isAdmin, busy,
       <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="flex gap-2">
           {fleet.length > 0 && <button type="button" onClick={() => downloadFleet(fleet, names)} className={plainBtn}>Download Excel</button>}
-          {isAdmin && !editing && <button type="button" onClick={() => setEditing(EMPTY)} className={primaryBtn}>+ Add scooter</button>}
+          {canEdit && !editing && <button type="button" onClick={() => setEditing(EMPTY)} className={primaryBtn}>+ Add scooter</button>}
         </div>
       </div>
 
@@ -159,7 +161,7 @@ export default function FleetPanel({ fleet, operators, locations, isAdmin, busy,
           onSave={async (s) => (await onSave({ ...s, id: s.id.toUpperCase() })) && setEditing(null)}
         />
       )}
-      {!fleet.length && !editing && <Empty>{isAdmin ? 'No scooters yet.' : 'No scooters assigned.'}</Empty>}
+      {!fleet.length && !editing && <Empty>No scooters yet.</Empty>}
 
       {fleet.map((s) => {
         const overdue = s.nextServiceOn && s.nextServiceOn <= today && s.status !== 'retired';
@@ -184,7 +186,7 @@ export default function FleetPanel({ fleet, operators, locations, isAdmin, busy,
               </div>
               <div className="flex gap-2">
                 <button type="button" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)} className={plainBtn}>{open === s.id ? 'Close' : `Maintenance (${s.log.length})`}</button>
-                {isAdmin && <button type="button" onClick={() => { setEditing({ ...s, isNew: false }); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={plainBtn}>Edit</button>}
+                {canEdit && <button type="button" onClick={() => { setEditing({ ...s, isNew: false }); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={plainBtn}>Edit</button>}
               </div>
             </div>
             {open === s.id && <MaintenanceRecord scooter={s} busy={busy === 'logMaintenance'} onLog={onLog} />}

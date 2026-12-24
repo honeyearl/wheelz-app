@@ -1,4 +1,4 @@
-// Per-offering settings in Pricing & Offerings: rental rates with on/off switches, and who runs the experience.
+// Per-offering settings in Offerings: rental rates with on/off switches, and who runs the experience.
 import React, { useState } from 'react';
 import { cleanTimes, scootersFrom, timesFor } from '../shared/schedule.js';
 import { RATE_SWITCHES, OFFERING_MODES } from '../shared/catalog.js';
@@ -89,10 +89,12 @@ export function PlaceSettings({ offering: o, onChange }) {
   return (
     <div className="space-y-3">
       {o.type === 'fixed_slot_activity' && <TimesEditor times={timesFor(o)} onChange={(times) => onChange({ times })} />}
-      <div>
-        <label className={label} htmlFor={`place-${o.id}`}>{o.type === 'duration_rental' ? 'Pickup address' : 'Meeting point'}</label>
-        <input id={`place-${o.id}`} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs" value={o.meetingPoint || ''} onChange={(e) => onChange({ meetingPoint: e.target.value })} />
-      </div>
+      {!(o.pickups?.length > 1) && (
+        <div>
+          <label className={label} htmlFor={`place-${o.id}`}>{o.type === 'duration_rental' ? 'Pickup address' : 'Meeting point'}</label>
+          <input id={`place-${o.id}`} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs" value={o.meetingPoint || ''} onChange={(e) => onChange({ meetingPoint: e.target.value })} />
+        </div>
+      )}
     </div>
   );
 }
@@ -106,7 +108,7 @@ export function ServiceSettings({ offering: o, operators, locations, onChange })
   };
   const pickLocation = (locationId) => {
     const place = locations.find((l) => l.id === locationId);
-    onChange({ locationId, ...(place && o.type === 'duration_rental' ? { meetingPoint: place.address } : {}) });
+    onChange({ locationId, pickups: [], ...(place && o.type === 'duration_rental' ? { meetingPoint: place.address } : {}) });
   };
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -131,6 +133,21 @@ export function ServiceSettings({ offering: o, operators, locations, onChange })
             {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </div>
+      )}
+      {o.type === 'duration_rental' && scootersFrom(o) && locations.length > 1 && (
+        <fieldset className="sm:col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+          <legend className={label}>Also pick up at</legend>
+          {locations.filter((l) => l.id !== scootersFrom(o)).map((l) => {
+            const on = (o.pickups || []).includes(l.id);
+            const rest = (o.pickups || []).filter((id) => id !== l.id && id !== scootersFrom(o));
+            return (
+              <label key={l.id} className="flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" className="accent-[#3D3D40]" checked={on} onChange={() => onChange({ pickups: on ? (rest.length ? [scootersFrom(o), ...rest] : []) : [scootersFrom(o), ...rest, l.id] })} />
+                {l.name}
+              </label>
+            );
+          })}
+        </fieldset>
       )}
       <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium cursor-pointer">
         <input type="checkbox" checked={o.taxable !== false} onChange={(e) => onChange({ taxable: e.target.checked })} className="accent-[#3D3D40]" />
