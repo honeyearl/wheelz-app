@@ -6,8 +6,8 @@ export const METHOD_LABEL = { card: 'Card', cash: 'Cash' };
 const r2 = (n) => Math.round(n * 100) / 100;
 export const money = (n) => `${n < 0 ? '-' : ''}$${Math.abs(Number(n || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** Money actually kept for a row (cash not yet collected = 0, refunds and money another operator still owes subtracted). */
-const collected = (row) => (row.status === 'cash_due' ? 0 : r2(row.total - row.refunded - (row.owed || 0)));
+/** Money actually kept for a row (cash not yet collected = 0, refunds subtracted). */
+const collected = (row) => (row.status === 'cash_due' ? 0 : r2(row.total - row.refunded));
 
 const isLive = (row) => row.status === 'paid' || row.status === 'cash_due';
 
@@ -78,9 +78,8 @@ export async function downloadExcel({ rows, split = [], from, to, generatedBy, i
   ];
   if (isAdmin) cols.push(['Partner commission', 17]);
   cols.push(['Discount (already in price)', 16], ['Promo code', 14], ['Operator', 14], ['Deposit returned', 15], ['QR code', 14]);
-  if (isAdmin) cols.push(['Transfer from', 16], ['Paid to operator', 15], ['Owed by operator', 15]);
+  cols.push(['Transfer', 16], ['Paid to operator', 15]);
   const lastCol = colName(cols.length - 1);
-  const owes = isAdmin ? `-${lastCol}` : ''; // money another operator still owes is not collected yet
   const usd = (v) => ({ v: Number(v) || 0, s: S.usd });
   const dataRows = [{ cells: cols.map(([h]) => h), s: S.header, height: 30 }];
   rows.forEach((row, i) => {
@@ -89,11 +88,11 @@ export async function downloadExcel({ rows, split = [], from, to, generatedBy, i
       row.id, row.date, row.time, row.experience, row.guest, row.email, row.phone, Number(row.guests) || 0,
       METHOD_LABEL[row.method] || row.method, STATUS_LABEL[row.status] || row.status,
       usd(row.price), usd(row.stateIvu), usd(row.municipalIvu), usd(row.fees), usd(row.total), usd(row.refunded),
-      { f: `IF(J${n}="Cash due",0,O${n}-P${n}${owes && owes + n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
+      { f: `IF(J${n}="Cash due",0,O${n}-P${n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
     ];
     if (isAdmin) cells.push(usd(row.commission));
     cells.push(usd(row.discount), row.promo || '', row.operator || '', usd(row.depositReturned), row.source || '');
-    if (isAdmin) cells.push(row.transfer || '', usd(row.paidElsewhere), usd(row.owed));
+    cells.push(row.transfer || '', usd(row.paidElsewhere));
     dataRows.push({ cells });
   });
   const last = rows.length + 1;

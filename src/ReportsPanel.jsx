@@ -31,7 +31,7 @@ const PRESETS = [
   ['next-30', 'Next 30 days']
 ];
 
-export default function ReportsPanel({ runReport, generatedBy, isAdmin, owed = [], operatorNames = {}, busy, onSettle }) {
+export default function ReportsPanel({ runReport, generatedBy, isAdmin, operatorNames = {} }) {
   const [preset, setPreset] = useState('this-month');
   const [range, setRange] = useState(() => presetRange('this-month'));
   const [rows, setRows] = useState(null);
@@ -61,8 +61,8 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, owed = [
 
   const s = useMemo(() => (rows ? summarize(rows) : null), [rows]);
   const args = { rows: rows || [], split, from: range.from, to: range.to, generatedBy, isAdmin };
-  const debts = [...new Set(owed.map((t) => t.from))].map((from) => [from, owed.filter((t) => t.from === from)]);
-  const [sure, setSure] = useState('');
+  const moved = (rows || []).filter((r) => r.transferFrom && ['paid', 'cash_due'].includes(r.status));
+  const transfers = [...new Set(moved.map((r) => r.transferFrom))].map((from) => [from, moved.filter((r) => r.transferFrom === from)]);
   const line = 'flex justify-between gap-3 py-1.5 border-b border-[#ECECEC] last:border-0 text-xs';
 
   const kpis = s && [
@@ -172,7 +172,7 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, owed = [
             ))}
           </div>
 
-          {(split.length > 0 || debts.length > 0) && (
+          {(split.length > 0 || transfers.length > 0) && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {split.map((p) => (
                 <div key={p.code} className="bg-white p-4 rounded-2xl border border-[#ECECEC]">
@@ -183,21 +183,18 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, owed = [
                   {p.unknown > 0 && <div className="text-[10px] text-[#636368] mt-1.5">{p.unknown} card {p.unknown === 1 ? 'fee' : 'fees'} pending</div>}
                 </div>
               ))}
-              {debts.map(([from, list]) => {
-                const total = Math.round(list.reduce((sum, t) => sum + t.amount, 0) * 100) / 100;
+              {transfers.map(([from, list]) => {
+                const total = list.reduce((sum, r) => sum + r.paidElsewhere, 0);
                 return (
                   <div key={from} className="bg-white p-4 rounded-2xl border border-[#ECECEC]">
-                    <div className="text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2">{operatorNames[from] || from} owes</div>
-                    {list.map((t) => (
-                      <div key={t.id} className={line}>
-                        <span>{t.guest}<span className="block text-[10px] text-[#636368]">{[t.date, t.id, t.ref && `#${t.ref}`].filter(Boolean).join(' • ')}</span></span>
-                        <span className="tabular-nums">{money(t.amount)}</span>
+                    <div className="text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2">Transfers, paid to {operatorNames[from] || from}</div>
+                    {list.map((r) => (
+                      <div key={r.id} className={line}>
+                        <span>{r.guest}<span className="block text-[10px] text-[#636368]">{[r.date, r.id, r.transfer.replace(`${from} `, '#')].join(' • ')}</span></span>
+                        <span className="tabular-nums">{money(r.paidElsewhere)}</span>
                       </div>
                     ))}
-                    <div className="flex items-center justify-between gap-3 pt-2.5">
-                      <span className="text-sm font-semibold tabular-nums">{money(total)}</span>
-                      <button type="button" disabled={busy} onClick={() => (sure === from ? onSettle(from, total).then(() => setSure('')) : setSure(from))} className="px-3.5 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer disabled:opacity-50">{sure === from ? `Confirm ${money(total)} received` : 'Mark settled'}</button>
-                    </div>
+                    <div className={`${line} font-semibold`}><span>Total</span><span className="tabular-nums">{money(total)}</span></div>
                   </div>
                 );
               })}

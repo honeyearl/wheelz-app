@@ -1,5 +1,5 @@
 import { rentalPrice, promoDiscount, feesFor } from '../shared/pricing.js';
-import { timesFor, isRentalTime, wallMs, nowWall } from '../shared/schedule.js';
+import { timesFor, isRentalTime, closeOf, wallMs, nowWall } from '../shared/schedule.js';
 import crypto from 'node:crypto';
 import { TAXES, getLocations } from './catalog.js';
 
@@ -82,7 +82,7 @@ export function buildQuote(input, offerings, promo = null) {
       schedule.booking_date = requireDate(input.pickupDate, 'pickup date');
       schedule.booking_time = requireTime(input.pickupTime, isRentalTime(input.pickupTime), schedule.booking_date, 'pickup time', 60);
       schedule.dropoff_date = requireDate(input.dropoffDate, 'drop-off date');
-      schedule.dropoff_time = requireTime(input.dropoffTime, isRentalTime(input.dropoffTime), schedule.dropoff_date, 'drop-off time');
+      schedule.dropoff_time = requireTime(input.dropoffTime, isRentalTime(input.dropoffTime, closeOf(offering)), schedule.dropoff_date, 'drop-off time');
       rental = rentalPrice(offering, wallMs(schedule.dropoff_date, schedule.dropoff_time) - wallMs(schedule.booking_date, schedule.booking_time));
       if (!rental) throw new BookingError('Drop-off must be after pickup');
       baseSubtotal = rental.unit * quantity;
@@ -150,6 +150,17 @@ export async function pickupFor(offering, id) {
   const place = (await getLocations()).find((l) => l.id === id && places.includes(l.id));
   if (!place) throw new BookingError('Choose a pickup location');
   return place;
+}
+
+/** A guest who already paid another company: that covers the ride and its taxes first. The sale and IVU here are only what is left; deposits and fees are always collected. */
+export function creditQuote(quote, paid) {
+  const ride = round2(quote.baseSubtotal + quote.taxAmount);
+  const credit = Math.min(paid, ride);
+  const left = round2(ride - credit);
+  const rate = quote.taxAmount ? (TAXES.tax1.ratePercent + TAXES.tax2.ratePercent) / 100 : 0;
+  const tax2Amount = rate ? round2((left / (1 + rate)) * (TAXES.tax2.ratePercent / 100)) : 0;
+  const tax1Amount = rate ? round2((left / (1 + rate)) * (TAXES.tax1.ratePercent / 100)) : 0;
+  return { ...quote, fullPrice: ride, credit, baseSubtotal: round2(left - tax1Amount - tax2Amount), tax1Amount, tax2Amount, taxAmount: round2(tax1Amount + tax2Amount), totalAmount: round2(quote.totalAmount - credit) };
 }
 
 /** The columns every booking has, however it is paid. */

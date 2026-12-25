@@ -136,6 +136,14 @@ export function sanitizeOfferings(input) {
     clean.titleEs = clean.titleEs || clean.titleEn;
     if (o.type === 'duration_rental') {
       for (const k of Object.keys(RATE_SWITCHES)) clean[k] = isOn(o, k);
+      clean.packages = (Array.isArray(o.packages) ? o.packages : []).slice(0, 12).map((p) => ({ hours: Number(p?.hours), price: num(p?.price) })).sort((a, b) => a.hours - b.hours);
+      if (clean.packages.length) {
+        if (clean.packages.some((p) => !Number.isInteger(p.hours) || p.hours < 1 || p.hours > 11)) throw invalid(`${clean.titleEn}: packages last 1 to 11 hours`);
+        if (new Set(clean.packages.map((p) => p.hours)).size < clean.packages.length) throw invalid(`${clean.titleEn}: two packages have the same hours`);
+        if (clean.packages.some((p) => !p.price)) throw invalid(`${clean.titleEn}: enter a price for each package`);
+        if (!clean.firstDayOn) throw invalid(`${clean.titleEn}: packages need a 24-hour price`);
+        Object.assign(clean, { firstHourOn: false, hourlyOn: false, dayCapOn: false });
+      }
       if (!clean.hourlyOn && !clean.firstDayOn) throw invalid(`${clean.titleEn}: turn on the hourly rate or the 24-hour price`);
       for (const [k, [rate, label]] of Object.entries(RATE_OF)) if (clean[k] && !clean[rate]) throw invalid(`${clean.titleEn}: enter the ${label} or turn it off`);
     }
@@ -193,6 +201,8 @@ export function describeCatalogChanges(before = [], after = []) {
       const names = { firstHourOn: 'first-hour rate', hourlyOn: 'hourly rate', firstDayOn: 'day-1 rate', additionalDayOn: 'extra-day rate', dayCapOn: 'day-price cap' };
       for (const k of Object.keys(names)) if (isOn(old, k) !== isOn(o, k)) lines.push(`${o.titleEn}: ${names[k]} turned ${isOn(o, k) ? 'on' : 'off'}`);
     }
+    const packs = (x) => (x.packages || []).map((p) => `${p.hours}h $${p.price}`).join(', ') || 'none';
+    if (packs(old) !== packs(o)) lines.push(`${o.titleEn}: packages ${packs(old)} → ${packs(o)}`);
     if (o.type === 'fixed_slot_activity' && timesFor(old).join() !== timesFor(o).join()) lines.push(`${o.titleEn}: departures ${timesFor(old).join(', ')} → ${timesFor(o).join(', ')}`);
     if ((old.pickups || []).join() !== (o.pickups || []).join()) lines.push(`${o.titleEn}: pickup at ${(o.pickups || []).join(', ') || scootersFrom(o) || 'none'}`);
     else if (scootersFrom(old) !== scootersFrom(o)) lines.push(`${o.titleEn}: scooters from ${scootersFrom(old) || 'none'} → ${scootersFrom(o) || 'none'}`);

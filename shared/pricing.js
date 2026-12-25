@@ -9,7 +9,8 @@ export const rentalRates = (o) => ({
   hourly: { on: o.hourlyOn !== false, rate: Number(o.hourlyRate || 0) },
   firstDay: { on: o.firstDayOn !== false, rate: Number(o.firstDayRate || 0) },
   extraDay: { on: o.additionalDayOn !== false, rate: Number(o.additionalDayRate || 0) },
-  dayCap: o.dayCapOn === true
+  dayCap: o.dayCapOn === true,
+  packages: o.packages || [] // [{ hours, price }], shortest first; they replace the hourly rates
 });
 
 /**
@@ -17,6 +18,7 @@ export const rentalRates = (o) => ({
  *   under 24h → first hour (or hourly) + additional hours; 24h+ → day 1 + extra days.
  *   A switched-off rate falls back to the next one: no hourly rate = day price; no day rate = hourly;
  *   no extra-day rate = every day costs the 24-hour price.
+ *   With packages, a rental under 24h costs the shortest package that covers it.
  */
 export function rentalPrice(offering, ms) {
   if (!(ms > 0)) return null;
@@ -31,6 +33,10 @@ export function rentalPrice(offering, ms) {
     hourParts: [],
     text: extraDays ? `(${usd(r.firstDay.rate)} Day 1 + ${extraDays} × ${usd(extraRate)})` : `${usd(r.firstDay.rate)} (24h)`
   };
+  if (r.packages.length) {
+    const p = ms < 24 * HOUR && r.packages.find((x) => x.hours >= hours);
+    return p ? { kind: 'package', unit: round2(p.price), hourParts: [], text: `${usd(p.price)} (${p.hours}h)` } : daily;
+  }
   const hourParts = r.firstHour.on
     ? [{ n: 1, rate: r.firstHour.rate }, { n: hours - 1, rate: r.hourly.rate }].filter((p) => p.n > 0)
     : [{ n: hours, rate: r.hourly.rate }];
@@ -49,13 +55,21 @@ export function rentalPrice(offering, ms) {
   return r.dayCap && daily.unit < hourly.unit ? daily : hourly;
 }
 
+/** Lowest advertised price, for cards and lists. */
+export function rentalHeadline(o) {
+  const r = rentalRates(o);
+  if (r.packages.length) return `${usd(r.packages[0].price)}/${r.packages[0].hours}h`;
+  return r.hourly.on ? `${usd(r.hourly.rate)}/hr` : `${usd(r.firstDay.rate)}/24h`;
+}
+
 /** One-line rate summary for the storefront, built from the rates that are switched on. */
 export function rentalSummary(o, lang = 'en') {
   const es = lang === 'es';
   const r = rentalRates(o);
   return [
-    r.firstHour.on && `${usd(r.firstHour.rate)} ${es ? 'primera hora' : 'first hour'}`,
-    r.hourly.on && (r.firstHour.on ? `+${usd(r.hourly.rate)} ${es ? 'cada hora adicional' : 'each additional hour'}` : `${usd(r.hourly.rate)}/hr`),
+    ...r.packages.map((p) => `${usd(p.price)} ${es ? 'por' : 'for'} ${p.hours}h`),
+    !r.packages.length && r.firstHour.on && `${usd(r.firstHour.rate)} ${es ? 'primera hora' : 'first hour'}`,
+    !r.packages.length && r.hourly.on && (r.firstHour.on ? `+${usd(r.hourly.rate)} ${es ? 'cada hora adicional' : 'each additional hour'}` : `${usd(r.hourly.rate)}/hr`),
     r.firstDay.on && `${usd(r.firstDay.rate)} ${es ? 'por 24 horas' : 'for 24 hours'}`,
     r.firstDay.on && r.extraDay.on && `+${usd(r.extraDay.rate)} ${es ? 'cada día adicional' : 'each additional day'}`
   ].filter(Boolean).join(' • ');

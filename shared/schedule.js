@@ -33,17 +33,20 @@ export const timeOf = (ms, pad = false) => fromMinutes(Math.floor((ms % DAY) / M
 export const wallFromInstant = (at) => new Date(at).getTime() - 4 * 60 * MINUTE;
 export const nowWall = () => wallFromInstant(Date.now());
 
-export const isRentalTime = (time) => {
+/** Last return: 6 PM, or later when a package picked up at opening needs it (10 hours = 7 PM). */
+export const closeOf = (o) => Math.max(CLOSE, OPEN + Math.max(0, ...(o?.packages || []).map((p) => p.hours)) * 60);
+const lastStart = (hours) => (hours >= 24 ? CLOSE : Math.max(OPEN, CLOSE - hours * 60));
+
+export const isRentalTime = (time, close = CLOSE) => {
   const m = toMinutes(time);
-  return m !== null && m >= OPEN && m <= CLOSE && m % 15 === 0;
+  return m !== null && m >= OPEN && m <= close && m % 15 === 0;
 };
 
 /** Next pickup (15-minute steps) that also allows the return during opening hours. */
 export function nextPickup(hours, now = nowWall()) {
   let day = Math.floor(now / DAY) * DAY;
   let minute = Math.max(OPEN, Math.ceil((now - day) / MINUTE / 15) * 15);
-  const last = hours >= 24 ? CLOSE : CLOSE - hours * 60;
-  if (minute > last) {
+  if (minute > lastStart(hours)) {
     day += DAY;
     minute = OPEN;
   }
@@ -53,7 +56,7 @@ export function nextPickup(hours, now = nowWall()) {
 
 /** Pickup times offered on a date for a rental of `hours` (0 = the guest picks the return). */
 export function pickupTimes(date, hours, current = '', now = nowWall()) {
-  const fits = (t) => isRentalTime(t) && wallMs(date, t) >= now && (hours === 0 || hours >= 24 || toMinutes(t) + hours * 60 <= CLOSE);
+  const fits = (t) => isRentalTime(t) && wallMs(date, t) >= now && toMinutes(t) <= lastStart(hours);
   return [...new Set([...RENTAL_HOURS, current])].filter(fits).sort((a, b) => toMinutes(a) - toMinutes(b));
 }
 
