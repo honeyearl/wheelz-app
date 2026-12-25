@@ -3,7 +3,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
-import { rentalPrice, rentalRates, promoDiscount, describePromo, feesFor, feeLabel } from '../shared/pricing.js';
+import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, describePromo, feesFor, feeLabel } from '../shared/pricing.js';
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
 import { scootersAt, unitsLeft, usesOf } from '../shared/capacity.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
@@ -425,7 +425,7 @@ function calculateScooterRentalQuote(offering, pickupDate, pickupTime, dropoffDa
     price,
     unitPrice: price.unit,
     totalPrice: price.unit * qty,
-    tierLabel: price.kind === 'hourly' ? 'Hourly Rate' : 'Day Rate',
+    tierLabel: { hourly: 'Hourly Rate', package: 'Package', daily: 'Day Rate' }[price.kind],
     breakdown: `${price.text} × ${qty}`
   };
 }
@@ -652,20 +652,16 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accent
 // ============================================================================
 // BOOKING ENGINE (STOREFRONT & PARTNER WIDGETS)
 // ============================================================================
-/** Short price for the experience card: the hourly rate, or the day price when hourly is off. */
-function rentalHeadline(o) {
-  const r = rentalRates(o);
-  return r.hourly.on ? `$${r.hourly.rate}/hr` : `$${r.firstDay.rate}/24h`;
-}
-
 function RateTiles({ offering, t }) {
   const r = rentalRates(offering);
+  const hourly = !r.packages.length;
   const tiles = [
-    r.firstHour.on && [t.firstHour, `$${r.firstHour.rate}`],
-    r.hourly.on && [r.firstHour.on ? t.extraHours : t.perHour, `$${r.hourly.rate}`],
-    r.firstDay.on && [t.day1, `$${r.firstDay.rate}`],
+    hourly && r.firstHour.on && [t.firstHour, `$${r.firstHour.rate}`],
+    hourly && r.hourly.on && [r.firstHour.on ? t.extraHours : t.perHour, `$${r.hourly.rate}`],
+    hourly && r.firstDay.on && [t.day1, `$${r.firstDay.rate}`],
     r.firstDay.on && r.extraDay.on && [t.extraDay, `+$${r.extraDay.rate}`]
   ].filter(Boolean);
+  if (!tiles.length) return null;
   return (
     <div className="grid gap-2.5 text-center bg-[#F6F6F6] p-3 rounded-2xl border border-[#ECECEC] grid-cols-[repeat(auto-fit,minmax(90px,1fr))]">
       {tiles.map(([label, value]) => (
@@ -808,7 +804,8 @@ function WheelzBookingWidget({
   const daySpots = (tourId, date) => openTimes(tourId, date).reduce((sum, time) => sum + getTourSlotRemaining(tourId, date, time), 0);
 
   // Rentals: 2, 4 or 24 hours set the return automatically; custom lets the guest pick it
-  const durations = selectedOffering?.type === 'duration_rental' && !rentalRates(selectedOffering).hourly.on ? [24] : [2, 4, 24];
+  const rates = selectedOffering?.type === 'duration_rental' ? rentalRates(selectedOffering) : null;
+  const durations = rates?.packages.length ? [...rates.packages.map((p) => p.hours), 24] : rates && !rates.hourly.on ? [24] : [2, 4, 24];
   const hours = hoursPick && !durations.includes(hoursPick) ? durations[0] : hoursPick;
   const returnAt = wallMs(pickup.date, pickup.time) + hours * 3600000;
   const pickupDate = pickup.date;
@@ -982,7 +979,7 @@ function WheelzBookingWidget({
   }, [step, quantity, selectionSummary.maxAllowed]);
 
   // "Ride now" on a location page: two hours from the next pickup, straight to checkout
-  const rideNow = quickRide && config.offerings.find((o) => o.type === 'duration_rental' && scootersFrom(o) === quickRide.id && rentalRates(o).hourly.on);
+  const rideNow = quickRide && config.offerings.find((o) => o.type === 'duration_rental' && scootersFrom(o) === quickRide.id && (rentalRates(o).hourly.on || rentalRates(o).packages.length));
   const ridePickup = nextPickup(2);
   const rideEnd = wallMs(ridePickup.date, ridePickup.time) + 2 * 3600000;
   const rideLeft = rideNow ? left({ offering_id: rideNow.id, booking_date: ridePickup.date, booking_time: ridePickup.time, dropoff_date: dateOf(rideEnd), dropoff_time: timeOf(rideEnd) }) : 0;
@@ -2232,7 +2229,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
           {b.affiliateId && b.affiliateId !== 'direct' ? ` · via ${b.affiliateId}` : ''}
           {servedBy ? ` · ${servedBy}` : ''}
           {b.promoCode ? ` · promo ${b.promoCode}` : ''}
-          {b.transfer ? ` · from ${operatorNames[b.transfer.from] || b.transfer.from}${b.transfer.ref ? ` #${b.transfer.ref}` : ''}` : ''}
+          {b.transfer ? ` · ${operatorNames[b.transfer.from] ? `from ${operatorNames[b.transfer.from]}` : 'transfer'} #${b.transfer.ref}` : ''}
         </div>
         {b.cancelRequestedBy && !closed && (
           <span title={b.cancelRequestNote || ''} className="mt-1 inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#FDEDEB] text-[#D9251C]">Cancellation requested</span>
@@ -2544,7 +2541,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   );
 }
 
-const EMPTY_PORTAL = { carts: [], codes: [], payouts: [], operators: [], fleet: [], locations: [], team: null, reminders: null, owed: [] };
+const EMPTY_PORTAL = { carts: [], codes: [], payouts: [], operators: [], fleet: [], locations: [], team: null, reminders: null };
 
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
@@ -2637,6 +2634,7 @@ export default function WheelzApp() {
   const [portal, setPortal] = useState(EMPTY_PORTAL);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [rides, setRides] = useState([]); // what an operator can move their guests to
   const operatorNames = useMemo(() => Object.fromEntries(portal.operators.map((o) => [o.code, o.name])), [portal.operators]);
 
   const [bookings, setBookings] = useState(() => {
@@ -2918,9 +2916,7 @@ export default function WheelzApp() {
   const [newCapacity, setNewCapacity] = useState(8);
   const [newTimes, setNewTimes] = useState(DAILY_LAUNCH_TIMES);
   const [newPlace, setNewPlace] = useState(DEFAULT_LOCATIONS[0].address);
-  const [newHourlyRate, setNewHourlyRate] = useState(45);
-  const [newDay1Rate, setNewDay1Rate] = useState(195);
-  const [newExtraDayRate, setNewExtraDayRate] = useState(125);
+  const [newRates, setNewRates] = useState({ hourlyRate: 0, firstDayRate: 0, additionalDayRate: 0 });
   const [newFees, setNewFees] = useState([
     createFee('draft-1', 'Security Deposit', 75, true, false),
     createFee('draft-2', 'Damage Waiver', 15, false, false)
@@ -2942,14 +2938,12 @@ export default function WheelzApp() {
       durationEs: preset.defaultDuration,
       pricePerGuest: Number(newBasePrice) || 50,
       maxCapacityPerSlot: Number(newCapacity) || 10,
-      hourlyRate: Number(newHourlyRate) || 35,
-      firstDayRate: Number(newDay1Rate) || 150,
-      additionalDayRate: Number(newExtraDayRate) || 95,
+      ...(newTemplateType === 'duration_rental' ? newRates : {}),
       maxFleetCount: Number(newCapacity) || 10,
       meetingPoint: newPlace.trim() || DEFAULT_LOCATIONS[0].address,
       ...(newTemplateType === 'fixed_slot_activity' ? { times: newTimes } : {}),
-      highlightEn: newHighlightEn.trim() || 'Curated coastal experience with instant digital boarding pass.',
-      highlightEs: newHighlightEn.trim() || 'Experiencia costera con pase de abordar digital instantáneo.',
+      highlightEn: newHighlightEn.trim(),
+      highlightEs: newHighlightEn.trim(),
       badgeEn: preset.badgeEn,
       badgeEs: preset.badgeEs,
       visualGradient: preset.visualGradient,
@@ -2976,6 +2970,7 @@ export default function WheelzApp() {
       setBookings(data.bookings);
       setClosedBookings(data.closedBookings || []);
       setOperatorScope(data.operatorCode ? data.operatorName : null);
+      setRides(data.rides || []);
       setPortal({ ...EMPTY_PORTAL, ...Object.fromEntries(Object.keys(EMPTY_PORTAL).filter((k) => data[k] != null).map((k) => [k, data[k]])) });
       setChangeRequests(data.requests);
       // Keep an unsaved draft; otherwise show the latest live catalog
@@ -3032,7 +3027,7 @@ export default function WheelzApp() {
 
   // Money kept: everything collected, minus refunds (canceled bookings included)
   const totalRevenue = useMemo(
-    () => [...bookings, ...closedBookings].filter((b) => b.paidAt).reduce((sum, b) => sum + b.totalAmount - (b.amountRefunded || 0) - (b.transfer && !b.transfer.settled && b.paymentStatus === 'paid' ? b.transfer.paid : 0), 0),
+    () => [...bookings, ...closedBookings].filter((b) => b.paidAt).reduce((sum, b) => sum + b.totalAmount - (b.amountRefunded || 0), 0),
     [bookings, closedBookings]
   );
   const isAdmin = role === 'admin';
@@ -3152,7 +3147,7 @@ export default function WheelzApp() {
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
-                {!operatorScope && portal.operators.length > 0 && (
+                {operatorScope && rides.length > 0 && (
                   <button type="button" onClick={() => setTransferOpen(true)} className="px-5 py-3 rounded-full border border-[#D9D9DB] bg-white text-sm font-semibold cursor-pointer hover:border-[#3D3D40]">
                     Transfer in
                   </button>
@@ -3326,20 +3321,7 @@ export default function WheelzApp() {
                         </div>
                       </>
                     ) : (
-                      <>
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Hourly ($)</label>
-                          <input type="number" min="0" value={newHourlyRate} onChange={(e) => setNewHourlyRate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
-                        </div>
-                        <div className="sm:col-span-3">
-                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Day 1 / 24h ($)</label>
-                          <input type="number" min="0" value={newDay1Rate} onChange={(e) => setNewDay1Rate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
-                        </div>
-                        <div className="sm:col-span-3">
-                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Extra Day ($)</label>
-                          <input type="number" min="0" value={newExtraDayRate} onChange={(e) => setNewExtraDayRate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
-                        </div>
-                      </>
+                      <div className="sm:col-span-8"><RentalRatesEditor offering={newRates} onChange={(patch) => setNewRates((r) => ({ ...r, ...patch }))} /></div>
                     )}
                     <div className="sm:col-span-4 flex items-end">
                       <button type="submit" className="w-full py-2.5 px-4 rounded-xl bg-[#FEC008] text-[#3D3D40] font-semibold text-xs cursor-pointer">
@@ -3367,7 +3349,7 @@ export default function WheelzApp() {
                           <span className="block text-[11px] text-[#636368]">{OFFERING_TYPE_LABELS[item.type] || item.type}</span>
                         </span>
                         <span className="flex items-center gap-3 shrink-0 text-xs tabular-nums">
-                          {item.type === 'duration_rental' ? `$${item.hourlyRate}/h` : `$${item.pricePerGuest}`}
+                          {item.type === 'duration_rental' ? rentalHeadline(item) : `$${item.pricePerGuest}`}
                           <span aria-hidden="true" className="text-[#636368]">{openOffering === item.id ? '−' : '+'}</span>
                         </span>
                       </button>
@@ -3375,7 +3357,14 @@ export default function WheelzApp() {
                     <div className="pb-5 space-y-3.5">
                       <div className="space-y-3">
                         <div className="flex items-start justify-between gap-2">
-                          <div className="text-[11px] text-[#636368]">{item.titleEs}</div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                            {[['titleEn', 'Title (EN)'], ['titleEs', 'Título (ES)']].map(([k, name]) => (
+                              <label key={k} className="block text-[11px] font-medium uppercase tracking-wide text-[#636368]">
+                                {name}
+                                <input value={item[k] || ''} onChange={(e) => updateOffering(idx, { [k]: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs text-[#3D3D40] normal-case tracking-normal" />
+                              </label>
+                            ))}
+                          </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {config.offerings.length > 1 && (
                               <button
@@ -3519,10 +3508,7 @@ export default function WheelzApp() {
                 isAdmin={isAdmin}
                 generatedBy={operatorSession.user?.email}
                 runReport={(from, to) => runPortalAction('report', 'report', { from, to })}
-                owed={portal.owed}
                 operatorNames={operatorNames}
-                busy={portalBusy === 'settle'}
-                onSettle={(from, expected) => savePortal('settle', { from, expected }, 'Settled.')}
               />
             )}
 
@@ -3619,8 +3605,8 @@ export default function WheelzApp() {
       {scannerOpen && <ScannerModal onFound={handleScanned} onClose={() => setScannerOpen(false)} />}
       {transferOpen && (
         <TransferModal
-          offerings={liveOfferings || []}
-          operators={portal.operators.filter((o) => o.active !== false)}
+          rides={rides}
+          name={operatorScope}
           locations={portal.locations}
           run={(payload) => portalAction(operatorSession.access_token, 'transferIn', payload)}
           onClose={() => setTransferOpen(false)}

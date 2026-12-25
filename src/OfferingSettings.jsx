@@ -14,10 +14,41 @@ const RATES = [
 
 export function RentalRatesEditor({ offering: o, onChange }) {
   const isOn = (k) => (typeof o[k] === 'boolean' ? o[k] : RATE_SWITCHES[k]);
+  const packages = o.packages || [];
+  const byPackage = packages.length > 0;
+  const setPackage = (i, patch) => onChange({ packages: packages.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  const small = 'w-20 px-2 py-1.5 rounded-lg border border-[#D9D9DB] bg-white text-xs tabular-nums';
   return (
     <div className="space-y-2.5">
+      <div className="inline-flex p-1 rounded-full border border-[#ECECEC] bg-white" role="group" aria-label="Pricing">
+        {[['Hourly', false], ['Packages', true]].map(([name, pack]) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={byPackage === pack}
+            onClick={() => byPackage !== pack && onChange(pack ? { packages: [{ hours: 2, price: 0 }], firstHourOn: false, hourlyOn: false, dayCapOn: false, firstDayOn: true } : { packages: [], hourlyOn: true })}
+            className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${byPackage === pack ? 'bg-[#FEC008]' : 'text-[#636368]'}`}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {byPackage && (
+        <div className="space-y-1.5">
+          {packages.map((p, i) => (
+            <div key={i} className="flex items-center gap-2 text-xs">
+              <input type="number" min="1" max="11" aria-label={`Package ${i + 1} hours`} value={p.hours} onChange={(e) => setPackage(i, { hours: e.target.value === '' ? '' : Number(e.target.value) })} className={small} />
+              hours
+              <span className="ml-2">$</span>
+              <input type="number" min="0" step="0.5" aria-label={`Package ${i + 1} price`} value={p.price} onChange={(e) => setPackage(i, { price: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)) })} className={small} />
+              {packages.length > 1 && <button type="button" aria-label={`Remove package ${i + 1}`} onClick={() => onChange({ packages: packages.filter((_, j) => j !== i) })} className="w-6 h-6 rounded-full hover:bg-[#ECECEC] cursor-pointer">✕</button>}
+            </div>
+          ))}
+          <button type="button" onClick={() => onChange({ packages: [...packages, { hours: Math.min(11, Number(packages.at(-1).hours || 0) + 2), price: 0 }] })} className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold cursor-pointer">+ Package</button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
-        {RATES.map(([flag, rate, name]) => (
+        {RATES.filter(([k]) => !byPackage || k.includes('Day')).map(([flag, rate, name]) => (
           <div key={flag} className={`p-2.5 rounded-xl border ${isOn(flag) ? 'border-[#FEC008] bg-[#FFFBEA]' : 'border-[#ECECEC] bg-[#FAFAFA]'}`}>
             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input type="checkbox" checked={isOn(flag)} onChange={(e) => onChange({ [flag]: e.target.checked })} className="accent-[#3D3D40]" />
@@ -39,10 +70,10 @@ export function RentalRatesEditor({ offering: o, onChange }) {
           </div>
         ))}
       </div>
-      <label className={`flex items-start gap-2 text-xs ${isOn('firstDayOn') ? 'cursor-pointer' : 'opacity-50'}`}>
+      {!byPackage && <label className={`flex items-start gap-2 text-xs ${isOn('firstDayOn') ? 'cursor-pointer' : 'opacity-50'}`}>
         <input type="checkbox" disabled={!isOn('firstDayOn')} checked={isOn('dayCapOn') && isOn('firstDayOn')} onChange={(e) => onChange({ dayCapOn: e.target.checked })} className="accent-[#3D3D40] mt-0.5" />
         Same-day rentals never cost more than the 24-hour price
-      </label>
+      </label>}
       {!rentalSummary(o) && <div className="text-[11px] font-semibold text-[#D9251C]">No price set</div>}
     </div>
   );

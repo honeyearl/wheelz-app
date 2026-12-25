@@ -22,7 +22,7 @@ import { cancelActions } from '../server/cancellations.js';
 import { returnActions, returnsFor } from '../server/returns.js';
 import { depositHeld } from '../shared/pricing.js';
 import { amounts, splits } from '../server/split.js';
-import { transferActions, loadOwed } from '../server/transfers.js';
+import { transferActions, transferRides } from '../server/transfers.js';
 import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings } from '../shared/catalog.js';
 
 const onlyMine = (query, user) => (user.operatorCode ? query.contains('operator_codes', [user.operatorCode]) : query);
@@ -102,7 +102,7 @@ const mapBooking = (b, waivers, user, returnInfo = null) => ({
   returnedAt: b.returned_at || null,
   returnInfo,
   source: b.source || null,
-  transfer: b.transfer_from && !user.operatorCode ? { from: b.transfer_from, ref: b.transfer_ref || '', paid: Number(b.transfer_paid || 0), settled: Boolean(b.transfer_settled_at) } : null,
+  transfer: b.transfer_from ? { from: b.transfer_from, ref: b.transfer_ref || '', paid: Number(b.transfer_paid || 0) } : null,
   cancelReason: b.cancel_reason || null,
   cancelRequestedBy: b.cancel_requested_by || null,
   cancelRequestNote: b.cancel_request_note || null,
@@ -151,7 +151,7 @@ async function loadExtras(user, bookings) {
       needsUpdate = true;
       return empty;
     });
-  const [carts, fleet, codes, operators, returns, locations, team, cron, owed] = await Promise.all([
+  const [carts, fleet, codes, operators, returns, locations, team, cron] = await Promise.all([
     runs(user) ? safe(openCarts({ operatorCode: user.operatorCode })) : [],
     safe(loadFleet(user.operatorCode)),
     isAdmin ? safe(loadCodes(), { codes: [], payouts: [] }) : { codes: [], payouts: [] },
@@ -159,11 +159,10 @@ async function loadExtras(user, bookings) {
     safe(returnsFor(bookings.filter((b) => b.returned_at).map((b) => b.id))),
     getLocations(),
     runs(user) ? loadTeam(user) : null,
-    isAdmin ? supabase.from('catalog').select('updated_at, updated_by').eq('id', 'cron').maybeSingle() : { data: null },
-    isAdmin ? safe(loadOwed()) : []
+    isAdmin ? supabase.from('catalog').select('updated_at, updated_by').eq('id', 'cron').maybeSingle() : { data: null }
   ]);
   return {
-    carts: carts.map(mapCart), fleet, ...codes, returns, team, owed,
+    carts: carts.map(mapCart), fleet, ...codes, returns, team,
     locations: isAdmin ? locations : locations.map(({ operatorCode, ...l }) => l),
     operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })),
     reminders: cron.data ? { at: cron.data.updated_at, note: cron.data.updated_by } : null,
@@ -207,6 +206,7 @@ export async function GET(request) {
       operatorName: user.operatorName,
       bookings: data.map((b) => mapBooking(b, waivers[b.id], user, returns[b.id])),
       closedBookings: closedRows.map((b) => mapBooking(b, [], user)),
+      rides: user.operatorCode ? transferRides(catalog.offerings, user.operatorCode) : [],
       catalog: user.operatorCode ? { offerings: catalog.offerings.filter((o) => o.operatorCode === user.operatorCode) } : catalog,
       requests: requests.data.map((r) => mapRequest(user.role === 'admin' ? forAdmin(r, catalog.offerings) : r)),
       ...extras
@@ -350,9 +350,9 @@ Object.assign(ACTIONS, {
         discount: Number(b.discount_amount || 0),
         promo: b.promo_code || '',
         operator: user.operatorCode ? user.operatorName : (b.operator_codes || []).join(', ') || 'Wheelz',
-        transfer: isAdmin && b.transfer_from ? [b.transfer_from, b.transfer_ref].filter(Boolean).join(' ') : '',
-        paidElsewhere: isAdmin ? Number(b.transfer_paid || 0) : 0,
-        owed: b.transfer_from && !b.transfer_settled_at && b.payment_status === 'paid' ? Number(b.transfer_paid || 0) : 0,
+        transfer: b.transfer_from ? [b.transfer_from, b.transfer_ref].filter(Boolean).join(' ') : '',
+        transferFrom: b.transfer_from || '',
+        paidElsewhere: Number(b.transfer_paid || 0),
         bookedAt: b.created_at
       }))
     };

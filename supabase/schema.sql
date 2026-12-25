@@ -355,8 +355,7 @@ update public.operators set emails = '{}' where emails <> '{}';
 -- ----------------------------------------------------------------------------
 alter table public.bookings add column if not exists transfer_from       text;           -- operator the guest first booked with
 alter table public.bookings add column if not exists transfer_ref        text;           -- their order number
-alter table public.bookings add column if not exists transfer_paid       numeric(10,2);  -- paid to that operator, owed to Wheelz
-alter table public.bookings add column if not exists transfer_settled_at timestamptz;
+alter table public.bookings add column if not exists transfer_paid       numeric(10,2);  -- paid to that operator; total_amount is only what is collected here
 alter table public.bookings add column if not exists stripe_fee          numeric(10,2);  -- what Stripe kept
 
 -- share: the operator's % of their own sales (empty = none). fees_split: fees such as damage waivers are shared too.

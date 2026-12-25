@@ -1,15 +1,14 @@
-// TRANSFER IN: a guest who paid another operator rides with Wheelz. Price it, collect the difference, book.
+// TRANSFER IN: an operator moves a guest from their own booking system into this one.
 import React, { useState } from 'react';
-import { RENTAL_HOURS, nextPickup, pickupTimes, timesFor, toMinutes, dateOf, nowWall } from '../shared/schedule.js';
+import { RENTAL_HOURS, closeOf, fromMinutes, nextPickup, pickupTimes, timesFor, toMinutes, dateOf, nowWall } from '../shared/schedule.js';
 import { inputCls, plainBtn, primaryBtn, Field } from './ui.jsx';
 
 const usd = (n) => `$${Number(n).toFixed(2)}`;
 
-export default function TransferModal({ offerings, operators, locations, run, onClose, onDone }) {
-  const rides = offerings.filter((o) => !o.operatorCode && o.mode !== 'track_only' && o.type !== 'multi_leg_bundle');
+export default function TransferModal({ rides, name, locations, run, onClose, onDone }) {
   const start = nextPickup(2);
   const [f, setF] = useState({
-    from: (operators.find((o) => o.code === 'mariah') || operators[0])?.code || '', ref: '', paid: '',
+    ref: '', paid: '',
     guestName: '', guestEmail: '', guestPhone: '', offeringId: rides[0]?.id || '', quantity: 1,
     date: start.date, time: start.time, endDate: start.date, endTime: '', pickup: ''
   });
@@ -23,17 +22,16 @@ export default function TransferModal({ offerings, operators, locations, run, on
   const tour = ride?.type === 'fixed_slot_activity';
   const starts = rental ? pickupTimes(f.date, 0, f.time) : tour ? timesFor(ride) : [];
   const time = starts.includes(f.time) ? f.time : starts[0] || '';
-  const ends = [...new Set([...RENTAL_HOURS, time])].filter((t) => f.endDate > f.date || toMinutes(t) > toMinutes(time)).sort((a, b) => toMinutes(a) - toMinutes(b));
+  const ends = [...new Set([...RENTAL_HOURS, time, fromMinutes(closeOf(ride), true)])].filter((t) => f.endDate > f.date || toMinutes(t) > toMinutes(time)).sort((a, b) => toMinutes(a) - toMinutes(b));
   const endTime = ends.includes(f.endTime) ? f.endTime : ends[Math.min(1, ends.length - 1)] || '';
   const places = (ride?.pickups || []).map((id) => locations.find((l) => l.id === id)).filter(Boolean);
-  const from = operators.find((o) => o.code === f.from)?.name || '';
 
   const send = async (review) => {
     setBusy(true);
     setError('');
     try {
       const data = await run({
-        review, from: f.from, ref: f.ref, paid: Number(f.paid || 0), guestName: f.guestName, guestEmail: f.guestEmail, guestPhone: f.guestPhone,
+        review, ref: f.ref, paid: f.paid, guestName: f.guestName, guestEmail: f.guestEmail, guestPhone: f.guestPhone,
         offeringId: f.offeringId, quantity: Number(f.quantity), pickup: f.pickup || places[0]?.id,
         ...(rental ? { pickupDate: f.date, pickupTime: time, dropoffDate: f.endDate, dropoffTime: endTime } : { date: f.date, time })
       });
@@ -50,14 +48,9 @@ export default function TransferModal({ offerings, operators, locations, run, on
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
       <form onSubmit={(e) => { e.preventDefault(); send(!quote); }} className="bg-white rounded-2xl p-6 w-full max-w-lg space-y-4 max-h-[90vh] overflow-y-auto">
         <h3 id="transfer-title" className="text-lg font-semibold">Transfer in</h3>
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Booked with">
-            <select required className={inputCls} value={f.from} onChange={(e) => set({ from: e.target.value })}>
-              {operators.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Order #"><input className={inputCls} maxLength={60} value={f.ref} onChange={(e) => set({ ref: e.target.value })} /></Field>
-          <Field label="Paid there ($)"><input required type="number" min="0" step="0.01" inputMode="decimal" className={inputCls} value={f.paid} onChange={(e) => set({ paid: e.target.value })} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Order #"><input required className={inputCls} maxLength={60} value={f.ref} onChange={(e) => set({ ref: e.target.value })} /></Field>
+          <Field label="Already paid ($)"><input required type="number" min="0" step="0.01" inputMode="decimal" className={inputCls} value={f.paid} onChange={(e) => set({ paid: e.target.value })} /></Field>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Guest"><input required className={inputCls} value={f.guestName} onChange={(e) => set({ guestName: e.target.value })} /></Field>
@@ -101,15 +94,15 @@ export default function TransferModal({ offerings, operators, locations, run, on
         )}
         {quote && (
           <dl className="rounded-xl border border-[#ECECEC] divide-y divide-[#ECECEC] text-sm">
-            {[[quote.title, usd(quote.total)], [`Paid to ${from}`, `-${usd(quote.credit)}`], ['Collect now', usd(quote.due)]].map(([k, v], i) => (
-              <div key={k} className={`flex justify-between gap-3 px-3 py-2 ${i === 2 ? 'font-semibold' : ''}`}><dt>{k}</dt><dd className="tabular-nums">{v}</dd></div>
+            {[[quote.title, usd(quote.price)], [`Paid to ${name}`, `-${usd(quote.credit)}`], ...quote.fees.map((x) => [x.name, usd(x.amount)]), ['Due at check-in', usd(quote.due)]].map(([k, v], i, all) => (
+              <div key={k} className={`flex justify-between gap-3 px-3 py-2 ${i === all.length - 1 ? 'font-semibold' : ''}`}><dt>{k}</dt><dd className="tabular-nums">{v}</dd></div>
             ))}
           </dl>
         )}
         {error && <p className="text-xs font-semibold text-[#D9251C]">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className={plainBtn}>Close</button>
-          <button type="submit" disabled={busy || !ride} className={primaryBtn}>{busy ? 'Working…' : quote ? (quote.due > 0 ? `Collected ${usd(quote.due)}, book` : 'Book') : 'Price'}</button>
+          <button type="submit" disabled={busy || !ride} className={primaryBtn}>{busy ? 'Working…' : quote ? 'Book' : 'Price'}</button>
         </div>
       </form>
     </div>
