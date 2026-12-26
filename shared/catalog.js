@@ -144,6 +144,9 @@ export function sanitizeOfferings(input) {
         if (!clean.firstDayOn) throw invalid(`${clean.titleEn}: packages need a 24-hour price`);
         Object.assign(clean, { firstHourOn: false, hourlyOn: false, dayCapOn: false });
       }
+      // "Ride now" on the booking page: hours of the quick booking, 0 = off
+      const quick = Number(o.rideNow) || 0;
+      clean.rideNow = clean.packages.length ? (clean.packages.find((p) => p.hours === quick) || (quick ? clean.packages[0] : { hours: 0 })).hours : clean.hourlyOn && Number.isInteger(quick) && quick >= 1 && quick <= 8 ? quick : 0;
       if (!clean.hourlyOn && !clean.firstDayOn) throw invalid(`${clean.titleEn}: turn on the hourly rate or the 24-hour price`);
       for (const [k, [rate, label]] of Object.entries(RATE_OF)) if (clean[k] && !clean[rate]) throw invalid(`${clean.titleEn}: enter the ${label} or turn it off`);
     }
@@ -155,6 +158,7 @@ export function sanitizeOfferings(input) {
     // Rentals picked up at more than one place: the guest chooses at checkout
     const places = o.type === 'duration_rental' ? [...new Set([clean.locationId, ...(Array.isArray(o.pickups) ? o.pickups : [])].filter((p) => ID_RE.test(p || '')))] : [];
     clean.pickups = places.length > 1 ? places.slice(0, 10) : [];
+    if (clean.pickups.length) clean.rideNow = 0; // the guest has to choose a place first
     clean.operatorCode = /^[a-z0-9-]{2,30}$/.test(o.operatorCode || '') ? o.operatorCode : '';
     clean.mode = Object.hasOwn(OFFERING_MODES, o.mode) ? o.mode : 'own';
     clean.taxable = o.taxable !== false; // taxes are charged unless switched off
@@ -208,6 +212,7 @@ export function describeCatalogChanges(before = [], after = []) {
     else if (scootersFrom(old) !== scootersFrom(o)) lines.push(`${o.titleEn}: scooters from ${scootersFrom(old) || 'none'} → ${scootersFrom(o) || 'none'}`);
     if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Wheelz'} → ${o.operatorCode || 'Wheelz'}`);
     if ((old.mode || 'own') !== (o.mode || 'own')) lines.push(`${o.titleEn}: ${OFFERING_MODES[old.mode || 'own']} → ${OFFERING_MODES[o.mode || 'own']}`);
+    if ((old.rideNow || 0) !== (o.rideNow || 0)) lines.push(`${o.titleEn}: Ride now ${o.rideNow ? `${o.rideNow}h` : 'off'}`);
     if ((old.taxable !== false) !== (o.taxable !== false)) lines.push(`${o.titleEn}: taxes turned ${o.taxable !== false ? 'on' : 'off'}`);
     const feeKey = (f) => `${f.name}|${f.amount}|${f.refundable}|${f.active}`;
     const oldFees = (old.fees || []).map(feeKey).join(',');

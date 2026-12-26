@@ -144,6 +144,7 @@ const I18N = {
     howLong: 'How long?',
     hoursOpt: (h) => `${h} hours`,
     customOpt: 'Custom',
+    perDay: '/extra day',
     returnBy: 'Return by',
     rideNow: 'Ride now',
     pickupAt: 'Pickup',
@@ -178,11 +179,6 @@ const I18N = {
     promoRemove: 'Remove',
     promoOk: (text) => `${text} applied`,
     discount: 'Promo',
-    perHour: 'Per hour',
-    firstHour: 'First hour',
-    extraHours: 'Each extra hour',
-    day1: '24 hours',
-    extraDay: 'Each extra day',
     payByCard: 'Pay now',
     payByCardSub: 'Card, Apple Pay, Google Pay',
     payByCash: 'Cash at check-in',
@@ -217,6 +213,7 @@ const I18N = {
     howLong: '¿Cuánto tiempo?',
     hoursOpt: (h) => `${h} horas`,
     customOpt: 'Otro',
+    perDay: '/día adicional',
     returnBy: 'Devolver antes de',
     rideNow: 'Sal ahora',
     pickupAt: 'Recogido',
@@ -253,11 +250,6 @@ const I18N = {
     promoBad: 'Este código no es válido o ya venció.',
     promoNotHere: 'Este código no aplica a esta selección.',
     discount: 'Promoción',
-    perHour: 'Por hora',
-    firstHour: 'Primera hora',
-    extraHours: 'Cada hora adicional',
-    day1: '24 horas',
-    extraDay: 'Cada día adicional',
     payByCard: 'Pagar ahora',
     payByCardSub: 'Tarjeta, Apple Pay, Google Pay',
     payByCash: 'Efectivo al llegar',
@@ -652,28 +644,6 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accent
 // ============================================================================
 // BOOKING ENGINE (STOREFRONT & PARTNER WIDGETS)
 // ============================================================================
-function RateTiles({ offering, t }) {
-  const r = rentalRates(offering);
-  const hourly = !r.packages.length;
-  const tiles = [
-    hourly && r.firstHour.on && [t.firstHour, `$${r.firstHour.rate}`],
-    hourly && r.hourly.on && [r.firstHour.on ? t.extraHours : t.perHour, `$${r.hourly.rate}`],
-    hourly && r.firstDay.on && [t.day1, `$${r.firstDay.rate}`],
-    r.firstDay.on && r.extraDay.on && [t.extraDay, `+$${r.extraDay.rate}`]
-  ].filter(Boolean);
-  if (!tiles.length) return null;
-  return (
-    <div className="grid gap-2.5 text-center bg-[#F6F6F6] p-3 rounded-2xl border border-[#ECECEC] grid-cols-[repeat(auto-fit,minmax(90px,1fr))]">
-      {tiles.map(([label, value]) => (
-        <div key={label} className="bg-white p-2.5 rounded-xl border-2 border-[#FEC008]/40">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#636368]">{label}</div>
-          <div className="font-display text-base font-bold text-[#3D3D40] tabular-nums mt-0.5">{value}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function WheelzBookingWidget({
   config,
   locations,
@@ -807,6 +777,8 @@ function WheelzBookingWidget({
   const rates = selectedOffering?.type === 'duration_rental' ? rentalRates(selectedOffering) : null;
   const durations = rates?.packages.length ? [...rates.packages.map((p) => p.hours), 24] : rates && !rates.hourly.on ? [24] : [2, 4, 24];
   const hours = hoursPick && !durations.includes(hoursPick) ? durations[0] : hoursPick;
+  // Under "Custom": the rate that the fixed choices do not show
+  const customHint = !rates ? '' : !rates.packages.length && rates.hourly.on ? rentalHeadline(selectedOffering) : rates.extraDay.on ? `+$${rates.extraDay.rate}${t.perDay}` : '';
   const returnAt = wallMs(pickup.date, pickup.time) + hours * 3600000;
   const pickupDate = pickup.date;
   const pickupTime = pickup.time;
@@ -978,14 +950,16 @@ function WheelzBookingWidget({
     if (step === 'select' && selectionSummary.maxAllowed > 0 && quantity > selectionSummary.maxAllowed) setQuantity(selectionSummary.maxAllowed);
   }, [step, quantity, selectionSummary.maxAllowed]);
 
-  // "Ride now" on a location page: two hours from the next pickup, straight to checkout
-  const rideNow = quickRide && config.offerings.find((o) => o.type === 'duration_rental' && scootersFrom(o) === quickRide.id && (rentalRates(o).hourly.on || rentalRates(o).packages.length));
-  const ridePickup = nextPickup(2);
-  const rideEnd = wallMs(ridePickup.date, ridePickup.time) + 2 * 3600000;
+  // "Ride now": switched on per rental in Offerings; books that many hours from the next pickup
+  const rideNow = config.offerings.find((o) => o.type === 'duration_rental' && o.rideNow > 0 && !(o.pickups || []).length);
+  const rideHours = rideNow?.rideNow || 2;
+  const ridePickup = nextPickup(rideHours);
+  const rideEnd = wallMs(ridePickup.date, ridePickup.time) + rideHours * 3600000;
   const rideLeft = rideNow ? left({ offering_id: rideNow.id, booking_date: ridePickup.date, booking_time: ridePickup.time, dropoff_date: dateOf(rideEnd), dropoff_time: timeOf(rideEnd) }) : 0;
+  const ridePlace = rideNow && !quickRide ? locations.find((l) => l.id === scootersFrom(rideNow))?.name : '';
   const startRideNow = () => {
     setSelectedOfferingId(rideNow.id);
-    setHoursPick(2);
+    setHoursPick(rideHours);
     setPickup(ridePickup);
     setQuantity(Math.min(quantity, rideLeft));
     setCheckoutError('');
@@ -1122,9 +1096,9 @@ function WheelzBookingWidget({
             <section aria-label={t.rideNow} className="p-5 rounded-2xl bg-[#FFFBEA] border-2 border-[#FEC008] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="font-display text-xl font-bold">{t.rideNow}</div>
-                <div className="text-sm tabular-nums">{t.hoursOpt(2)} • {formatMoney(rentalPrice(rideNow, 7200000).unit * Math.max(1, Math.min(quantity, rideLeft)))}</div>
+                <div className="text-sm tabular-nums">{t.hoursOpt(rideHours)} • {formatMoney(rentalPrice(rideNow, rideHours * 3600000).unit * Math.max(1, Math.min(quantity, rideLeft)))}</div>
                 <div className="text-xs text-[#636368] tabular-nums mt-0.5">
-                  {rideLeft > 0 ? `${t.pickupAt} ${ridePickup.date === todayKey ? '' : `${formatDisplayDate(ridePickup.date, lang)} `}${ridePickup.time.replace(/^0/, '')}` : t.soldOut}
+                  {rideLeft > 0 ? `${t.pickupAt} ${ridePlace ? `${ridePlace} • ` : ''}${ridePickup.date === todayKey ? '' : `${formatDisplayDate(ridePickup.date, lang)} `}${ridePickup.time.replace(/^0/, '')}` : t.soldOut}
                 </div>
               </div>
               <div className="flex items-center gap-3">
@@ -1402,8 +1376,6 @@ function WheelzBookingWidget({
                   </div>
                 </div>
               )}
-              <RateTiles offering={selectedOffering} t={t} />
-
               <div>
                 <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#636368] mb-2.5">02 • {t.howLong}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1416,7 +1388,7 @@ function WheelzBookingWidget({
                       className={`p-3 rounded-2xl border-2 text-left cursor-pointer ${hours === h ? 'border-[#FEC008] bg-[#FEC008]' : 'border-[#ECECEC] bg-white hover:border-[#FEC008]'}`}
                     >
                       <div className="text-sm font-bold">{h ? t.hoursOpt(h) : t.customOpt}</div>
-                      <div className="text-xs tabular-nums mt-0.5">{h ? formatMoney(rentalPrice(selectedOffering, h * 3600000).unit) : '\u00a0'}</div>
+                      <div className="text-xs tabular-nums mt-0.5">{h ? formatMoney(rentalPrice(selectedOffering, h * 3600000).unit) : customHint || '\u00a0'}</div>
                     </button>
                   ))}
                 </div>
@@ -1544,17 +1516,12 @@ function WheelzBookingWidget({
                 <span className="font-display text-2xl font-bold text-[#3D3D40] tabular-nums">{formatMoney(selectionSummary.totalAmount)}</span>
                 <span className="text-xs text-[#636368] tabular-nums">{selectionSummary.subLine}</span>
               </div>
-              <div className="flex flex-wrap gap-2 text-[11px] font-semibold tabular-nums">
-                {selectionSummary.refundableTotal > 0 && (
-                  <span className="text-[#3D3D40]">
-                    {formatMoney(selectionSummary.refundableTotal)} {t.refundableTag.toLowerCase()}
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold tabular-nums">
+                {selectionSummary.activeFees.map((f) => (
+                  <span key={f.id} className={f.refundable ? 'text-[#3D3D40]' : 'text-[#D9251C]'}>
+                    {formatMoney(f.amount)} {feeLabel(f)}, {(f.refundable ? t.refundableTag : t.nonRefundableTag).toLowerCase()}
                   </span>
-                )}
-                {selectionSummary.nonRefundableFeeTotal > 0 && (
-                  <span className="text-[#D9251C]">
-                    {formatMoney(selectionSummary.nonRefundableFeeTotal)} {t.nonRefundableTag.toLowerCase()} fees
-                  </span>
-                )}
+                ))}
               </div>
             </div>
             <button

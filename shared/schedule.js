@@ -1,9 +1,5 @@
 // Times, opening hours and scooter locations, shared by the storefront and the server.
 export const DAILY_LAUNCH_TIMES = ['10:00 AM', '12:00 PM', '2:00 PM', '4:00 PM']; // used until a tour has its own times
-export const RENTAL_HOURS = [
-  '09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM',
-  '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM'
-];
 const OPEN = 9 * 60;
 const CLOSE = 18 * 60;
 const MINUTE = 60000;
@@ -21,6 +17,9 @@ export function fromMinutes(total, pad = false) {
   const hour = String(h % 12 || 12).padStart(pad ? 2 : 1, '0');
   return `${hour}:${String(total % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
+
+/** Pickup and return times: every 15 minutes, 9 AM to 6 PM */
+export const RENTAL_HOURS = Array.from({ length: (CLOSE - OPEN) / 15 + 1 }, (_, i) => fromMinutes(OPEN + i * 15, true));
 
 /** Puerto Rico wall-clock time as a plain number (no time zones to trip over). */
 export const wallMs = (date, time) => {
