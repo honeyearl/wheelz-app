@@ -387,13 +387,13 @@ export async function sendCancelDeclinedEmail({ booking: b, to, note, by }) {
 // ---------------------------------------------------------------------------
 // Abandoned cart → one reminder with a personal code (promotional: needs address + unsubscribe)
 // ---------------------------------------------------------------------------
-export async function sendCartReminder({ cart: b, code, percent, expiresOn, origin, address }) {
+export async function sendCartReminder({ cart: b, code, percent, expiresOn, origin, address, past = false }) {
   const es = b.lang === 'es';
   const unsubscribe = unsubscribeLink(origin, b);
   const until = new Date(`${expiresOn}T12:00:00Z`).toLocaleDateString(es ? 'es-PR' : 'en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
   const text = es
-    ? { subject: `Termina tu reserva de Wheelz con ${percent}% de descuento`, title: 'Tu paseo te espera', hi: `Hola ${b.guest_name}, no terminaste tu reserva y todavía no se te ha cobrado nada.`, offer: `${percent}% de descuento con el código`, fine: `Válido hasta el ${until}, un solo uso, con este correo. Sujeto a disponibilidad.`, cta: 'Terminar mi reserva', ad: 'Este es un mensaje promocional de Wheelz.', stop: 'Cancelar suscripción' }
-    : { subject: `Finish your Wheelz booking and take ${percent}% off`, title: 'Your ride is waiting', hi: `Hi ${b.guest_name}, you didn't finish your booking, and you have not been charged.`, offer: `${percent}% off with code`, fine: `Valid through ${until}, one use, with this email address. Subject to availability.`, cta: 'Finish my booking', ad: 'This is a promotional email from Wheelz.', stop: 'Unsubscribe' };
+    ? { subject: `Termina tu reserva de Wheelz con ${percent}% de descuento`, title: 'Tu paseo te espera', hi: `Hola ${b.guest_name}, no terminaste tu reserva y todavía no se te ha cobrado nada.`, offer: `${percent}% de descuento con el código`, fine: `Válido hasta el ${until}, un solo uso, con este correo. Sujeto a disponibilidad.`, cta: 'Terminar mi reserva', pick: 'Elige la fecha que mejor te convenga.', ad: 'Este es un mensaje promocional de Wheelz.', stop: 'Cancelar suscripción' }
+    : { subject: `Finish your Wheelz booking and take ${percent}% off`, title: 'Your ride is waiting', hi: `Hi ${b.guest_name}, you didn't finish your booking, and you have not been charged.`, offer: `${percent}% off with code`, fine: `Valid through ${until}, one use, with this email address. Subject to availability.`, cta: 'Finish my booking', pick: 'Pick the date that works for you.', ad: 'This is a promotional email from Wheelz.', stop: 'Unsubscribe' };
   await send({
     to: b.guest_email,
     replyTo: alertReplyTo(),
@@ -402,7 +402,7 @@ export async function sendCartReminder({ cart: b, code, percent, expiresOn, orig
     html: wrap(`
       <h2>${text.title}</h2>
       <p>${escapeHtml(text.hi)}</p>
-      <p><strong>${escapeHtml(b.title)}</strong><br/>${escapeHtml(b.schedule_summary)}</p>
+      <p><strong>${escapeHtml(b.title)}</strong><br/>${escapeHtml(past ? text.pick : b.schedule_summary)}</p>
       <div style="background:#FFF8E1;border:1px solid ${BRAND.yellow};border-radius:12px;padding:14px 16px;margin:16px 0">
         ${text.offer} <strong style="font-size:18px">${escapeHtml(code)}</strong><br/>
         <span style="font-size:12px;color:${BRAND.grey}">${escapeHtml(text.fine)}</span></div>

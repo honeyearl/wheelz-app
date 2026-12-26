@@ -53,7 +53,7 @@ async function remind(cart, { percent, origin, address, by, again = false }) {
       code, kind: 'percent', value: percent, expires_on: expiresOn, max_uses: 1, guest_email: cart.guest_email, offering_ids: [cart.offering_id], created_by: by
     });
     if (codeError) throw codeError;
-    await sendCartReminder({ cart, code, percent, expiresOn, origin, address });
+    await sendCartReminder({ cart, code, percent, expiresOn, origin, address, past: cart.booking_date < todayInPR() });
     return true;
   } catch (err) {
     await supabase.from('bookings').update({ cart_reminder_sent_at: again ? cart.cart_reminder_sent_at : null }).eq('id', cart.id);
@@ -66,7 +66,6 @@ export async function sendOffer(cart, percent, origin, by) {
   if (!(Number.isInteger(percent) && percent >= 1 && percent <= 100)) return { status: 400, error: 'Enter a discount from 1 to 100%.' };
   if (!emailConfigured()) return { status: 503, error: 'Email is not set up.' };
   if (!UNPAID.includes(cart.payment_status)) return { status: 409, error: 'This guest already booked.' };
-  if (cart.booking_date < todayInPR()) return { status: 409, error: 'That date has passed.' };
   const { data: out } = await supabase.from('email_optouts').select('email').eq('email', cart.guest_email).maybeSingle();
   if (out) return { status: 409, error: 'This guest unsubscribed.' };
   const address = await mailingAddress();

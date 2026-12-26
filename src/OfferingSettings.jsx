@@ -2,7 +2,13 @@
 import React, { useState } from 'react';
 import { cleanTimes, scootersFrom, timesFor } from '../shared/schedule.js';
 import { RATE_SWITCHES, OFFERING_MODES } from '../shared/catalog.js';
-import { rentalSummary } from '../shared/pricing.js';
+import { rentalRates, rentalSummary } from '../shared/pricing.js';
+
+/** Lengths a "Ride now" booking can have: the packages, or 1 to 4 hours on an hourly rate */
+const rideChoices = (o) => {
+  const r = rentalRates(o);
+  return r.packages.length ? r.packages.map((p) => p.hours) : r.hourly.on ? [1, 2, 3, 4] : [];
+};
 
 const label = 'block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1';
 const RATES = [
@@ -179,6 +185,19 @@ export function ServiceSettings({ offering: o, operators, locations, onChange })
             );
           })}
         </fieldset>
+      )}
+      {o.type === 'duration_rental' && !(o.pickups || []).length && (rideChoices(o).length > 0) && (
+        <div className="sm:col-span-2 flex items-center gap-2 text-xs font-medium">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={o.rideNow > 0} onChange={(e) => onChange({ rideNow: e.target.checked ? (rideChoices(o).includes(2) ? 2 : rideChoices(o)[0]) : 0 })} className="accent-[#3D3D40]" />
+            Ride now
+          </label>
+          {o.rideNow > 0 && (
+            <select aria-label="Ride now hours" value={o.rideNow} onChange={(e) => onChange({ rideNow: Number(e.target.value) })} className="px-2 py-1 rounded-lg border border-[#D9D9DB] bg-white">
+              {rideChoices(o).map((h) => <option key={h} value={h}>{h} h</option>)}
+            </select>
+          )}
+        </div>
       )}
       <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium cursor-pointer">
         <input type="checkbox" checked={o.taxable !== false} onChange={(e) => onChange({ taxable: e.target.checked })} className="accent-[#3D3D40]" />
