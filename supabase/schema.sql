@@ -331,7 +331,7 @@ alter table public.bookings add column if not exists pickup text;  -- location i
 update public.qr_codes set path = '/'     where path = '/catano';
 update public.qr_codes set path = '/srpr' where path in ('/loiza', '/old-san-juan');
 
--- Who can sign in. operator_code empty = Wheelz. Roles: admin (Wheelz only), operator, staff.
+-- Who can sign in. operator_code empty = Wheelz. Roles: admin (Wheelz only), operator, staff (Wheelz or an operator company).
 create table if not exists public.team (
   email          text primary key check (email = lower(email)),
   created_at     timestamptz not null default now(),
@@ -339,8 +339,22 @@ create table if not exists public.team (
   role           text not null check (role in ('admin', 'operator', 'staff')),
   operator_code  text references public.operators(code) on delete cascade,
   alerts         boolean not null default true,  -- booking emails on or off
-  check ((role = 'admin' and operator_code is null) or (role = 'operator' and operator_code is not null) or role = 'staff')
+  constraint team_admin_is_wheelz check (role <> 'admin' or operator_code is null)
 );
+-- Operators at Wheelz: the first version of this table only allowed operators inside an operator company
+do $$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid = 'public.team'::regclass and contype = 'c' and conname <> 'team_admin_is_wheelz' and pg_get_constraintdef(oid) ilike '%operator_code%'
+  loop
+    execute format('alter table public.team drop constraint %I', c.conname);
+  end loop;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.team'::regclass and conname = 'team_admin_is_wheelz') then
+    alter table public.team add constraint team_admin_is_wheelz check (role <> 'admin' or operator_code is null);
+  end if;
+end $$;
 alter table public.team enable row level security;
 grant select, insert, update, delete on table public.team to service_role;
 
