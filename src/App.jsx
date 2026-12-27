@@ -3507,7 +3507,7 @@ export default function WheelzApp() {
               <TeamPanel
                 team={portal.team}
                 operators={portal.operators}
-                scope={operatorScope}
+                scope={operatorScope || (isAdmin ? null : 'Wheelz')}
                 busy={Boolean(portalBusy)}
                 onSave={(member) => savePortal('saveMember', { member }, `${member.email} saved.`)}
                 onRemove={(email) => savePortal('removeMember', { email }, `${email} removed.`)}

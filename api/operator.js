@@ -23,7 +23,7 @@ import { returnActions, returnsFor } from '../server/returns.js';
 import { depositHeld } from '../shared/pricing.js';
 import { amounts, splits } from '../server/split.js';
 import { transferActions, transferRides } from '../server/transfers.js';
-import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings } from '../shared/catalog.js';
+import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings, keepServiceSettings } from '../shared/catalog.js';
 
 const onlyMine = (query, user) => (user.operatorCode ? query.contains('operator_codes', [user.operatorCode]) : query);
 const fail = (error, status = 400) => Response.json({ ok: false, error }, { status });
@@ -188,7 +188,7 @@ export async function GET(request) {
 
     let requestsQuery = supabase.from('change_requests').select('*').order('created_at', { ascending: false }).limit(100);
     // Admins see every request, operators their company's, staff their own
-    if (user.role === 'operator') requestsQuery = requestsQuery.eq('operator_code', user.operatorCode);
+    if (user.role === 'operator') requestsQuery = user.operatorCode ? requestsQuery.eq('operator_code', user.operatorCode) : requestsQuery.is('operator_code', null);
     else if (user.role !== 'admin') requestsQuery = requestsQuery.eq('requested_by', user.email);
     const [waivers, catalog, requests, { returns, ...extras }] = await Promise.all([
       waiversForBookings(data.map((b) => b.id)),
@@ -236,11 +236,13 @@ const ACTIONS = {
     return {};
   },
 
-  // Admins publish anything; operators publish their own offerings
+  // Admins publish anything; operators publish their own offerings; a Wheelz operator leaves the admin-only settings as they are
   async publishCatalog(user, body) {
     if (!runs(user)) return { status: 403, error: 'Staff send changes for approval instead.' };
     const mine = (list) => (user.operatorCode ? list.filter((o) => o.operatorCode === user.operatorCode) : list);
-    const next = user.operatorCode ? mergeOperatorOfferings((await getCatalog()).offerings, Array.isArray(body.offerings) ? body.offerings : [], user.operatorCode) : body.offerings;
+    let next = body.offerings;
+    if (user.operatorCode) next = mergeOperatorOfferings((await getCatalog()).offerings, Array.isArray(body.offerings) ? body.offerings : [], user.operatorCode);
+    else if (user.role !== 'admin') next = keepServiceSettings((await getCatalog()).offerings, body.offerings);
     return { catalog: { offerings: mine(await publishCatalog(next, user.email)) } };
   },
 
@@ -267,13 +269,14 @@ const ACTIONS = {
     if (!runs(user)) return { status: 403, error: 'Only admins and operators can approve changes.' };
     const decision = body.decision === 'approve' ? 'approved' : 'rejected';
     const { data: existing } = await supabase.from('change_requests').select('*').eq('id', String(body.requestId || '')).maybeSingle();
-    if (!existing || (user.operatorCode && existing.operator_code !== user.operatorCode)) return { status: 404, error: 'Request not found' };
+    if (!existing || (user.role !== 'admin' && (existing.operator_code || null) !== user.operatorCode)) return { status: 404, error: 'Request not found' };
     if (existing.status !== 'pending') return { status: 409, error: `This request was already ${existing.status}.` };
 
     let catalog;
     if (decision === 'approved') {
       const { offerings: live } = await getCatalog();
-      const offerings = await publishCatalog(forAdmin(existing, live).proposed_offerings, user.email);
+      const proposed = forAdmin(existing, live).proposed_offerings;
+      const offerings = await publishCatalog(user.role === 'admin' || user.operatorCode ? proposed : keepServiceSettings(live, proposed), user.email);
       catalog = { offerings: user.operatorCode ? offerings.filter((o) => o.operatorCode === user.operatorCode) : offerings };
     }
     const { data, error } = await supabase

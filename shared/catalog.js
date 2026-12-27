@@ -235,6 +235,18 @@ export function operatorsOf(offering, offerings) {
   return [...new Set([offering, ...legs].map((o) => o.operatorCode).filter(Boolean))];
 }
 
+/** A Wheelz operator's catalog: who runs each experience, its taxes, scooters and pickups stay as the admins set them. */
+export function keepServiceSettings(live, proposed) {
+  if (!Array.isArray(proposed)) return proposed;
+  const set = new Map(live.map((o) => [o.id, o]));
+  return proposed.map((o) => {
+    const was = set.get(o?.id);
+    return was
+      ? { ...o, operatorCode: was.operatorCode || '', mode: was.mode, taxable: was.taxable !== false, locationId: scootersFrom(was), pickups: was.pickups || [] }
+      : { ...o, operatorCode: '', mode: 'own', taxable: true, locationId: '', pickups: [] };
+  });
+}
+
 /** Puts one operator's proposed offerings into the full live catalog without touching anyone else's. */
 export function mergeOperatorOfferings(live, proposed, code) {
   const mine = new Map(proposed.map((o) => [o.id, o]));
