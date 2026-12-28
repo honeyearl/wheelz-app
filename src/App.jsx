@@ -3,7 +3,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
-import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, describePromo, feesFor, feeLabel } from '../shared/pricing.js';
+import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, describePromo, feesFor, feeLabel, moneyBack } from '../shared/pricing.js';
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
 import { scootersAt, unitsLeft, usesOf } from '../shared/capacity.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
@@ -2163,6 +2163,7 @@ function StatusChip({ tone = 'muted', children }) {
 
 function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
   const closed = b.paymentStatus === 'refunded' || b.paymentStatus === 'canceled';
+  const back = moneyBack(b); // deposit returned vs. revenue refunded
   const canCancelPaid = b.paymentStatus === 'paid' && (canRun || !b.cancelRequestedBy);
   const servedBy = (b.operatorCodes || []).map((c) => operatorNames[c]).filter(Boolean).join(', ');
   const origin = [b.createdAt && `Booked ${bookedAt(b.createdAt)}`, b.bookedDevice, b.bookedLocation].filter(Boolean).join(' · ');
@@ -2227,9 +2228,9 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
             {[b.returnedAt && `Returned ${bookedAt(b.returnedAt)}`, b.depositSettledAt && (b.depositReturned > 0 ? `Deposit $${b.depositReturned.toFixed(2)} back` : 'Deposit kept')].filter(Boolean).join(' · ')}
           </div>
         )}
-        {(closed || b.amountRefunded > 0) && (
+        {(closed || back.refunded > 0 || (!b.depositSettledAt && back.deposit > 0)) && (
           <div className="text-[11px] text-[#D9251C]">
-            {[b.amountRefunded > 0 && `Refunded $${b.amountRefunded.toFixed(2)}`, b.canceledBy && `by ${b.canceledBy}`, b.cancelReason].filter(Boolean).join(' · ')}
+            {[!b.depositSettledAt && back.deposit > 0 && `Deposit $${back.deposit.toFixed(2)} back`, back.refunded > 0 && `Refunded $${back.refunded.toFixed(2)}`, b.canceledBy && `by ${b.canceledBy}`, b.cancelReason].filter(Boolean).join(' · ')}
           </div>
         )}
       </div>

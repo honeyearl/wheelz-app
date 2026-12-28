@@ -105,7 +105,7 @@ export function DepositPanel({ booking: b, busy, onSettle }) {
   const valid = amount !== '' && value >= 0 && value <= b.depositHeld + 0.001;
   const partial = valid && value < b.depositHeld;
   const cash = b.paymentMethod === 'cash';
-  const action = value === 0 ? 'Keep the full deposit' : `${cash ? 'Hand back' : 'Refund'} ${money(value)}`;
+  const action = value === 0 ? 'Keep the full deposit' : `${cash ? 'Hand back' : 'Return'} ${money(value)}`;
 
   if (b.depositSettledAt) {
     return (

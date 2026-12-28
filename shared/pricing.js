@@ -109,6 +109,13 @@ export const feeLabel = (f) => (f.quantity > 1 ? `${f.name} × ${f.quantity}` : 
 /** Deposit money still held. Money already refunded another way (e.g. in Stripe) counts first, so it is never paid twice. */
 export const depositHeld = ({ paid, deposit, refunded, closed }) => (paid && !closed ? Math.max(0, round2(deposit - refunded)) : 0);
 
+/** Splits money given back into the deposit ("returned": it was never revenue) and the rest ("refunded"). */
+export function moneyBack(b) {
+  const total = Number(b.amountRefunded || 0);
+  const deposit = round2(Math.min(total, b.depositSettledAt ? Number(b.depositReturned || 0) : Number(b.deposit || 0)));
+  return { deposit, refunded: round2(total - deposit) };
+}
+
 /** Money given back when a paid booking is canceled, on top of earlier refunds. choice: full | minus_fees | none */
 export function refundFor({ total, refunded, fees }, choice) {
   const left = round2(total - refunded);

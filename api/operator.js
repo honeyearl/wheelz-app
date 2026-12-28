@@ -94,6 +94,7 @@ const mapBooking = (b, waivers, user, returnInfo = null) => ({
   promoCode: b.promo_code || null,
   discountAmount: Number(b.discount_amount || 0),
   nonRefundableFees: Number(b.non_refundable_fees_total || 0),
+  deposit: Number(b.refundable_fees_total || 0),
   depositHeld: b.deposit_returned_at ? 0 : depositHeld({ paid: b.payment_status === 'paid', deposit: Number(b.refundable_fees_total || 0), refunded: Number(b.amount_refunded || 0) }),
   depositReturned: b.deposit_returned == null ? null : Number(b.deposit_returned),
   depositSettledAt: b.deposit_returned_at || null,
