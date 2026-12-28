@@ -14,12 +14,14 @@ const readFile = (file) => new Promise((resolve, reject) => {
   toJpegDataUrl(url, 1280, 0.75).then(resolve, reject).finally(() => URL.revokeObjectURL(url));
 });
 
-function ReturnForm({ booking, fleet, busy, onReturn }) {
+function ReturnForm({ booking, fleet, busy, onReturn, onSettle }) {
   const [scooters, setScooters] = useState(() => Array.from({ length: booking.quantity }, () => ({ id: '', battery: '', damaged: false })));
   const [note, setNote] = useState('');
   const [photos, setPhotos] = useState([]);
   const [error, setError] = useState('');
   const damaged = scooters.some((s) => s.damaged);
+  // No damage: the same tap returns the whole deposit, which also finalizes the rental charge. Damage: the deposit waits for a decision.
+  const deposit = !damaged && !booking.depositSettledAt ? booking.depositHeld : 0;
   const set = (i, patch) => setScooters((prev) => prev.map((s, n) => (n === i ? { ...s, ...patch } : s)));
 
   const addPhotos = async (e) => {
@@ -35,7 +37,14 @@ function ReturnForm({ booking, fleet, busy, onReturn }) {
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onReturn({ bookingId: booking.id, scooters, note, photos }); }} className={box}>
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const saved = await onReturn({ bookingId: booking.id, scooters, note, photos });
+        if (saved && deposit > 0) await onSettle({ bookingId: booking.id, amount: deposit, reason: '' });
+      }}
+      className={box}
+    >
       <div className={heading}>Return</div>
       {scooters.map((s, i) => (
         <div key={i} className="grid grid-cols-[minmax(0,1fr)_92px_auto] gap-2 items-end">
@@ -70,7 +79,7 @@ function ReturnForm({ booking, fleet, busy, onReturn }) {
         )}
       </div>
       {error && <div role="alert" className="text-xs font-bold text-[#D9251C]">{error}</div>}
-      <button type="submit" disabled={busy} className={primaryBtn}>{busy ? 'Saving…' : 'Complete return'}</button>
+      <button type="submit" disabled={busy} className={primaryBtn}>{busy ? 'Saving…' : deposit > 0 ? `Complete return, ${booking.paymentMethod === 'cash' ? 'hand back' : 'return'} ${money(deposit)} deposit` : 'Complete return'}</button>
     </form>
   );
 }
@@ -110,7 +119,7 @@ export function DepositPanel({ booking: b, busy, onSettle }) {
   if (b.depositSettledAt) {
     return (
       <div className={`${box} text-xs`}>
-        <div className={heading}>Deposit: {b.depositReturned > 0 ? `${money(b.depositReturned)} returned` : 'kept'}</div>
+        <div className={heading}>Deposit: {b.depositReturned > 0 ? `${money(b.depositReturned)} returned` : 'kept'} • Final charge: {money(b.totalAmount - (b.amountRefunded || 0))}</div>
         <div className="text-[#636368]">{[when(b.depositSettledAt), b.depositSettledBy, b.depositNote].filter(Boolean).join(' • ')}</div>
       </div>
     );
@@ -148,7 +157,7 @@ export default function ReturnPanel({ booking, fleet, busyKey, onReturn, onSettl
   const hasScooter = booking.offeringType !== 'open_day_pass';
   return (
     <>
-      {hasScooter && (booking.returnedAt ? <ReturnRecord booking={booking} /> : <ReturnForm booking={booking} fleet={fleet} busy={busyKey === 'recordReturn'} onReturn={onReturn} />)}
+      {hasScooter && (booking.returnedAt ? <ReturnRecord booking={booking} /> : <ReturnForm booking={booking} fleet={fleet} busy={busyKey === 'recordReturn' || busyKey === 'settleDeposit'} onReturn={onReturn} onSettle={onSettle} />)}
       <DepositPanel key={booking.depositHeld} booking={booking} busy={busyKey === 'settleDeposit'} onSettle={onSettle} />
     </>
   );

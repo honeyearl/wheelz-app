@@ -2790,11 +2790,12 @@ export default function WheelzApp() {
 
   const handleReturn = async (payload) => {
     const data = await runPortalAction('recordReturn', 'recordReturn', payload);
-    if (!data) return;
+    if (!data) return false;
     patchBooking(data.patch);
     setPortal((prev) => ({ ...prev, fleet: data.fleet }));
     if (data.photosFailed) notify('error', `The return was saved, but ${data.photosFailed} photo(s) were not.`);
     else notify('ok', `${payload.bookingId} returned.`);
+    return true;
   };
 
   const handleSettleDeposit = async (payload) => {
