@@ -1,5 +1,6 @@
 // Operator Portal → Bookings tab: day and week manifests (who to expect, and when).
 import React, { useMemo } from 'react';
+import { moneyBack } from '../shared/pricing.js';
 
 const TZ = 'America/Puerto_Rico';
 export const prDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d); // YYYY-MM-DD
@@ -35,12 +36,13 @@ function serviceStops(b) {
   }
   return [{ date: b.date, time: b.time || 'All day', label: '' }];
 }
-const statusOf = (b) =>
+const backLabel = ({ deposit, refunded }) => [deposit > 0 && `deposit returned $${deposit.toFixed(2)}`, refunded > 0 && `refunded $${refunded.toFixed(2)}`].filter(Boolean).join(', ');
+export const statusOf = (b) =>
   b.paymentStatus === 'refunded' ? 'Refunded'
   : b.paymentStatus === 'canceled' ? 'Canceled'
   : b.paymentStatus === 'cash_due' ? 'Cash • due'
   : b.paymentMethod === 'cash' ? 'Cash • paid'
-  : b.amountRefunded > 0 ? `Card • paid (refunded $${b.amountRefunded.toFixed(2)})`
+  : b.amountRefunded > 0 ? `Card • paid (${backLabel(moneyBack(b))})`
   : 'Card • paid';
 
 const pill = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full';
