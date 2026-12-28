@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { stripe, supabase } from './clients.js';
 import { sendConfirmationEmails } from './emails.js';
 import { bookingEndDate, todayInPR } from './partners.js';
+import { isAuthorized } from './holds.js';
 
 export const UNPAID = ['pending_payment', 'payment_failed'];
 
@@ -61,7 +62,7 @@ export async function catchMissedPayments(origin, days = 3) {
       data.slice(i, i + 10).map(async (b) => {
         try {
           const intent = await stripe.paymentIntents.retrieve(b.payment_intent_id);
-          if (intent.status === 'succeeded' && (await confirmPayment(b.id, intent.id, origin))) fixed.push(b.id);
+          if ((intent.status === 'succeeded' || isAuthorized(intent)) && (await confirmPayment(b.id, intent.id, origin))) fixed.push(b.id);
         } catch (err) {
           failed += 1; // e.g. a test-mode payment checked with a live key
           console.warn(`Payment check failed for ${b.id}:`, err.message);

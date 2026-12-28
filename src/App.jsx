@@ -432,7 +432,7 @@ async function createPaymentSession(selection) {
     res = await fetch('/api/bookings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(selection)
+      body: JSON.stringify({ ...selection, holds: true }) // this page can finish a deposit hold
     });
   } catch {
     throw new Error('Could not reach the booking server. Check your connection and try again.');
@@ -441,6 +441,10 @@ async function createPaymentSession(selection) {
   if (!res.ok || !data.ok) throw new Error(data.error || 'Could not start checkout. Please try again.');
   return data;
 }
+
+/** A deposit hold has no charge yet, so the page tells the server; Stripe is asked before the booking is marked paid. */
+const reportHold = (bookingId, paymentIntentId) =>
+  fetch('/api/bookings', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: { bookingId, paymentIntentId } }) }).catch(() => {});
 
 // ============================================================================
 // STRIPE PAYMENT STEP (card, Apple Pay, Google Pay via Stripe Payment Element)
@@ -471,7 +475,8 @@ function StripePaymentStep({ session, guestName, guestEmail, accentColor, payLab
       setError(stripeError.message || 'Payment failed. Please try another card.');
       return;
     }
-    if (paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')) {
+    if (paymentIntent && ['succeeded', 'processing', 'requires_capture'].includes(paymentIntent.status)) {
+      if (paymentIntent.status === 'requires_capture') reportHold(session.bookingId, paymentIntent.id);
       onPaid(paymentIntent);
     } else {
       setError('Payment was not completed. Please try again.');
@@ -742,6 +747,7 @@ function WheelzBookingWidget({
     const status = params.get('redirect_status');
     const id = params.get('booking');
     if (!status || !id) return;
+    if (status === 'succeeded' && params.get('payment_intent')) reportHold(id, params.get('payment_intent'));
     setReturnNotice(
       status === 'succeeded'
         ? `Payment received for booking ${id}. Your confirmation email is on its way.`
@@ -1050,7 +1056,7 @@ function WheelzBookingWidget({
       guestPhone: guestPhone.trim(),
       paymentMethod: s.paymentMethod || 'card',
       paymentIntentId: paymentIntent.id,
-      paymentStatus: paymentIntent.status === 'cash_due' ? 'cash_due' : paymentIntent.status === 'succeeded' ? 'paid' : 'processing',
+      paymentStatus: paymentIntent.status === 'cash_due' ? 'cash_due' : ['succeeded', 'requires_capture'].includes(paymentIntent.status) ? 'paid' : 'processing',
       waiverToken: s.waiverToken,
       waiversSigned: 0,
       affiliateId,

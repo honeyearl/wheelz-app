@@ -11,7 +11,8 @@ import { siteOrigin } from '../server/links.js';
 import { knownSource } from '../server/qr.js';
 import { findCode } from '../server/codes.js';
 import { tokenMatches } from '../server/waivers.js';
-import { UNPAID } from '../server/payments.js';
+import { UNPAID, confirmPayment } from '../server/payments.js';
+import { holdsDeposit, isAuthorized, HOLD_OPTIONS } from '../server/holds.js';
 import { operatorsOf } from '../shared/catalog.js';
 import { findPartner, commissionFor } from '../server/partners.js';
 import { describeDevice, describeLocation } from '../server/visitor.js';
@@ -43,6 +44,19 @@ async function dropEarlierCheckout(replaces) {
   await supabase.from('bookings').update({ payment_status: 'canceled' }).eq('id', old.id).in('payment_status', UNPAID);
 }
 
+/** The page reports a hold the customer just placed. Stripe is asked before anything is marked paid. */
+async function confirmHold({ bookingId, paymentIntentId }, request) {
+  try {
+    const intent = await stripe.paymentIntents.retrieve(String(paymentIntentId || ''));
+    if (intent.metadata?.bookingId !== bookingId || !isAuthorized(intent)) return Response.json({ ok: false }, { status: 409 });
+    await confirmPayment(bookingId, intent.id, siteOrigin(request));
+    return Response.json({ ok: true });
+  } catch (err) {
+    console.error('/api/bookings confirm error:', err.message);
+    return Response.json({ ok: false }, { status: 500 });
+  }
+}
+
 export async function POST(request) {
   let body;
   try {
@@ -50,6 +64,8 @@ export async function POST(request) {
   } catch {
     return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
   }
+
+  if (body.confirm) return confirmHold(body.confirm, request);
 
   try {
     const guest = guestOf(body);
@@ -75,17 +91,27 @@ export async function POST(request) {
 
     // 1. Card: create the PaymentIntent (charged only when the customer confirms on the page).
     //    Cash: no Stripe at all; the booking is confirmed now and paid at check-in.
-    const paymentIntent = payCash ? null : await stripe.paymentIntents.create(
+    //    A deposit is held on the card instead of charged when the ride ends soon enough (server/holds.js).
+    const intentFor = (extra, key) => stripe.paymentIntents.create(
       {
         amount: amountInCents,
         currency: 'usd',
         automatic_payment_methods: { enabled: true }, // cards + Apple Pay / Google Pay
         receipt_email: guest.email,
         description: `${quote.title} — ${quote.scheduleSummary}`,
-        metadata: { bookingId, offeringId: body.offeringId, affiliateId }
+        metadata: { bookingId, offeringId: body.offeringId, affiliateId },
+        ...extra
       },
-      { idempotencyKey: `booking-${bookingId}` }
+      { idempotencyKey: key }
     );
+    const hold = !payCash && body.holds === true && holdsDeposit(quote);
+    const paymentIntent = payCash ? null : hold
+      ? await intentFor(HOLD_OPTIONS, `booking-${bookingId}`).catch((err) => {
+          if (err?.type !== 'StripeInvalidRequestError') throw err;
+          console.error(`Hold refused for ${bookingId}, charging instead:`, err.message);
+          return intentFor({}, `booking-${bookingId}-charge`);
+        })
+      : await intentFor({}, `booking-${bookingId}`);
 
     // 2. Save the booking. Card = "pending_payment" (holds seats for 30 minutes). Cash = "cash_due".
     const row = {

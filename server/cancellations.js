@@ -1,10 +1,11 @@
 // Canceling bookings from the portal. Nothing is ever deleted: the record keeps who, why and how much was refunded.
-import { stripe, supabase } from './clients.js';
+import { supabase } from './clients.js';
 import { sendCancellationEmails, sendCancelRequestEmail, sendCancelDeclinedEmail } from './emails.js';
 import { siteOrigin } from './links.js';
 import { runs } from './operators.js';
 import { owns } from './catalog.js';
 import { refundFor } from '../shared/pricing.js';
+import { returnMoney, moneyReturned } from './holds.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const text = (v) => String(v || '').trim().slice(0, 500);
@@ -51,17 +52,14 @@ export const cancelActions = {
     if (error) throw error;
     if (!canceled) return { status: 409, error: 'This booking was just changed by someone else. Refresh the page.' };
 
-    // 2. Refund the card. If Stripe says no, put the booking back exactly as it was.
-    if (isCard && refund > 0) {
+    // 2. Refund the card, or settle a held payment for what is kept. If Stripe says no, put the booking back exactly as it was.
+    if (isCard && b.payment_intent_id) {
       try {
-        await stripe.refunds.create(
-          { payment_intent: b.payment_intent_id, amount: Math.round(refund * 100), reason: 'requested_by_customer', metadata: { bookingId: b.id, canceledBy: user.email } },
-          { idempotencyKey: `cancel-${b.id}-${Math.round(before * 100)}-${Math.round(refund * 100)}` }
-        );
+        await returnMoney(b, { refund, totalRefunded: total, key: `cancel-${b.id}-${Math.round(before * 100)}-${Math.round(refund * 100)}`, metadata: { bookingId: b.id, canceledBy: user.email } });
       } catch (err) {
         console.error(`Refund failed for ${b.id}:`, err);
         // A lost connection can hide a refund that went through, so ask Stripe before undoing anything
-        const done = await refundWentThrough(b, total);
+        const done = await moneyReturned(b, total);
         if (done === null) return { status: 502, error: 'Stripe did not answer. The booking is canceled here; check the payment in Stripe to confirm the refund.' };
         if (!done) {
           await supabase
@@ -104,14 +102,3 @@ export const cancelActions = {
     return { cancelRequest: { id: b.id, cancelRequestedBy: null, cancelRequestNote: null } };
   }
 };
-
-/** true / false, or null when Stripe can't be reached. */
-export async function refundWentThrough(b, expectedTotal) {
-  try {
-    const { data } = await stripe.refunds.list({ payment_intent: b.payment_intent_id, limit: 100 });
-    const refunded = data.filter((r) => r.status !== 'failed' && r.status !== 'canceled').reduce((s, r) => s + r.amount, 0);
-    return refunded >= Math.round(expectedTotal * 100);
-  } catch {
-    return null;
-  }
-}
