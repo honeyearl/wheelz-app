@@ -28,6 +28,7 @@ export const isAuthorized = (intent) => intent.status === 'requires_capture' && 
  * Charged payment: refunds `refund` as before.
  */
 export async function returnMoney(b, { refund, totalRefunded, key, metadata }) {
+  if (!(refund > 0) && !(Number(b.refundable_fees_total) > 0)) return 'none'; // no deposit = never a hold: Stripe isn't needed, as before
   const intent = await stripe.paymentIntents.retrieve(b.payment_intent_id);
   if (intent.status === 'requires_capture') {
     const keep = Math.min(intent.amount_capturable, cents(b.total_amount) - cents(totalRefunded));
