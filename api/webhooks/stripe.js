@@ -3,6 +3,7 @@
 // "paid" here (server/payments.js); /api/cron catches any payment this webhook misses.
 import { stripe, supabase } from '../../server/clients.js';
 import { confirmPayment, UNPAID } from '../../server/payments.js';
+import { isAuthorized } from '../../server/holds.js';
 import { sendCancellationEmails } from '../../server/emails.js';
 import { siteOrigin } from '../../server/links.js';
 import { commissionFor, rideRefundShare } from '../../server/partners.js';
@@ -38,7 +39,8 @@ export async function POST(request) {
   if (!bookingId) return Response.json({ received: true, ignored: 'no bookingId' });
 
   try {
-    if (event.type === 'payment_intent.succeeded') {
+    // A deposit hold counts as paid once the card is authorized (server/holds.js)
+    if (event.type === 'payment_intent.succeeded' || (event.type === 'payment_intent.amount_capturable_updated' && isAuthorized(intent))) {
       await confirmPayment(bookingId, intent.id, siteOrigin(request)); // Stripe retries if this throws
     }
 

@@ -1,7 +1,8 @@
 // Scooters coming back, and security deposits.
 import crypto from 'node:crypto';
-import { stripe, supabase } from './clients.js';
-import { loadFor, refundWentThrough } from './cancellations.js';
+import { supabase } from './clients.js';
+import { loadFor } from './cancellations.js';
+import { returnMoney, moneyReturned } from './holds.js';
 import { loadFleet } from './fleet.js';
 import { todayInPR } from './partners.js';
 import { sendCancellationEmails } from './emails.js';
@@ -111,16 +112,13 @@ export const returnActions = {
     if (error) throw error;
     if (!saved) return { status: 409, error: 'This booking was just changed by someone else. Refresh the page.' };
 
-    // 2. Refund the card. If Stripe says no, put everything back.
-    if (isCard && amount > 0) {
+    // 2. Release the hold (or refund the card). If Stripe says no, put everything back.
+    if (isCard && b.payment_intent_id) {
       try {
-        await stripe.refunds.create(
-          { payment_intent: b.payment_intent_id, amount: Math.round(amount * 100), reason: 'requested_by_customer', metadata: { bookingId: b.id, deposit: 'true', by: user.email } },
-          { idempotencyKey: `deposit-${b.id}-${saved.deposit_returned_at}` }
-        );
+        await returnMoney(b, { refund: amount, totalRefunded: total, key: `deposit-${b.id}-${saved.deposit_returned_at}`, metadata: { bookingId: b.id, deposit: 'true', by: user.email } });
       } catch (err) {
         console.error(`Deposit refund failed for ${b.id}:`, err);
-        const done = await refundWentThrough(b, total);
+        const done = await moneyReturned(b, total);
         if (done === null) return { status: 502, error: 'Stripe did not answer. Check this payment in Stripe before trying again.' };
         if (!done) {
           await supabase.from('bookings').update({ amount_refunded: before, deposit_returned: null, deposit_returned_at: null, deposit_returned_by: null, deposit_note: null }).eq('id', b.id);
