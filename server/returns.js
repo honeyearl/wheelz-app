@@ -113,9 +113,10 @@ export const returnActions = {
     if (!saved) return { status: 409, error: 'This booking was just changed by someone else. Refresh the page.' };
 
     // 2. Release the hold (or refund the card). If Stripe says no, put everything back.
+    let released = false;
     if (isCard && b.payment_intent_id) {
       try {
-        await returnMoney(b, { refund: amount, totalRefunded: total, key: `deposit-${b.id}-${saved.deposit_returned_at}`, metadata: { bookingId: b.id, deposit: 'true', by: user.email } });
+        released = (await returnMoney(b, { refund: amount, totalRefunded: total, key: `deposit-${b.id}-${saved.deposit_returned_at}`, metadata: { bookingId: b.id, deposit: 'true', by: user.email } })) === 'released';
       } catch (err) {
         console.error(`Deposit refund failed for ${b.id}:`, err);
         const done = await moneyReturned(b, total);
@@ -127,7 +128,7 @@ export const returnActions = {
       }
     }
     if (amount > 0) {
-      await sendCancellationEmails(saved, { kind: 'partial_refund', refundAmount: amount, totalRefunded: total, by: user.email, reason: reason || 'Security deposit' })
+      await sendCancellationEmails(saved, { kind: 'partial_refund', refundAmount: amount, totalRefunded: total, by: user.email, reason: reason || 'Security deposit', released })
         .catch((e) => console.error('Deposit email failed:', e));
     }
     return { patch: { id: b.id, amountRefunded: total, depositHeld: 0, depositReturned: amount, depositSettledAt: saved.deposit_returned_at, depositSettledBy: user.email, depositNote: reason } };

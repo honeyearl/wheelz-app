@@ -289,8 +289,9 @@ export async function sendCashReceipt(b) {
 //         'refunded' (card booking fully refunded = canceled)
 //         'partial_refund' (part of the payment returned, e.g. the deposit; booking stays active)
 //         'canceled_paid' (paid booking canceled with part or none of the money returned)
+//   released: the money was a hold on the card that was let go, not a refund (server/holds.js)
 // ---------------------------------------------------------------------------
-export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '', reason = '' }) {
+export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '', reason = '', released = false }) {
   if (!emailConfigured()) return false;
   const cash = b.payment_method === 'cash';
   const kept = Math.max(0, Number(b.total_amount) - totalRefunded);
@@ -300,7 +301,9 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
        <strong>Guests / units:</strong> ${escapeHtml(b.quantity)}</p>`;
   const cardNote = cash
     ? `<p style="font-size:13px;color:${BRAND.grey}">You paid in cash, so our team will return the money in person. Reply to this email to arrange it.</p>`
-    : `<p style="font-size:13px;color:${BRAND.grey}">Refunds go back to the card you paid with. Most banks show it within 5–10 business days.</p>`;
+    : released && kind === 'partial_refund'
+      ? `<p style="font-size:13px;color:${BRAND.grey}">The hold comes off the card you paid with. Most banks show it within 5 business days.</p>`
+      : `<p style="font-size:13px;color:${BRAND.grey}">Refunds go back to the card you paid with. Most banks show it within 5–10 business days.</p>`;
 
   const customer = {
     canceled: {
@@ -315,7 +318,11 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
         <p>Hi ${escapeHtml(b.guest_name)}, your reservation below has been canceled and we refunded <strong>${money(totalRefunded)}</strong>.</p>${details}${cardNote}
         <p>Want to ride another day? Reply to this email and we'll help you rebook.</p>`
     },
-    partial_refund: {
+    partial_refund: released ? {
+      subject: `Wheelz deposit released: ${money(refundAmount)} (${b.id})`,
+      body: `<h2>Deposit released</h2>
+        <p>Hi ${escapeHtml(b.guest_name)}, we released <strong>${money(refundAmount)}</strong> held on your card for the booking below. ${b.payment_status === 'canceled' ? '' : 'Your booking is still active.'}</p>${details}${cardNote}`
+    } : {
       subject: `Wheelz refund issued: ${money(refundAmount)} (${b.id})`,
       body: `<h2>Refund issued</h2>
         <p>Hi ${escapeHtml(b.guest_name)}, we refunded <strong>${money(refundAmount)}</strong> for the booking below${totalRefunded > refundAmount ? ` (${money(totalRefunded)} refunded in total)` : ''}. ${b.payment_status === 'canceled' ? '' : 'Your booking is still active.'}</p>${details}${cardNote}`
@@ -332,7 +339,7 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
   }[kind];
   if (!customer) throw new Error(`Unknown cancellation kind: ${kind}`);
 
-  const staffTitle = { canceled: 'Booking canceled', refunded: 'Booking refunded (canceled)', partial_refund: `Partial refund ${money(refundAmount)}`, canceled_paid: 'Paid booking canceled' }[kind];
+  const staffTitle = { canceled: 'Booking canceled', refunded: 'Booking refunded (canceled)', partial_refund: `${released ? 'Deposit released' : 'Partial refund'} ${money(refundAmount)}`, canceled_paid: 'Paid booking canceled' }[kind];
   const key = `${kind}-${b.id}-${Math.round(totalRefunded * 100)}`;
   const sends = [
     send({ to: b.guest_email, replyTo: alertReplyTo(), subject: customer.subject, html: wrap(customer.body), key: `customer-${key}` })
@@ -342,7 +349,7 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
       subject: `${staffTitle}: ${b.id} — ${b.guest_name}`,
       html: wrap(`<h3>${escapeHtml(staffTitle)}: ${escapeHtml(b.id)}</h3>
         <p><strong>Guest:</strong> ${escapeHtml(b.guest_name)} (${escapeHtml(b.guest_email)}${b.guest_phone ? ` • ${escapeHtml(b.guest_phone)}` : ''})</p>${details}
-        <p>${by ? `<strong>By:</strong> ${escapeHtml(by)}<br/>` : ''}${reason ? `<strong>Reason:</strong> ${escapeHtml(reason)}<br/>` : ''}${kind === 'canceled' ? 'The seats are free again.' : `<strong>Refunded so far:</strong> ${money(totalRefunded)} of ${money(b.total_amount)}${cash && totalRefunded > 0 ? ' (hand this back in cash)' : ''}`}</p>`),
+        <p>${by ? `<strong>By:</strong> ${escapeHtml(by)}<br/>` : ''}${reason ? `<strong>Reason:</strong> ${escapeHtml(reason)}<br/>` : ''}${kind === 'canceled' ? 'The seats are free again.' : `<strong>${released && kind === 'partial_refund' ? 'Released' : 'Refunded so far'}:</strong> ${money(totalRefunded)} of ${money(b.total_amount)}${cash && totalRefunded > 0 ? ' (hand this back in cash)' : ''}`}</p>`),
       key: `staff-${key}`
     })
   );
