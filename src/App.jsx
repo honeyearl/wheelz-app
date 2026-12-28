@@ -1068,8 +1068,9 @@ function WheelzBookingWidget({
     setConfirmedBookingId(finalizedBooking.id);
     setPaymentSession(null);
     setReplaces(null);
-    setPromo(null);
-    setPromoInput('');
+    setApplied(null);
+    setCodeInput('');
+    setCodeError('');
     setStep('confirmed');
   };
 
