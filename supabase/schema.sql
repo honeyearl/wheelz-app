@@ -407,4 +407,10 @@ alter table public.bookings add column if not exists refunded_at   timestamptz; 
 alter table public.bookings add column if not exists card_received numeric(10,2);  -- what Stripe really took; less than total_amount = a deposit hold was released
 create index if not exists bookings_paid_at_idx on public.bookings (paid_at);
 
+-- ----------------------------------------------------------------------------
+-- Late returns
+-- ----------------------------------------------------------------------------
+alter table public.bookings add column if not exists late    jsonb;        -- { minutes, billed, rate, charge, tax1, tax2, total, deposit, card, cash, intentId, by }
+alter table public.bookings add column if not exists late_at timestamptz;  -- when the late charge was applied
+
 notify pgrst, 'reload schema';
