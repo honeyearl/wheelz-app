@@ -3,10 +3,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
+import { formVersion } from '../shared/agreements.js';
 
+// The version in each file name comes from shared/agreements.js, so the PDF always matches the text shown on screen
 export const FORMS = {
-  agreement: { version: 'v1.5', file: (lang) => `WHEELZ-Agreement-${lang.toUpperCase()}-v1.5.pdf`, signatures: ['rider_signature'] },
-  second_rider: { version: 'v1.1', file: (lang) => `WHEELZ-SecondRider-${lang.toUpperCase()}-v1.1.pdf`, signatures: ['sr_signature', 'guardian_signature'] }
+  agreement: { file: (lang) => `WHEELZ-Agreement-${lang.toUpperCase()}-${formVersion('agreement', lang)}.pdf`, signatures: ['rider_signature'] },
+  second_rider: { file: (lang) => `WHEELZ-SecondRider-${lang.toUpperCase()}-${formVersion('second_rider', lang)}.pdf`, signatures: ['sr_signature', 'guardian_signature'] }
 };
 
 /** Printed in the "WHEELZ phone" box of every agreement. */

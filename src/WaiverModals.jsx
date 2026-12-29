@@ -4,7 +4,7 @@
 // ============================================================================
 import React, { useEffect, useRef, useState } from 'react';
 import { WAIVER_COPY } from '../shared/waiver.js';
-import { AGREEMENTS, formOf, agreementVersion } from '../shared/agreements.js';
+import { AGREEMENTS, formOf, formVersion, agreementVersion } from '../shared/agreements.js';
 import { ageOn, ADULT_AGE } from '../shared/age.js';
 import { fetchWaiverBooking, submitWaiver } from './api.js';
 
@@ -181,7 +181,7 @@ export function WaiverSignModal({ bookingId, token, lang = 'en', onClose, onSign
 
   return (
     <ModalShell
-      eyebrow={`${x.field.bookingNo} ${bookingId} • ${lang.toUpperCase()} ${form.version}`}
+      eyebrow={`${x.field.bookingNo} ${bookingId} • ${lang.toUpperCase()} ${formVersion(kind, lang)}`}
       title={booking ? copy.title : w.title}
       subtitle={booking ? `${booking.title} • ${booking.scheduleSummary}` : w.subtitle}
       onClose={onClose}
@@ -582,7 +582,7 @@ function WaiverForm({ kind, copy, booking, token, lang, defaultName, onCancel, o
       {minor && <SignaturePad label={f.guardianSignature} clearLabel={w.clearSig} padRef={guardianRef} signed={hasGuardianSignature} onChange={setHasGuardianSignature} />}
 
       <div className="p-3 rounded-xl bg-[#F3F8E6] border border-[#D9E8B0] text-[11px] text-[#3D3D40] font-mono">
-        Version {agreementVersion(kind)} • {lang.toUpperCase()} • Booking {booking.id} • time, IP and device are recorded on submit
+        Version {agreementVersion(kind, lang)} • {lang.toUpperCase()} • Booking {booking.id} • time, IP and device are recorded on submit
       </div>
 
       {errorMsg && <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-bold text-[#D9251C]">{errorMsg}</div>}

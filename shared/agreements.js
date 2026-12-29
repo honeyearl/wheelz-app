@@ -244,6 +244,7 @@ export const AGREEMENTS = {
       "accept": "I accept this form in full"
     },
     "es": {
+      "version": "v1.2",
       "title": "Formulario de Segundo Participante (asiento auxiliar)",
       "note": "Anejo al Acuerdo de alquiler y recorridos en scooter eléctrico. Lea y firme antes de practicar. Requerido para cada segundo participante.",
       "blocks": [
@@ -311,7 +312,9 @@ export const AGREEMENTS = {
 
 /** 'agreement' for the person riding the scooter, 'second_rider' for the person on the jump seat. */
 export const formOf = (kind) => (kind === 'second_rider' ? 'second_rider' : 'agreement');
-export const agreementVersion = (kind) => `wheelz-${formOf(kind).replace('_', '-')}-${AGREEMENTS[formOf(kind)].version}`;
+/** Version of the form in a language. A language carries its own version when its PDF was reissued alone. */
+export const formVersion = (kind, lang = 'en') => AGREEMENTS[formOf(kind)][lang === 'es' ? 'es' : 'en'].version || AGREEMENTS[formOf(kind)].version;
+export const agreementVersion = (kind, lang = 'en') => `wheelz-${formOf(kind).replace('_', '-')}-${formVersion(kind, lang)}`;
 
 /** Plain-text snapshot of the terms the signer agreed to (stored with each signed form). */
 export function agreementText(kind, lang = 'en') {
