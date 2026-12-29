@@ -182,13 +182,10 @@ export async function POST(request) {
     return fail('Could not save your waiver. Please try again.', 500);
   }
 
-  // 4. Notify the guest + operator. A failed email never loses the signed waiver.
+  // 4. Once the whole group has signed, email the guest + operator. A failed email never loses the signed waiver.
   const now = second ? { riders: already.riders, seconds: [...already.seconds, waiver] } : { riders: [...already.riders, waiver], seconds: already.seconds };
   try {
-    await sendWaiverEmails({
-      booking, waiver, signedCount: now.riders.length, secondCount: now.seconds.length,
-      signaturePng: signature.buffer, pdf: pdfPath ? pdf : null, origin: siteOrigin(request)
-    });
+    await sendWaiverEmails({ booking, riders: now.riders, seconds: now.seconds, fresh: pdfPath ? { id: waiver.id, pdf } : null, origin: siteOrigin(request) });
   } catch (err) {
     console.error('Waiver email error:', err);
   }

@@ -1,9 +1,12 @@
 import QRCode from 'qrcode';
 import { resend } from './clients.js';
 import { alertsFor, deciders, replyEmails } from './operators.js';
+import { emailSettings } from './emailSettings.js';
+import { guestOn, wants } from '../shared/emails.js';
+import { WAIVER_BUCKET } from './waivers.js';
+import { supabase } from './clients.js';
 import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from './links.js';
 import { feeLabel } from '../shared/pricing.js';
-import { describeDevice } from './visitor.js';
 import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT } from './logo.js';
 
 const escapeHtml = (v) =>
@@ -43,12 +46,20 @@ export async function send({ to, subject, html, attachments, replyTo, key, heade
   if (error) throw new Error(`Resend error: ${error.message}`);
 }
 
-/** Alerts the Wheelz team and, separately, each operator serving the booking. */
-async function alertStaff(b, { subject, html, key }) {
-  const { wheelz, byOperator } = await alertsFor(b.operator_codes);
-  const groups = [[wheelz, key], ...Object.entries(byOperator).map(([code, emails]) => [emails.filter((e) => !wheelz.includes(e)), `${key}-${code}`])];
+/** Alerts the Wheelz team and, separately, each operator serving the booking. `alert` is the kind each person can switch off (shared/emails.js). */
+async function alertStaff(b, { subject, html, key, alert, settings }) {
+  const [{ wheelz, byOperator }, saved] = await Promise.all([alertsFor(b.operator_codes), settings || emailSettings()]);
+  const locked = replyEmails(); // OPERATOR_ALERT_EMAIL always gets alerts
+  const keep = (e) => locked.includes(e) || wants(saved, e, alert);
+  const groups = [[wheelz.filter(keep), key], ...Object.entries(byOperator).map(([code, emails]) => [emails.filter((e) => !wheelz.includes(e) && keep(e)), `${key}-${code}`])];
   await Promise.all(groups.filter(([to]) => to.length).map(([to, k]) => send({ to, subject, html, key: k })));
 }
+
+/** The people who decide on a request, minus those who switched request emails off. */
+const requestDeciders = async (operatorCode) => {
+  const saved = await emailSettings();
+  return deciders(operatorCode, (email) => wants(saved, email, 'request'));
+};
 
 /** Tax lines, left out when the offering has taxes switched off. */
 const taxRows = (b) =>
@@ -127,7 +138,8 @@ export async function sendConfirmationEmails(booking, origin) {
     width: 480, margin: 1, color: { dark: '#3D3D40', light: '#FFFFFF' }
   });
 
-  const sends = [
+  const settings = await emailSettings();
+  const sends = !guestOn(settings, 'confirmation') ? [] : [
     send({
       to: booking.guest_email,
       replyTo: alertReplyTo(),
@@ -141,7 +153,8 @@ export async function sendConfirmationEmails(booking, origin) {
     alertStaff(booking, {
       subject: `New Wheelz booking: ${booking.id} — ${booking.guest_name} (${money(booking.total_amount)})`,
       html: operatorHtml(booking, origin),
-      key: `operator-${booking.id}`
+      key: `operator-${booking.id}`,
+      alert: 'booking', settings
     })
   );
   await Promise.all(sends);
@@ -149,50 +162,74 @@ export async function sendConfirmationEmails(booking, origin) {
 }
 
 // ---------------------------------------------------------------------------
-// 2) Waiver completed (copy to the booking's guest + operator alert)
+// 2) Waivers complete: one email per booking once every rider and second rider has signed
+//    (signed forms attached for the guest; staff get a link to the portal)
 // ---------------------------------------------------------------------------
-export async function sendWaiverEmails({ booking, waiver, signedCount, secondCount = 0, signaturePng, pdf = null, origin }) {
+const MAX_ATTACHED = 20 * 1024 * 1024; // stays well under the email size limit
+
+async function signedForms(waivers, fresh) {
+  const files = [];
+  let size = 0;
+  for (const w of waivers) {
+    if (!w.pdf_path) continue;
+    let content = fresh?.id === w.id ? fresh.pdf : null;
+    if (!content) {
+      const { data, error } = await supabase.storage.from(WAIVER_BUCKET).download(w.pdf_path);
+      if (error || !data) { console.error(`Signed form ${w.pdf_path} could not be read:`, error?.message); continue; }
+      content = Buffer.from(await data.arrayBuffer());
+    }
+    size += content.length;
+    if (size > MAX_ATTACHED) break;
+    const name = String(w.signer_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || w.id;
+    files.push({ id: w.id, filename: `WHEELZ-${w.kind === 'second_rider' ? 'Second-Rider-Form' : 'Agreement'}-${name}.pdf`, content, contentType: 'application/pdf' });
+  }
+  return files;
+}
+
+/** `riders` and `seconds` are every signed form on the booking; `fresh` = { id, pdf } for the one just signed. Sends nothing until the group is complete. */
+export async function sendWaiverEmails({ booking, riders, seconds = [], fresh = null, origin }) {
   if (!emailConfigured()) return false;
-  const second = waiver.kind === 'second_rider';
   const seats = booking.jump_seats || 0;
-  const progress = `${signedCount} of ${booking.quantity}`;
-  const seatProgress = seats ? `${secondCount} of ${seats}` : '';
-  const allDone = signedCount >= booking.quantity && secondCount >= seats;
-  const pdfFile = pdf ? [{ filename: `WHEELZ-${second ? 'Second-Rider-Form' : 'Agreement'}-${booking.id}.pdf`, content: pdf, contentType: 'application/pdf' }] : [];
-  const signedAt = new Date(waiver.created_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' });
+  if (riders.length < booking.quantity || seconds.length < seats) return false;
+  const settings = await emailSettings();
+  const all = [...riders, ...seconds];
+  const last = all.reduce((a, w) => (new Date(w.created_at) > new Date(a.created_at) ? w : a), all[0]);
+  const when = (w) => new Date(w.created_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' });
+  const line = (w, staff) => `<li><strong>${escapeHtml(w.signer_name)}</strong>${w.kind === 'second_rider' ? ' (second rider)' : ''}${staff && w.form?.under21 ? ' <strong style="color:#D9251C">(under 21)</strong>' : ''} • ${escapeHtml(when(w))}</li>`;
+  const about = `<strong>${escapeHtml(booking.id)}</strong> (${escapeHtml(booking.title)}, ${escapeHtml(booking.schedule_summary)})`;
 
-  const customer = send({
-    to: booking.guest_email,
-    replyTo: alertReplyTo(),
-    subject: `Waiver received: ${waiver.signer_name} (${booking.id})`,
-    html: wrap(`
-      <h2 style="color:#3D3D40">Signed waiver received</h2>
-      <p><strong>${escapeHtml(waiver.signer_name)}</strong> ${second ? 'signed the Wheelz second rider form' : 'signed the Wheelz safety waiver and uploaded a photo ID'} for booking
-         <strong>${escapeHtml(booking.id)}</strong> (${escapeHtml(booking.title)}, ${escapeHtml(booking.schedule_summary)}).</p>
-      <p>Riders signed: <strong>${progress}</strong>.${seats ? ` Second riders signed: <strong>${seatProgress}</strong>.` : ''}
-         ${allDone ? 'Your group is all set.' : `Riders still to sign can use this link: ${button(waiverLink(origin, booking), 'Complete ID & Waiver', '#F96015')}`}</p>
-      ${pdf ? '' : `<div style="background:#F6F6F6;border:1px solid #ECECEC;border-radius:12px;padding:14px 16px;font-size:12px;color:#636368;white-space:pre-line">${escapeHtml(waiver.terms_text)}</div>`}
-      <p style="font-size:12px;color:#636368">Signed ${escapeHtml(signedAt)} (Puerto Rico time)${waiver.user_agent ? ` on ${escapeHtml(describeDevice(waiver.user_agent))}` : ''} • Version ${escapeHtml(waiver.waiver_version)}</p>
-      <img src="cid:wheelz-signature" alt="Signature" width="270" style="border:1px solid #ECECEC;border-radius:8px"/>
-      <p style="font-size:12px;color:#636368">Keep this email as your copy of the signed waiver.</p>`),
-    attachments: [{ filename: 'signature.png', content: signaturePng, contentType: 'image/png', contentId: 'wheelz-signature' }, ...pdfFile],
-    key: `waiver-customer-${waiver.id}`
-  });
-
-  const sends = [customer];
+  const sends = [];
+  if (guestOn(settings, 'waiver')) {
+    const files = await signedForms(all, fresh);
+    const attached = new Set(files.map((f) => f.id));
+    // A form with no PDF still gets its full text in the email, once per version
+    const texts = [...new Map(all.filter((w) => !attached.has(w.id)).map((w) => [w.waiver_version, w.terms_text])).values()];
+    sends.push(send({
+      to: booking.guest_email,
+      replyTo: alertReplyTo(),
+      subject: `Waivers complete (${booking.id})`,
+      html: wrap(`
+        <h2 style="color:#3D3D40">Signed waivers received</h2>
+        <p>Everyone has signed for booking ${about}. Your group is all set.</p>
+        <ul>${all.map((w) => line(w, false)).join('')}</ul>
+        ${texts.map((t) => `<div style="background:#F6F6F6;border:1px solid #ECECEC;border-radius:12px;padding:14px 16px;font-size:12px;color:#636368;white-space:pre-line">${escapeHtml(t)}</div>`).join('')}
+        <p style="font-size:12px;color:#636368">Times are Puerto Rico time. Keep this email as your copy of the signed waivers.</p>`),
+      attachments: files.map(({ id, ...file }) => file),
+      key: `waivers-customer-${booking.id}-${last.id}`
+    }));
+  }
   sends.push(
-      alertStaff(booking, {
-        subject: `${allDone ? 'All waivers complete' : 'Waiver signed'}: ${booking.id} — ${waiver.signer_name} (${progress})`,
-        html: wrap(`
-          <h3>${second ? 'Second rider form' : 'Waiver + ID'} received for ${escapeHtml(booking.id)}</h3>
-          <p><strong>${second ? 'Second rider' : 'Rider'}:</strong> ${escapeHtml(waiver.signer_name)}${waiver.form?.under21 ? ' <strong style="color:#D9251C">(under 21)</strong>' : ''}<br/>
-             <strong>Booking:</strong> ${escapeHtml(booking.guest_name)} • ${escapeHtml(booking.title)} • ${escapeHtml(booking.schedule_summary)}<br/>
-             <strong>Progress:</strong> ${progress} riders signed${seats ? `, ${seatProgress} second riders signed` : ''}</p>
-          <p>The ID photo is stored privately. View it in the portal:</p>
-          <p>${button(checkinLink(origin, booking.id), 'View ID & Waiver')}</p>`),
-        key: `waiver-operator-${waiver.id}`
-      })
-    );
+    alertStaff(booking, {
+      subject: `All waivers complete: ${booking.id} — ${booking.guest_name}`,
+      html: wrap(`
+        <h3>All waivers complete for ${escapeHtml(booking.id)}</h3>
+        <p><strong>Booking:</strong> ${escapeHtml(booking.guest_name)} • ${escapeHtml(booking.title)} • ${escapeHtml(booking.schedule_summary)}</p>
+        <ul>${all.map((w) => line(w, true)).join('')}</ul>
+        <p>${button(checkinLink(origin, booking.id), 'View ID & Waiver')}</p>`),
+      key: `waivers-operator-${booking.id}-${last.id}`,
+      alert: 'waiver', settings
+    })
+  );
   await Promise.all(sends);
   return true;
 }
@@ -203,7 +240,7 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, secondCou
 const changeList = (lines) => `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`;
 
 export async function sendChangeRequestEmail({ request, changes, origin }) {
-  const admins = await deciders(request.operator_code);
+  const admins = await requestDeciders(request.operator_code);
   if (!emailConfigured() || admins.length === 0) return false;
   await send({
     to: admins,
@@ -266,7 +303,7 @@ export async function sendPayoutStatement({ partner, payout, bookings }) {
 // Cash collected at the dock → customer receipt
 // ---------------------------------------------------------------------------
 export async function sendCashReceipt(b) {
-  if (!emailConfigured()) return false;
+  if (!emailConfigured() || !guestOn(await emailSettings(), 'cashReceipt')) return false;
   await send({
     to: b.guest_email,
     replyTo: alertReplyTo(),
@@ -345,7 +382,8 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
 
   const staffTitle = { canceled: 'Booking canceled', refunded: 'Booking refunded (canceled)', partial_refund: `${released ? 'Deposit released' : 'Partial refund'} ${money(refundAmount)}`, canceled_paid: 'Paid booking canceled' }[kind];
   const key = `${kind}-${b.id}-${Math.round(totalRefunded * 100)}`;
-  const sends = [
+  const settings = await emailSettings();
+  const sends = !guestOn(settings, 'cancellation') ? [] : [
     send({ to: b.guest_email, replyTo: alertReplyTo(), subject: customer.subject, html: wrap(customer.body), key: `customer-${key}` })
   ];
   sends.push(
@@ -354,7 +392,8 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
       html: wrap(`<h3>${escapeHtml(staffTitle)}: ${escapeHtml(b.id)}</h3>
         <p><strong>Guest:</strong> ${escapeHtml(b.guest_name)} (${escapeHtml(b.guest_email)}${b.guest_phone ? ` • ${escapeHtml(b.guest_phone)}` : ''})</p>${details}
         <p>${by ? `<strong>By:</strong> ${escapeHtml(by)}<br/>` : ''}${reason ? `<strong>Reason:</strong> ${escapeHtml(reason)}<br/>` : ''}${kind === 'canceled' ? 'The seats are free again.' : `<strong>${released && kind === 'partial_refund' ? 'Released' : 'Refunded so far'}:</strong> ${money(totalRefunded)} of ${money(b.total_amount)}${cash && totalRefunded > 0 ? ' (hand this back in cash)' : ''}`}</p>`),
-      key: `staff-${key}`
+      key: `staff-${key}`,
+      alert: 'cancellation', settings
     })
   );
   await Promise.all(sends);
@@ -365,7 +404,7 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
 // Operators asking an admin to cancel a paid booking
 // ---------------------------------------------------------------------------
 export async function sendCancelRequestEmail({ booking: b, operatorCode = null, origin }) {
-  const to = await deciders(operatorCode);
+  const to = await requestDeciders(operatorCode);
   if (!emailConfigured() || !to.length) return false;
   await send({
     to,

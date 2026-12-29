@@ -18,6 +18,7 @@ import LocationsPanel from './LocationsPanel.jsx';
 import ReturnPanel from './ReturnPanel.jsx';
 import ScannerModal from './ScannerModal.jsx';
 import TeamPanel from './TeamPanel.jsx';
+import EmailsPanel from './EmailsPanel.jsx';
 import TransferModal from './TransferModal.jsx';
 import CancelBookingModal from './CancelBookingModal.jsx';
 import { PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor } from './OfferingSettings.jsx';
@@ -2557,7 +2558,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   );
 }
 
-const EMPTY_PORTAL = { carts: [], codes: [], payouts: [], operators: [], fleet: [], locations: [], team: null, reminders: null };
+const EMPTY_PORTAL = { carts: [], codes: [], payouts: [], operators: [], fleet: [], locations: [], team: null, emails: null, reminders: null };
 
 export default function WheelzApp() {
   const [config, setConfig] = useState(() => {
@@ -3563,6 +3564,9 @@ export default function WheelzApp() {
                 onRemove={(email) => savePortal('removeMember', { email }, `${email} removed.`)}
                 onSaveOperator={(operator) => savePortal('saveOperator', { operator }, `${operator.name} saved.`)}
               />
+            )}
+            {operatorTab === 'team' && isAdmin && (
+              <EmailsPanel emails={portal.emails} team={portal.team} busy={Boolean(portalBusy)} onSave={(emails) => savePortal('saveEmails', { emails }, 'Emails saved.')} />
             )}
 
             {operatorTab === 'codes' && isAdmin && (

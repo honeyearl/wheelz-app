@@ -6,6 +6,7 @@
 // Roles are explained in server/operators.js. Anyone with user.operatorCode set must only ever
 // receive that operator's data: every query here goes through onlyMine() or filters by operatorCode.
 import { supabase, resend } from '../server/clients.js';
+import { emailSettings, emailActions } from '../server/emailSettings.js';
 import { accessFor, operatorFromRequest, createOperatorSignInLink, isMissingTable, runs, loadTeam, teamActions } from '../server/operators.js';
 import { getCatalog, publishCatalog, getLocations, locationActions, owns } from '../server/catalog.js';
 import { waiversForBookings } from '../server/waivers.js';
@@ -155,7 +156,7 @@ async function loadExtras(user, bookings) {
       needsUpdate = true;
       return empty;
     });
-  const [carts, fleet, codes, operators, returns, locations, team, cron] = await Promise.all([
+  const [carts, fleet, codes, operators, returns, locations, team, cron, emails] = await Promise.all([
     runs(user) ? safe(openCarts({ operatorCode: user.operatorCode })) : [],
     safe(loadFleet(user.operatorCode)),
     isAdmin ? safe(loadCodes(), { codes: [], payouts: [] }) : { codes: [], payouts: [] },
@@ -163,10 +164,11 @@ async function loadExtras(user, bookings) {
     safe(returnsFor(bookings.filter((b) => b.returned_at).map((b) => b.id))),
     getLocations(),
     runs(user) ? loadTeam(user) : null,
-    isAdmin ? supabase.from('catalog').select('updated_at, updated_by').eq('id', 'cron').maybeSingle() : { data: null }
+    isAdmin ? supabase.from('catalog').select('updated_at, updated_by').eq('id', 'cron').maybeSingle() : { data: null },
+    isAdmin ? emailSettings() : null
   ]);
   return {
-    carts: carts.map(mapCart), fleet, ...codes, returns, team,
+    carts: carts.map(mapCart), fleet, ...codes, returns, team, emails,
     locations: isAdmin ? locations : locations.map(({ operatorCode, ...l }) => l),
     operators: isAdmin ? operators : operators.map(({ code, name }) => ({ code, name })),
     reminders: cron.data ? { at: cron.data.updated_at, note: cron.data.updated_by } : null,
@@ -367,7 +369,7 @@ Object.assign(ACTIONS, {
 });
 
 // Cancellations, scooters, returns, locations, team, codes, operators, payment check
-Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, locationActions, teamActions, transferActions, {
+Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, locationActions, teamActions, emailActions, transferActions, {
   async saveCode(user, body) {
     if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage codes.' };
     const result = await saveCode(user, body.code);
