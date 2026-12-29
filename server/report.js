@@ -3,7 +3,7 @@
 import { supabase } from './clients.js';
 import { runs } from './operators.js';
 import { getCatalog } from './catalog.js';
-import { splits, cardFacts } from './split.js';
+import { splits, cardFacts, lateFees } from './split.js';
 import { todayInPR } from './partners.js';
 import { periodAmounts, unearnedOn, eventDays, prDay, dayStart, dayEnd, rideEnd } from '../shared/report.js';
 
@@ -40,17 +40,25 @@ export async function runReport(user, body) {
   const mine = (q) => (user.operatorCode ? q.contains('operator_codes', [user.operatorCode]) : q);
   const moved = (column) => every(() => mine(supabase.from('bookings').select('*')).not('paid_at', 'is', null).gte(column, dayStart(from)).lte(column, dayEnd(to)));
 
-  const [paid, settled, refunded, due, ahead] = await Promise.all([
+  const [paid, settled, refunded, late, lateCash, due, ahead] = await Promise.all([
     moved('paid_at'),
     moved('deposit_returned_at'),
     moved('refunded_at').catch((e) => {
       if (isMissingColumn(e)) return null; // before the SQL is run: refunds fall on the payment day
       throw e;
     }),
+    moved('late_at').catch((e) => {
+      if (isMissingColumn(e)) return []; // before the SQL is run: there are no late charges
+      throw e;
+    }),
+    moved('late->>cashAt').catch((e) => {
+      console.warn('Late charges paid in cash on a later day were not looked up:', e.message);
+      return [];
+    }),
     every(() => mine(supabase.from('bookings').select('id, total_amount')).eq('payment_status', 'cash_due').gte('created_at', dayStart(from)).lte('created_at', dayEnd(to))),
     every(() => mine(supabase.from('bookings').select('*')).not('paid_at', 'is', null).lte('paid_at', dayEnd(asOf)).or(`booking_date.gt.${asOf},dropoff_date.gt.${asOf},leg2_date.gt.${asOf}`))
   ]);
-  const all = [...new Map([...paid, ...settled, ...(refunded || [])].map((b) => [b.id, b])).values()];
+  const all = [...new Map([...paid, ...settled, ...(refunded || []), ...late, ...lateCash].map((b) => [b.id, b])).values()];
   await cardFacts(all);
 
   const period = { from, to, asOf };
@@ -59,6 +67,10 @@ export async function runReport(user, body) {
     .filter((x) => x.p)
     .sort((x, y) => (prDay(x.b.paid_at) + x.b.id < prDay(y.b.paid_at) + y.b.id ? -1 : 1));
   const paidNow = lines.filter((x) => x.p.inPaid).map((x) => x.b);
+  // Late charges collected in the period, with the card fee of the ones charged to a card
+  const lateNow = lines.filter((x) => x.p.lateCharge > 0).map((x) => ({ b: x.b, charge: x.p.lateCharge, card: x.p.lateCard > 0 }));
+  const lateFee = isAdmin ? await lateFees(lateNow) : new Map();
+  const feeOf = (b) => lateFee.get(b.id) || 0;
 
   // The same money, day by day
   const byDay = new Map();
@@ -81,8 +93,8 @@ export async function runReport(user, body) {
     refundDates: refunded !== null,
     unearnedBalance: r2(ahead.reduce((s, b) => s + unearnedOn(b, asOf), 0)),
     cashDue: { count: due.length, total: r2(due.reduce((s, b) => s + Number(b.total_amount || 0), 0)) },
-    pending: isAdmin ? paidNow.filter((b) => b.payment_intent_id && b.stripe_fee == null).length : 0, // fees not known yet, open holds included
-    split: isAdmin ? await splits(paidNow, (await getCatalog()).offerings) : [],
+    pending: isAdmin ? paidNow.filter((b) => b.payment_intent_id && b.stripe_fee == null).length + lateNow.filter((x) => x.card && !lateFee.has(x.b.id)).length : 0, // fees not known yet, open holds included
+    split: isAdmin ? await splits(paidNow, (await getCatalog()).offerings, lateNow.map((x) => ({ ...x, fee: feeOf(x.b) }))) : [],
     days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
     rows: lines.map(({ b, p }) => ({
       id: b.id,
@@ -99,7 +111,7 @@ export async function runReport(user, body) {
       method: b.payment_method || 'card',
       ...p,
       total: Number(b.total_amount),
-      stripeFee: isAdmin ? (p.inPaid ? Number(b.stripe_fee || 0) : 0) : null,
+      stripeFee: isAdmin ? r2((p.inPaid ? Number(b.stripe_fee || 0) : 0) + (p.lateCard > 0 ? feeOf(b) : 0)) : null,
       commission: isAdmin ? (p.inPaid ? Number(b.commission_amount || 0) : 0) : null,
       discount: p.inPaid ? Number(b.discount_amount || 0) : 0,
       jumpSeat: p.inPaid ? Number(b.jump_seat_total || 0) : 0,

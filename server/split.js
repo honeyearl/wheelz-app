@@ -49,8 +49,29 @@ export async function cardFacts(rows) {
   }
 }
 
-/** One line per operator with a share, for the bookings given (a report period). */
-export async function splits(rows, offerings) {
+/** Stripe's fee on each late charge that went to a card (its own payment), as Map(booking id → fee). `list` is [{ b, card }]. */
+export async function lateFees(list) {
+  const fees = new Map();
+  const todo = list.filter((x) => x.card && x.b.late?.intentId).slice(0, 100);
+  for (let i = 0; i < todo.length; i += 10) {
+    await Promise.all(todo.slice(i, i + 10).map(async ({ b }) => {
+      try {
+        const intent = await stripe.paymentIntents.retrieve(b.late.intentId, { expand: ['latest_charge.balance_transaction'] });
+        const cents = intent.latest_charge?.balance_transaction?.fee;
+        if (Number.isFinite(cents)) fees.set(b.id, cents / 100);
+      } catch (err) {
+        console.warn(`Late charge card lookup failed for ${b.id}:`, err.message);
+      }
+    }));
+  }
+  return fees;
+}
+
+/**
+ * One line per operator with a share, for the bookings given (a report period).
+ * `late` is the late charges collected in the period, as [{ b, charge, fee }]: they count toward the operator's sales.
+ */
+export async function splits(rows, offerings, late = []) {
   const { data: ops, error } = await supabase.from('operators').select('code, name, share, fees_split').gt('share', 0).order('name', { ascending: true });
   if (error) {
     if (isMissingTable(error)) return [];
@@ -64,7 +85,12 @@ export async function splits(rows, offerings) {
   const mine = ops.map((op) => rows.filter((b) => b.paid_at && runBy(b) === op.code));
   await cardFacts(mine.flat());
   return ops.map((op, i) => {
-    const t = { bookings: 0, sales: 0, cardFees: 0, fees: 0, unknown: 0 };
+    const t = { bookings: 0, sales: 0, cardFees: 0, fees: 0, unknown: 0, late: 0 };
+    for (const x of late) {
+      if (runBy(x.b) !== op.code) continue;
+      t.late += x.charge;
+      t.cardFees += x.fee || 0;
+    }
     for (const b of mine[i]) {
       const kept = b.payment_status === 'refunded' ? { price: 0, fees: 0 } : amounts(b);
       const share = b.payment_status === 'paid' ? 1 - rideRefundShare(b, Number(b.amount_refunded || 0)) : 1;
@@ -74,11 +100,11 @@ export async function splits(rows, offerings) {
       t.cardFees += Number(b.stripe_fee || 0);
       if (b.payment_intent_id && b.stripe_fee == null) t.unknown += 1;
     }
-    const pool = r2(t.sales - t.cardFees + (op.fees_split ? t.fees : 0));
+    const pool = r2(t.sales + t.late - t.cardFees + (op.fees_split ? t.fees : 0));
     const theirs = r2((pool * Number(op.share)) / 100);
     return {
       code: op.code, name: op.name, share: Number(op.share), feesSplit: op.fees_split, bookings: t.bookings,
-      sales: r2(t.sales), cardFees: r2(t.cardFees), fees: r2(t.fees), pool, theirs, ours: r2(pool - theirs + (op.fees_split ? 0 : t.fees)), unknown: t.unknown
+      sales: r2(t.sales), late: r2(t.late), cardFees: r2(t.cardFees), fees: r2(t.fees), pool, theirs, ours: r2(pool - theirs + (op.fees_split ? 0 : t.fees)), unknown: t.unknown
     };
   });
 }
