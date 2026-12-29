@@ -143,7 +143,7 @@ const I18N = {
     heroSubtitle:
       'Guided electric scooter tours departing daily, or ride at your own pace with an hourly or multi-day scooter rental.',
     howLong: 'How long?',
-    hoursOpt: (h) => `${h} hours`,
+    hoursOpt: (h) => (h === 1 ? '1 hour' : `${h} hours`),
     customOpt: 'Custom',
     perDay: '/extra day',
     returnBy: 'Return by',
@@ -213,7 +213,7 @@ const I18N = {
     heroSubtitle:
       'Tours guiados en scooter eléctrico con salidas diarias, o alquila un scooter por hora o varios días.',
     howLong: '¿Cuánto tiempo?',
-    hoursOpt: (h) => `${h} horas`,
+    hoursOpt: (h) => (h === 1 ? '1 hora' : `${h} horas`),
     customOpt: 'Otro',
     perDay: '/día adicional',
     returnBy: 'Devolver antes de',
@@ -702,7 +702,7 @@ function WheelzBookingWidget({
   const [hoursPick, setHoursPick] = useState(() => {
     if (!savedRental) return 2;
     const h = (wallMs(resume.dropoffDate, resume.dropoffTime) - wallMs(resume.date, resume.time)) / 3600000;
-    return [2, 4, 24].includes(h) ? h : 0;
+    return [1, 2, 4, 24].includes(h) ? h : 0;
   }); // 0 = custom return
   const [pickup, setPickup] = useState(() => (savedRental ? { date: resume.date, time: resume.time } : nextPickup(2)));
   const [customReturn, setCustomReturn] = useState(() => (savedRental ? { date: resume.dropoffDate, time: resume.dropoffTime } : null));
@@ -785,9 +785,9 @@ function WheelzBookingWidget({
   const openTimes = (tourId, date) => timesFor(tourById(tourId)).filter((time) => ahead(date, time));
   const daySpots = (tourId, date) => openTimes(tourId, date).reduce((sum, time) => sum + getTourSlotRemaining(tourId, date, time), 0);
 
-  // Rentals: 2, 4 or 24 hours set the return automatically; custom lets the guest pick it
+  // Rentals: 1, 2, 4 or 24 hours set the return automatically; custom lets the guest pick it
   const rates = selectedOffering?.type === 'duration_rental' ? rentalRates(selectedOffering) : null;
-  const durations = rates?.packages.length ? [...rates.packages.map((p) => p.hours), 24] : rates && !rates.hourly.on ? [24] : [2, 4, 24];
+  const durations = rates?.packages.length ? [...rates.packages.map((p) => p.hours), 24] : rates && !rates.hourly.on ? [24] : [1, 2, 4, 24];
   const hours = hoursPick && !durations.includes(hoursPick) ? durations[0] : hoursPick;
   // Under "Custom": the rate that the fixed choices do not show
   const customHint = !rates ? '' : !rates.packages.length && rates.hourly.on ? rentalHeadline(selectedOffering) : rates.extraDay.on ? `+$${rates.extraDay.rate}${t.perDay}` : '';
@@ -1407,7 +1407,7 @@ function WheelzBookingWidget({
               )}
               <div>
                 <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#636368] mb-2.5">02 • {t.howLong}</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className={`grid grid-cols-2 ${durations.length > 3 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2.5`}>
                   {[...durations, 0].map((h) => (
                     <button
                       key={h}
@@ -2367,8 +2367,8 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   };
   const [filter, setFilter] = useState(null); // null = automatic (today if there is anything today)
   const [query, setQuery] = useState('');
-  const [issue, setIssue] = useState(null); // 'cash' | 'waivers': a tile was clicked, so the list shows the bookings behind its number
-  useEffect(() => setIssue(null), [view, day, filter, query]);
+  const [issue, setIssue] = useState(null); // { key: 'cash' | 'waivers', at }: a tile was clicked, so the list shows the bookings behind its number
+  const at = `${view}|${day}|${filter}|${query}`; // changing the view, date, filter or search drops the tile choice
 
   const isToday = (b) => bookingDateKey(b) === todayKey;
   const isPast = (b) => bookingDateKey(b) && bookingDateKey(b) < todayKey;
@@ -2408,7 +2408,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   const guests = scope.reduce((s, b) => s + qty(b), 0);
   const riders = open.reduce((s, b) => s + qty(b), 0);
   const unsigned = riders - open.reduce((s, b) => s + signedOf(b), 0);
-  const focus = issue && !q && owing[issue].length > 0 ? issue : null;
+  const focus = issue?.at === at && !q && owing[issue.key].length > 0 ? issue.key : null;
   const tiles = [
     { label: 'Bookings', value: scope.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
     { key: 'cash', label: 'Cash due', value: money(owing.cash.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), sub: `${owing.cash.length} ${owing.cash.length === 1 ? 'booking' : 'bookings'} to collect` },
@@ -2451,7 +2451,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
           return (
             <Tile
               key={label}
-              {...(due ? { type: 'button', onClick: () => setIssue(focus === key ? null : key), 'aria-pressed': focus === key } : {})}
+              {...(due ? { type: 'button', onClick: () => setIssue(focus === key ? null : { key, at }), 'aria-pressed': focus === key } : {})}
               className={`text-left bg-white p-4 sm:p-5 rounded-2xl border ${key ? '' : 'col-span-2 sm:col-span-1'} ${focus === key ? 'border-[#FEC008] ring-1 ring-[#FEC008]' : 'border-[#ECECEC]'} ${due ? 'cursor-pointer hover:border-[#FEC008]' : ''}`}
             >
               <div className="text-[11px] font-medium uppercase tracking-wider text-[#636368]">{label}</div>
