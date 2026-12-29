@@ -159,7 +159,7 @@ export async function POST(request) {
       created_at: signedAt.toISOString(),
       kind,
       signer_name: legalName,
-      waiver_version: agreementVersion(kind),
+      waiver_version: agreementVersion(kind, lang),
       lang,
       terms_text: agreementText(kind, lang),
       form: {
