@@ -106,23 +106,17 @@ export function buildQuote(input, offerings, promo = null) {
       throw new BookingError('This experience cannot be booked online yet');
   }
 
-  // The jump seat is part of the ride price: discounted by codes and taxed like it
+  // The jump seat is part of the ride price: discounted by codes, taxed like it, and partners earn commission on it
   const rideSubtotal = round2(baseSubtotal);
   const jumpSeatAmount = jumpSeatTotal(offering, jumpSeats);
   baseSubtotal = round2(rideSubtotal + jumpSeatAmount);
   let discountAmount = 0;
-  let discountKind = '';
   if (promo) {
-    const { amount, error, kind } = promoDiscount(promo, { offeringId: offering.id, subtotal: baseSubtotal, quantity, rental });
+    const { amount, error } = promoDiscount(promo, { offeringId: offering.id, subtotal: baseSubtotal, quantity, rental });
     if (error) throw new BookingError(error);
     discountAmount = amount;
-    discountKind = kind;
     baseSubtotal = round2(baseSubtotal - amount); // taxes and commissions are on the discounted price
   }
-  // What the jump seat brings in after its share of the discount (partner commission is on the ride only).
-  // Percent and fixed codes are spread over ride + jump seat; a per-hour code only touches the ride.
-  const spread = ['percent', 'amount'].includes(discountKind) && rideSubtotal + jumpSeatAmount > 0;
-  const jumpSeatNet = round2(spread ? jumpSeatAmount * (baseSubtotal / (rideSubtotal + jumpSeatAmount)) : jumpSeatAmount - Math.max(0, discountAmount - rideSubtotal));
   const taxable = offering.taxable !== false;
   const tax1Amount = taxable ? round2((baseSubtotal * TAXES.tax1.ratePercent) / 100) : 0;
   const tax2Amount = taxable ? round2((baseSubtotal * TAXES.tax2.ratePercent) / 100) : 0;
@@ -143,7 +137,6 @@ export function buildQuote(input, offerings, promo = null) {
     baseSubtotal,
     jumpSeats,
     jumpSeatAmount,
-    jumpSeatNet,
     discountAmount,
     tax1Amount,
     tax2Amount,
