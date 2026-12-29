@@ -2358,7 +2358,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
 
 function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, canRun, checkinId, liveStatus, busyKey, totalRevenue, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
   const todayKey = prDate();
-  const [view, setView] = useState('list'); // list | day | week
+  const [view, setView] = useState(checkinId ? 'list' : 'day'); // list | day | week. Opens on today's departures; a check-in link opens the list at that booking
   const [day, setDay] = useState(todayKey);
   const capacityFor = (offeringId, label) => {
     const o = offerings.find((x) => x.id === offeringId);
