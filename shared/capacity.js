@@ -25,6 +25,13 @@ export function usesOf(b, offerings) {
   return [tour(b.offering_id, b.booking_date, b.booking_time, o?.type === 'fixed_slot_activity' ? scootersFrom(o) : '')];
 }
 
+/** Where a booking's scooters leave from, by name: "Cataño", or "Cataño / Old San Juan" for a combo. '' when the experience has no location. */
+export function locationNames(b, offerings, locations) {
+  const find = (id) => offerings.find((o) => o.id === id);
+  const ids = b.leg1_date ? LEGS.map((id) => scootersFrom(find(id))) : [b.pickup || scootersFrom(find(b.offering_id))];
+  return [...new Set(ids.map((id) => locations.find((l) => l.id === id)?.name).filter(Boolean))].join(' / ');
+}
+
 /** Most units in use at the same moment between start and end. */
 function peak(uses, start, end, of = 'quantity') {
   const events = uses.filter((u) => u.start < end && u.end > start).flatMap((u) => [[Math.max(u.start, start), u[of] || 0], [u.end, -(u[of] || 0)]]);

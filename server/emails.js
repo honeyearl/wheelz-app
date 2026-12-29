@@ -7,6 +7,8 @@ import { WAIVER_BUCKET } from './waivers.js';
 import { supabase } from './clients.js';
 import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from './links.js';
 import { feeLabel } from '../shared/pricing.js';
+import { locationNames } from '../shared/capacity.js';
+import { getCatalog, getLocations } from './catalog.js';
 import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT } from './logo.js';
 
 const escapeHtml = (v) =>
@@ -53,6 +55,15 @@ async function alertStaff(b, { subject, html, key, alert, settings }) {
   await Promise.all(groups.filter(([to]) => to.length).map(([to, k]) => send({ to, subject, html, key: k })));
 }
 
+/** Adds `location` (the place's name) to a booking for its emails. Left empty when it has none or the lookup fails: the email still goes out. */
+async function withLocation(b) {
+  const location = await Promise.all([getCatalog(), getLocations()])
+    .then(([{ offerings }, locations]) => locationNames(b, offerings, locations))
+    .catch((e) => { console.error(`Location lookup failed for ${b.id}:`, e); return ''; });
+  return { ...b, location };
+}
+const locationLine = (b) => (b.location ? `<strong>Location:</strong> ${escapeHtml(b.location)}<br/>` : '');
+
 /** The people who decide on a request, minus those who switched request emails off. */
 const requestDeciders = async (operatorCode) => deciders(operatorCode, await emailSettings());
 
@@ -95,7 +106,7 @@ function customerHtml(b, origin) {
       ${button(waiverLink(origin, b), 'Complete ID & Waiver', '#F96015')}
     </div>
     <p><strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
-       <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
+       ${locationLine(b)}<strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
        <strong>Meeting point:</strong> ${escapeHtml(b.meeting_point)}<br/>
        <strong>Guests / units:</strong> ${escapeHtml(b.quantity)}</p>
     <h3>Receipt</h3>
@@ -115,7 +126,7 @@ function operatorHtml(b, origin) {
     <h3>${b.payment_status === 'cash_due' ? `New CASH booking (collect ${money(b.total_amount)} at check-in)` : 'New PAID booking'}: ${escapeHtml(b.id)}</h3>
     <p><strong>Guest:</strong> ${escapeHtml(b.guest_name)} (${escapeHtml(b.guest_email)}${b.guest_phone ? ` • ${escapeHtml(b.guest_phone)}` : ''})<br/>
        <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
-       <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
+       ${locationLine(b)}<strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
        <strong>Qty:</strong> ${escapeHtml(b.quantity)} • <strong>Channel:</strong> ${escapeHtml(b.affiliate_id)}<br/>
        <strong>Total:</strong> ${money(b.total_amount)} USD<br/>
        <strong>Payment:</strong> ${b.payment_intent_id ? `Card (Stripe ${escapeHtml(b.payment_intent_id)})` : 'Cash at check-in'}</p>
@@ -124,11 +135,12 @@ function operatorHtml(b, origin) {
 }
 
 /** Sends the customer receipt (with check-in QR) + operator alert. Returns false if email isn't configured. */
-export async function sendConfirmationEmails(booking, origin) {
+export async function sendConfirmationEmails(row, origin) {
   if (!emailConfigured()) {
-    console.warn('Resend not configured; skipping emails for', booking.id);
+    console.warn('Resend not configured; skipping emails for', row.id);
     return false;
   }
+  const booking = await withLocation(row);
   const qrPng = await QRCode.toBuffer(checkinLink(origin, booking.id), {
     width: 480, margin: 1, color: { dark: '#3D3D40', light: '#FFFFFF' }
   });
@@ -187,6 +199,7 @@ export async function sendWaiverEmails({ booking, riders, seconds = [], fresh = 
   const seats = booking.jump_seats || 0;
   if (riders.length < booking.quantity || seconds.length < seats) return false;
   const settings = await emailSettings();
+  const { location } = await withLocation(booking);
   const all = [...riders, ...seconds];
   const last = all.reduce((a, w) => (new Date(w.created_at) > new Date(a.created_at) ? w : a), all[0]);
   const when = (w) => new Date(w.created_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' });
@@ -218,7 +231,7 @@ export async function sendWaiverEmails({ booking, riders, seconds = [], fresh = 
       subject: `All waivers complete: ${booking.id} — ${booking.guest_name}`,
       html: wrap(`
         <h3>All waivers complete for ${escapeHtml(booking.id)}</h3>
-        <p><strong>Booking:</strong> ${escapeHtml(booking.guest_name)} • ${escapeHtml(booking.title)} • ${escapeHtml(booking.schedule_summary)}</p>
+        <p><strong>Booking:</strong> ${escapeHtml(booking.guest_name)} • ${escapeHtml(booking.title)} • ${escapeHtml(booking.schedule_summary)}${location ? `<br/><strong>Location:</strong> ${escapeHtml(location)}` : ''}</p>
         <ul>${all.map((w) => line(w, true)).join('')}</ul>
         <p>${button(checkinLink(origin, booking.id), 'View ID & Waiver')}</p>`),
       key: `waivers-operator-${booking.id}-${last.id}`,
@@ -327,13 +340,14 @@ export async function sendCashReceipt(b) {
 //         'canceled_paid' (paid booking canceled with part or none of the money returned)
 //   released: the money was a hold on the card that was let go, not a refund (server/holds.js)
 // ---------------------------------------------------------------------------
-export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '', reason = '', released = false }) {
+export async function sendCancellationEmails(row, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '', reason = '', released = false }) {
   if (!emailConfigured()) return false;
+  const b = await withLocation(row);
   const cash = b.payment_method === 'cash';
   const kept = Math.max(0, Number(b.total_amount) - totalRefunded);
   const details = `<p><strong>Booking:</strong> ${escapeHtml(b.id)}<br/>
        <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
-       <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
+       ${locationLine(b)}<strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
        <strong>Guests / units:</strong> ${escapeHtml(b.quantity)}</p>`;
   const cardNote = cash
     ? `<p style="font-size:13px;color:${BRAND.grey}">You paid in cash, so our team will return the money in person. Reply to this email to arrange it.</p>`
@@ -398,9 +412,10 @@ export async function sendCancellationEmails(b, { kind, refundAmount = 0, totalR
 // ---------------------------------------------------------------------------
 // Operators asking an admin to cancel a paid booking
 // ---------------------------------------------------------------------------
-export async function sendCancelRequestEmail({ booking: b, operatorCode = null, origin }) {
+export async function sendCancelRequestEmail({ booking, operatorCode = null, origin }) {
   const to = await requestDeciders(operatorCode);
   if (!emailConfigured() || !to.length) return false;
+  const b = await withLocation(booking);
   await send({
     to,
     replyTo: b.cancel_requested_by,
@@ -410,7 +425,7 @@ export async function sendCancelRequestEmail({ booking: b, operatorCode = null, 
          <strong>Reason:</strong> ${escapeHtml(b.cancel_request_note)}</p>
       <p><strong>Booking:</strong> ${escapeHtml(b.id)}, ${escapeHtml(b.guest_name)}<br/>
          <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
-         <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
+         ${locationLine(b)}<strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
          <strong>Paid:</strong> ${money(b.total_amount)} ${b.payment_method === 'cash' ? 'in cash' : 'by card'}</p>
       <p>${button(portalLink(origin, 'requests'), 'Review the request')}</p>`)
   });
