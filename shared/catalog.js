@@ -97,7 +97,7 @@ export const DEFAULT_OFFERINGS = [
 // Catalog validation (server uses this before saving; anything unknown is dropped)
 // ---------------------------------------------------------------------------
 export const JUMP_SEAT_TYPES = ['fixed_slot_activity', 'duration_rental'];
-export const JUMP_SEAT_PRICE = 25;
+export const JUMP_SEAT_PRICE = 10;
 export const OFFERING_TYPES = ['fixed_slot_activity', 'multi_leg_bundle', 'duration_rental', 'open_day_pass'];
 const TEXT_FIELDS = ['titleEn', 'titleEs', 'durationEn', 'durationEs', 'meetingPoint', 'highlightEn', 'highlightEs', 'badgeEn', 'badgeEs', 'tagPattern'];
 const NUMBER_FIELDS = ['pricePerGuest', 'maxCapacityPerSlot', 'firstHourRate', 'hourlyRate', 'firstDayRate', 'additionalDayRate', 'maxFleetCount'];

@@ -938,8 +938,9 @@ function WheelzBookingWidget({
     const discountAmount = promoResult.amount || 0;
     baseSubtotal = Number((baseSubtotal - discountAmount).toFixed(2));
 
-    const tax1Amount = Number(((baseSubtotal * t1Rate) / 100).toFixed(2));
-    const tax2Amount = Number(((baseSubtotal * t2Rate) / 100).toFixed(2));
+    // Rounded the way the server rounds, so the total shown is the total charged
+    const tax1Amount = Math.round(((baseSubtotal * t1Rate) / 100) * 100) / 100;
+    const tax2Amount = Math.round(((baseSubtotal * t2Rate) / 100) * 100) / 100;
     const taxAmount = Number((tax1Amount + tax2Amount).toFixed(2));
     const totalAmount = Number((baseSubtotal + taxAmount + nonRefundableFeeTotal + refundableTotal).toFixed(2));
 
