@@ -117,6 +117,104 @@ const num = (v) => {
 };
 const text = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 
+// ---------------------------------------------------------------------------
+// Listing fields: how an offering shows on the homepage and at its own address (/<slug>)
+// ---------------------------------------------------------------------------
+export const OFFERING_STATUSES = ['draft', 'waitlist', 'bookable', 'archived'];
+export const PRICING_MODELS = ['per_person', 'per_unit', 'per_group'];
+// Addresses the app already uses; an offering cannot take one of these as its slug
+export const RESERVED_SLUGS = ['plan', 'q', 'api', 'all', 'srpr', 'catano', 'loiza', 'old-san-juan', 'assets', 'forms'];
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const URL_RE = /^https:\/\/[^\s"'<>]{1,490}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const whole = (v, max) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 0 && n <= max ? n : 0;
+};
+const url = (v) => (URL_RE.test(String(v || '').trim()) ? String(v).trim() : '');
+
+export const slugify = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
+/** Offerings saved before statuses existed are on sale */
+export const statusOf = (o) => (OFFERING_STATUSES.includes(o?.status) ? o.status : 'bookable');
+/** Only these can be paid for; the server refuses the rest */
+export const isBookable = (o) => statusOf(o) === 'bookable';
+/** "rental" (a thing taken for a length of time) or "session" (a place at a set time) */
+export const kindOf = (o) => (o?.type === 'duration_rental' ? 'rental' : 'session');
+export const slugOf = (o) => (SLUG_RE.test(o?.slug || '') && o.slug.length <= 60 ? o.slug : slugify(o?.titleEn) || String(o?.id || ''));
+export const pricingModelOf = (o) => (PRICING_MODELS.includes(o?.pricingModel) ? o.pricingModel : kindOf(o) === 'rental' ? 'per_unit' : 'per_person');
+
+function listingFields(o) {
+  return {
+    slug: slugOf(o),
+    status: statusOf(o),
+    category: slugify(o.category).slice(0, 40),
+    sortOrder: whole(o.sortOrder, 9999),
+    featured: Boolean(o.featured),
+    descEn: text(o.descEn, 2000),
+    descEs: text(o.descEs, 2000),
+    heroImage: url(o.heroImage),
+    gallery: (Array.isArray(o.gallery) ? o.gallery : []).map(url).filter(Boolean).slice(0, 8),
+    pricingModel: pricingModelOf(o),
+    minAge: whole(o.minAge, 99),
+    maxWeightLb: whole(o.maxWeightLb, 1000),
+    restrictionsEn: text(o.restrictionsEn),
+    restrictionsEs: text(o.restrictionsEs),
+    mapUrl: url(o.mapUrl),
+    vendorName: text(o.vendorName, 80),
+    // Session schedule rules: weekdays it runs (0 = Sunday; empty = every day) and dates it does not
+    days: [...new Set((Array.isArray(o.days) ? o.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort(),
+    blackoutDates: [...new Set((Array.isArray(o.blackoutDates) ? o.blackoutDates : []).filter((d) => DATE_RE.test(d || '')))].sort().slice(0, 120),
+    waiverTemplate: slugify(o.waiverTemplate).slice(0, 40),
+    // "Back to your ship" rule: on/off and how many minutes before all-aboard the guest is back
+    shipRule: { on: Boolean(o.shipRule?.on), bufferMinutes: whole(o.shipRule?.bufferMinutes, 600) }
+  };
+}
+
+const basePriceOf = (o) => {
+  if (kindOf(o) !== 'rental') return { basePrice: num(o.pricePerGuest), priceUnit: pricingModelOf(o) === 'per_group' ? 'group' : 'person' };
+  if (o.packages?.length) return { basePrice: num(o.packages[0].price), priceUnit: `${o.packages[0].hours}h` };
+  return isOn(o, 'hourlyOn') ? { basePrice: num(o.hourlyRate), priceUnit: 'hour' } : { basePrice: num(o.firstDayRate), priceUnit: 'day' };
+};
+
+/** What the homepage may know: offerings on sale or taking a waitlist, without anything internal. */
+export function publicCards(offerings) {
+  const both = (en, es) => ({ en: en || '', es: es || en || '' });
+  return offerings
+    .filter((o) => o.mode !== 'track_only' && ['waitlist', 'bookable'].includes(statusOf(o)))
+    .map((o) => ({
+      slug: slugOf(o),
+      status: statusOf(o),
+      type: kindOf(o),
+      name: both(o.titleEn, o.titleEs),
+      shortDescription: both(o.highlightEn, o.highlightEs),
+      longDescription: both(o.descEn, o.descEs),
+      category: o.category || '',
+      sortOrder: o.sortOrder || 0,
+      featured: Boolean(o.featured),
+      heroImage: o.heroImage || '',
+      gallery: o.gallery || [],
+      pricingModel: pricingModelOf(o),
+      ...basePriceOf(o),
+      addOns: [
+        ...(o.fees || []).filter((f) => f.active).map((f) => ({ name: f.name, amount: f.amount, refundable: Boolean(f.refundable) })),
+        ...(o.jumpSeatOn ? [{ name: 'Jump seat', amount: num(o.jumpSeatPrice ?? JUMP_SEAT_PRICE), refundable: false }] : [])
+      ],
+      duration: both(o.durationEn, o.durationEs),
+      meetingPoint: o.meetingPoint || '',
+      mapUrl: o.mapUrl || '',
+      vendor: o.vendorName || '',
+      capacity: kindOf(o) === 'rental' ? o.maxFleetCount || 0 : o.maxCapacityPerSlot || 0,
+      times: o.type === 'fixed_slot_activity' ? timesFor(o) : [],
+      days: o.days || [],
+      blackoutDates: o.blackoutDates || [],
+      minAge: o.minAge || 0,
+      maxWeightLb: o.maxWeightLb || 0,
+      restrictions: both(o.restrictionsEn, o.restrictionsEs),
+      shipRule: { on: Boolean(o.shipRule?.on), bufferMinutes: o.shipRule?.bufferMinutes || 0 }
+    }))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.en.localeCompare(b.name.en));
+}
+
 // Validation errors are safe to show to the portal user
 const invalid = (message) => Object.assign(new Error(message), { expose: true });
 
@@ -125,6 +223,7 @@ export function sanitizeOfferings(input) {
   if (!Array.isArray(input) || input.length === 0) throw invalid('At least one offering is required');
   if (input.length > 50) throw invalid('Too many offerings');
   const seen = new Set();
+  const slugs = new Set();
   return input.map((o, i) => {
     const id = String(o?.id || '');
     if (!ID_RE.test(id)) throw invalid(`Offering #${i + 1} has an invalid id`);
@@ -175,6 +274,10 @@ export function sanitizeOfferings(input) {
       refundable: Boolean(f?.refundable),
       active: Boolean(f?.active)
     }));
+    Object.assign(clean, listingFields({ ...o, titleEn: clean.titleEn, id }));
+    if (RESERVED_SLUGS.includes(clean.slug)) throw invalid(`${clean.titleEn}: the address "${clean.slug}" is already used by the app. Choose another.`);
+    if (slugs.has(clean.slug)) throw invalid(`${clean.titleEn}: another offering already uses the address "${clean.slug}"`);
+    slugs.add(clean.slug);
     return clean;
   });
 }
@@ -218,6 +321,8 @@ export function describeCatalogChanges(before = [], after = []) {
     if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Wheelz'} → ${o.operatorCode || 'Wheelz'}`);
     if ((old.mode || 'own') !== (o.mode || 'own')) lines.push(`${o.titleEn}: ${OFFERING_MODES[old.mode || 'own']} → ${OFFERING_MODES[o.mode || 'own']}`);
     if ((old.rideNow || 0) !== (o.rideNow || 0)) lines.push(`${o.titleEn}: Ride now ${o.rideNow ? `${o.rideNow}h` : 'off'}`);
+    if (statusOf(old) !== statusOf(o)) lines.push(`${o.titleEn}: status ${statusOf(old)} → ${statusOf(o)}`);
+    if (slugOf(old) !== slugOf(o)) lines.push(`${o.titleEn}: address /${slugOf(old)} → /${slugOf(o)}`);
     if ((old.taxable !== false) !== (o.taxable !== false)) lines.push(`${o.titleEn}: taxes turned ${o.taxable !== false ? 'on' : 'off'}`);
     const feeKey = (f) => `${f.name}|${f.amount}|${f.refundable}|${f.active}`;
     const oldFees = (old.fees || []).map(feeKey).join(',');
