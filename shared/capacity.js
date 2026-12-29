@@ -27,9 +27,14 @@ export function usesOf(b, offerings) {
 
 /** Where a booking's scooters leave from, by name: "Cataño", or "Cataño / Old San Juan" for a combo. '' when the experience has no location. */
 export function locationNames(b, offerings, locations) {
+  return [...new Set(locationIds(b, offerings).map((id) => locations.find((l) => l.id === id)?.name).filter(Boolean))].join(' / ');
+}
+
+/** The location ids behind those names: both legs of a combo, the pickup place of a rental, the tour's own. */
+export function locationIds(b, offerings) {
   const find = (id) => offerings.find((o) => o.id === id);
   const ids = b.leg1_date ? LEGS.map((id) => scootersFrom(find(id))) : [b.pickup || scootersFrom(find(b.offering_id))];
-  return [...new Set(ids.map((id) => locations.find((l) => l.id === id)?.name).filter(Boolean))].join(' / ');
+  return [...new Set(ids.filter(Boolean))];
 }
 
 /** Most units in use at the same moment between start and end. */

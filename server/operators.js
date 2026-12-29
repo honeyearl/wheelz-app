@@ -87,9 +87,9 @@ export async function alertPeople() {
 }
 
 /** Who is emailed about a booking: { wheelz: [emails], byOperator: { code: [emails] } }, after each person's choices (Team tab, Emails). */
-export async function alertsFor(codes = [], alert, settings) {
+export async function alertsFor(codes = [], alert, settings, places = []) {
   const { people, activeCodes } = await alertPeople();
-  const yes = (p) => gets(settings, p, alert);
+  const yes = (p) => gets(settings, p, alert, places);
   const wheelz = people.filter((p) => p.wheelz && yes(p)).map((p) => p.email);
   const byOperator = Object.fromEntries(
     (codes || []).filter((c) => activeCodes.includes(c)).map((c) => [c, people.filter((p) => !p.wheelz && p.operatorCode === c && yes(p)).map((p) => p.email)])
@@ -98,9 +98,9 @@ export async function alertsFor(codes = [], alert, settings) {
 }
 
 /** Who decides on a staff request: that operator's operators, else the Wheelz admins. Each can switch these emails off. */
-export async function deciders(operatorCode = null, settings) {
+export async function deciders(operatorCode = null, settings, places = []) {
   const { people } = await alertPeople();
-  const yes = (p) => gets(settings, p, 'request');
+  const yes = (p) => gets(settings, p, 'request', places);
   const own = operatorCode ? people.filter((p) => p.operatorCode === operatorCode && yes(p)).map((p) => p.email) : [];
   return own.length ? own : people.filter((p) => p.wheelz && yes(p)).map((p) => p.email);
 }
