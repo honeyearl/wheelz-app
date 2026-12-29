@@ -123,7 +123,7 @@ export async function POST(request) {
       affiliate_id: affiliateId,
       partner_code: partner?.code || null,
       commission_percent: partner ? partner.commission_percent : null,
-      commission_amount: partner ? commissionFor(Math.round((quote.baseSubtotal - quote.jumpSeatAmount) * 100) / 100, partner.commission_percent) : null,
+      commission_amount: partner ? commissionFor(Math.round((quote.baseSubtotal - quote.jumpSeatNet) * 100) / 100, partner.commission_percent) : null,
       payment_intent_id: paymentIntent?.id || null,
       payment_method: payCash ? 'cash' : 'card',
       payment_status: payCash ? 'cash_due' : 'pending_payment',

@@ -925,17 +925,17 @@ function WheelzBookingWidget({
       subLine = scooterQuote?.breakdown || '';
     }
 
-    // Promo codes come off the experience price before taxes, exactly like on the server
+    // Jump seat add-on: part of the ride price (discounted by codes, taxed like it); same as the server
     const listSubtotal = baseSubtotal;
-    const promoResult = promo ? promoDiscount(promo, { offeringId: selectedOffering.id, subtotal: baseSubtotal, quantity, rental: scooterQuote?.price }) : {};
-    const discountAmount = promoResult.amount || 0;
-    baseSubtotal = Number((baseSubtotal - discountAmount).toFixed(2));
-
-    // Jump seat add-on: part of the ride price (taxed like it), not discounted; same as the server
     const jumpSeatMax = Math.max(0, Math.min(quantity, jumpSeatsFree));
     const jumpSeats = Math.min(jumpSeatPick, jumpSeatMax);
     const jumpSeatAmount = jumpSeatTotal(selectedOffering, jumpSeats);
     baseSubtotal = Number((baseSubtotal + jumpSeatAmount).toFixed(2));
+
+    // Promo codes come off the ride price before taxes, exactly like on the server
+    const promoResult = promo ? promoDiscount(promo, { offeringId: selectedOffering.id, subtotal: baseSubtotal, quantity, rental: scooterQuote?.price }) : {};
+    const discountAmount = promoResult.amount || 0;
+    baseSubtotal = Number((baseSubtotal - discountAmount).toFixed(2));
 
     const tax1Amount = Number(((baseSubtotal * t1Rate) / 100).toFixed(2));
     const tax2Amount = Number(((baseSubtotal * t2Rate) / 100).toFixed(2));
@@ -1607,16 +1607,16 @@ function WheelzBookingWidget({
                 <span>{t.baseSubtotal} ({selectionSummary.subLine})</span>
                 <span>{formatMoney(selectionSummary.listSubtotal)}</span>
               </div>
-              {selectionSummary.discountAmount > 0 && (
-                <div className="flex justify-between font-semibold text-[#4D6A10]">
-                  <span>{t.discount} {promo.code}</span>
-                  <span>−{formatMoney(selectionSummary.discountAmount)}</span>
-                </div>
-              )}
               {selectionSummary.jumpSeats > 0 && (
                 <div className="flex justify-between text-[#636368]">
                   <span>{t.jumpSeat} ({selectionSummary.jumpSeats} × ${selectedOffering.jumpSeatPrice})</span>
                   <span>{formatMoney(selectionSummary.jumpSeatAmount)}</span>
+                </div>
+              )}
+              {selectionSummary.discountAmount > 0 && (
+                <div className="flex justify-between font-semibold text-[#4D6A10]">
+                  <span>{t.discount} {promo.code}</span>
+                  <span>−{formatMoney(selectionSummary.discountAmount)}</span>
                 </div>
               )}
               {selectionSummary.tax1Amount > 0 && (
