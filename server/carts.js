@@ -5,6 +5,8 @@ import { stripe, supabase } from './clients.js';
 import { UNPAID } from './payments.js';
 import { todayInPR } from './partners.js';
 import { sendCartReminder, emailConfigured } from './emails.js';
+import { emailSettings } from './emailSettings.js';
+import { guestOn } from '../shared/emails.js';
 import { getLocations } from './catalog.js';
 
 const HOUR = 3600000;
@@ -76,6 +78,7 @@ export async function sendOffer(cart, percent, origin, by) {
 
 export async function sendCartReminders(origin) {
   if (!emailConfigured()) return { sent: 0, skipped: 'email is not set up' };
+  if (!guestOn(await emailSettings(), 'cartReminder')) return { sent: 0, skipped: 'switched off' };
   const address = await mailingAddress();
   if (!address) return { sent: 0, skipped: 'no mailing address' };
 

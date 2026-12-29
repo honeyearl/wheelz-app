@@ -72,15 +72,13 @@ export async function alertsFor(codes = []) {
   return { wheelz, byOperator };
 }
 
-/** Who decides on a staff request: that operator's people, else the admins. */
-export async function deciders(operatorCode = null) {
-  const on = (await teamRows()).filter((m) => m.alerts);
+/** Who decides on a staff request: that operator's people, else the admins. `keep(email)` drops team members who switched these emails off. */
+export async function deciders(operatorCode = null, keep = () => true) {
+  const on = (await teamRows()).filter((m) => m.alerts && keep(m.email));
   const own = operatorCode ? on.filter((m) => m.operator_code === operatorCode && m.role === 'operator').map((m) => m.email) : [];
   return own.length ? own : [...new Set([...adminEmails(), ...on.filter((m) => m.role === 'admin').map((m) => m.email)])];
 }
 
-// ---------------------------------------------------------------------------
-// Team tab
 // ---------------------------------------------------------------------------
 const mapMember = (m) => ({ email: m.email, role: m.role, operatorCode: m.operator_code || '', alerts: m.alerts });
 
