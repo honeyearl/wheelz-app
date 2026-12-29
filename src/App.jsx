@@ -6,23 +6,20 @@ import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js'
 import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, promoFor, describePromo, feesFor, feeLabel, moneyBack, jumpSeatTotal } from '../shared/pricing.js';
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
 import { scootersAt, unitsLeft, jumpSeatsLeft, usesOf } from '../shared/capacity.js';
-import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
+import { useOperatorSession, requestOperatorLink, signOutOperator } from './operatorAuth.js';
 import { fetchCatalog, fetchPortal, portalAction, checkCode, fetchCart } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
 import { captureSource, savedSource } from './source.js';
-import CodesPanel from './CodesPanel.jsx';
-import ReportsPanel from './ReportsPanel.jsx';
-import CartsPanel from './CartsPanel.jsx';
-import FleetPanel from './FleetPanel.jsx';
-import LocationsPanel from './LocationsPanel.jsx';
-import ReturnPanel from './ReturnPanel.jsx';
-import ScannerModal from './ScannerModal.jsx';
-import TeamPanel from './TeamPanel.jsx';
-import EmailsPanel from './EmailsPanel.jsx';
-import TransferModal from './TransferModal.jsx';
-import CancelBookingModal from './CancelBookingModal.jsx';
-import { PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor } from './OfferingSettings.jsx';
+import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween } from './Manifests.jsx';
+
+// The Operator Portal's screens are one file of their own, fetched when the portal opens instead of with the booking page.
+// Until it arrives, each of them draws nothing.
+const loadOperatorPanels = onDemand(() => import('./operatorPanels.js'));
+const Nothing = () => null;
+const NO_PANELS = Object.fromEntries(
+  ['CodesPanel', 'ReportsPanel', 'CartsPanel', 'FleetPanel', 'LocationsPanel', 'ReturnPanel', 'ScannerModal', 'TeamPanel', 'EmailsPanel', 'TransferModal', 'CancelBookingModal', 'PlaceSettings', 'RentalRatesEditor', 'ServiceSettings', 'TimesEditor'].map((name) => [name, Nothing])
+);
 
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
 
@@ -2037,7 +2034,7 @@ function MultiFeeEditor({ fees = [], onChangeFees }) {
 // ============================================================================
 // OPERATOR SIGN-IN (one-time email link, allow-listed on the server)
 // ============================================================================
-function OperatorSignIn({ notice }) {
+function OperatorSignIn({ notice, available = true }) {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('idle'); // idle | sending | sent | error
   const [message, setMessage] = useState(notice || '');
@@ -2065,7 +2062,7 @@ function OperatorSignIn({ notice }) {
         <h2 className="font-display text-2xl font-bold text-[#3D3D40]">Operator sign-in</h2>
       </div>
 
-      {!supabaseBrowser ? (
+      {!available ? (
         <div className="p-3 rounded-xl bg-[#FDEDEB] border-2 border-[#F96015] text-xs font-bold text-[#D9251C]">
           Sign-in is not configured (missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY).
         </div>
@@ -2614,7 +2611,12 @@ export default function WheelzApp() {
   const [operatorMode, setOperatorMode] = useState(
     () => new URLSearchParams(window.location.search).get('operator') === '1'
   );
-  const { session: operatorSession, linkError } = useOperatorSession();
+  const { session: operatorSession, linkError, available: signInAvailable } = useOperatorSession(operatorMode);
+  const [panels, setPanels] = useState(null);
+  useEffect(() => {
+    if (operatorMode && !panels) loadOperatorPanels().then(setPanels, (err) => console.error('The Operator Portal could not load:', err));
+  }, [operatorMode, panels]);
+  const { CodesPanel, ReportsPanel, CartsPanel, FleetPanel, LocationsPanel, ReturnPanel, ScannerModal, TeamPanel, EmailsPanel, TransferModal, CancelBookingModal, PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor } = panels || NO_PANELS;
   const [liveStatus, setLiveStatus] = useState({ loading: false, error: '', loadedAt: null });
   const [signInNotice, setSignInNotice] = useState('');
   // Links from emails: ?waiver=ID&t=TOKEN (rider form), ?checkin=ID (QR scan), ?tab=requests (approvals), ?resume=ID&t=TOKEN (saved cart)
@@ -3167,7 +3169,7 @@ export default function WheelzApp() {
             />
           </div>
         ) : !operatorSession ? (
-          <OperatorSignIn key={signInNotice || linkError} notice={signInNotice || linkError} />
+          <OperatorSignIn key={signInNotice || linkError} notice={signInNotice || linkError} available={signInAvailable} />
         ) : (
           <div className="space-y-6">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
