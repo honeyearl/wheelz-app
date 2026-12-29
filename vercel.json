@@ -7,6 +7,11 @@
       "requestMethod": "GET"
     }
   },
+  "functions": {
+    "api/waivers.js": {
+      "includeFiles": "forms/**"
+    }
+  },
   "rewrites": [
     {
       "source": "/q/:code",

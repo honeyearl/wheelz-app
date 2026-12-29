@@ -1,6 +1,7 @@
 // Fills the rider agreements in /forms (fillable one-page PDFs) with booking and signer data.
 // The PDFs are the legal text; a new version is a new file, and the old file stays for records signed on it.
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 
 export const FORMS = {
@@ -8,8 +9,18 @@ export const FORMS = {
   second_rider: { version: 'v1.1', file: (lang) => `WHEELZ-SecondRider-${lang.toUpperCase()}-v1.1.pdf`, signatures: ['sr_signature', 'guardian_signature'] }
 };
 
+/** Printed in the "WHEELZ phone" box of every agreement. */
+export const WHEELZ_PHONE = '913-439-9707';
+
 const langOf = (lang) => (lang === 'es' ? 'es' : 'en');
-const load = (name) => readFileSync(new URL(`../forms/${name}`, import.meta.url));
+// On Vercel the PDFs ship with the function through "includeFiles" in vercel.json
+const load = (name) => {
+  try {
+    return readFileSync(new URL(`../forms/${name}`, import.meta.url));
+  } catch {
+    return readFileSync(path.join(process.cwd(), 'forms', name));
+  }
+};
 // The forms use the standard PDF font: letters outside Western European are written without their accent marks
 const plain = (v) => String(v ?? '').normalize('NFC').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, (c) => c.normalize('NFD').replace(/[^\x20-\x7E]/g, '') || '?').slice(0, 100);
 

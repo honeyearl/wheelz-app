@@ -1,7 +1,7 @@
 import { supabase } from './clients.js';
 import { BookingError } from './pricing.js';
 import { getLocations } from './catalog.js';
-import { unitsLeft } from '../shared/capacity.js';
+import { unitsLeft, jumpSeatsLeft } from '../shared/capacity.js';
 import { dateOf, nowWall } from '../shared/schedule.js';
 
 // Unpaid checkouts hold their seats for this long, then free up automatically.
@@ -27,8 +27,8 @@ export async function activeBookings() {
 
 /** What the storefront needs to show availability: dates and quantities only, nothing about guests. */
 export const publicBusy = (rows) =>
-  rows.map(({ offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at, pickup }) => ({
-    offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at, ...(pickup ? { pickup } : {})
+  rows.map(({ offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at, pickup, jump_seats }) => ({
+    offering_id, quantity, booking_date, booking_time, leg1_date, leg1_time, leg2_date, leg2_time, dropoff_date, dropoff_time, returned_at, ...(pickup ? { pickup } : {}), ...(jump_seats ? { jump_seats } : {})
   }));
 
 const SOLD_OUT = {
@@ -38,7 +38,8 @@ const SOLD_OUT = {
   duration_rental: 'Not enough scooters available for those dates'
 };
 
-export async function assertCapacity(offeringId, { offering, quantity, schedule, pickup }, offerings) {
+export async function assertCapacity(offeringId, { offering, quantity, schedule, pickup, jumpSeats = 0 }, offerings) {
   const [busy, locations] = await Promise.all([activeBookings(), getLocations()]);
   if (unitsLeft({ offering_id: offeringId, ...schedule, pickup }, { offerings, locations, busy }) < quantity) throw new BookingError(SOLD_OUT[offering.type], 409);
+  if (jumpSeats > 0 && jumpSeatsLeft({ offering_id: offeringId, ...schedule, pickup }, { offerings, locations, busy }) < jumpSeats) throw new BookingError('Not enough jump seat scooters are available for that time', 409);
 }

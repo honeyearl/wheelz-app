@@ -381,4 +381,17 @@ do $$ begin
   end if;
 end $$;
 
+-- ----------------------------------------------------------------------------
+-- Jump seat add-on and the rider forms (Agreement v1.5, Second Rider v1.1)
+-- ----------------------------------------------------------------------------
+alter table public.bookings add column if not exists jump_seats       integer not null default 0;  -- scooters booked with a jump seat (one second rider each)
+alter table public.bookings add column if not exists jump_seat_total  numeric(10,2) default 0;     -- charged for them, before tax (part of base_subtotal)
+
+alter table public.booking_waivers add column if not exists kind                    text not null default 'rider';  -- 'rider' | 'second_rider'
+alter table public.booking_waivers add column if not exists form                    jsonb;                          -- date of birth, emergency contact, under 21, jump seat
+alter table public.booking_waivers add column if not exists guardian_signature_path text;                           -- second rider under 21
+alter table public.booking_waivers add column if not exists pdf_path                text;                           -- the filled, signed form
+alter table public.booking_waivers alter column id_photo_path drop not null;                                        -- second riders show no ID
+update storage.buckets set allowed_mime_types = array['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] where id = 'waivers';
+
 notify pgrst, 'reload schema';

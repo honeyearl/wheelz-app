@@ -29,7 +29,7 @@ export function parseImageDataUrl(dataUrl, { maxBytes, allowed = Object.keys(IMA
   return { buffer, contentType: m[1], ext };
 }
 
-/** All waivers for these bookings, with 1-hour private links to the ID photo and signature. */
+/** All signed forms for these bookings (riders and second riders), with 1-hour private links to the files. */
 export async function waiversForBookings(bookingIds) {
   if (!bookingIds.length) return {};
   const { data, error } = await supabase
@@ -39,7 +39,7 @@ export async function waiversForBookings(bookingIds) {
     .order('created_at', { ascending: true });
   if (error) throw new Error(`Waiver lookup failed: ${error.message}`);
 
-  const paths = data.flatMap((w) => [w.signature_path, w.id_photo_path]);
+  const paths = data.flatMap((w) => [w.signature_path, w.id_photo_path, w.guardian_signature_path, w.pdf_path]).filter(Boolean);
   const urls = {};
   if (paths.length) {
     const { data: signed } = await supabase.storage.from(WAIVER_BUCKET).createSignedUrls(paths, 3600);
@@ -50,6 +50,10 @@ export async function waiversForBookings(bookingIds) {
   for (const w of data) {
     (byBooking[w.booking_id] ||= []).push({
       id: w.id,
+      kind: w.kind === 'second_rider' ? 'second_rider' : 'rider',
+      form: w.form || null, // date of birth, emergency contact, under 21, jump seat (forms from v1.5)
+      pdfUrl: urls[w.pdf_path] || null,
+      guardianSignatureUrl: urls[w.guardian_signature_path] || null,
       signerName: w.signer_name,
       signedAt: w.created_at,
       waiverVersion: w.waiver_version,
