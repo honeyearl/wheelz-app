@@ -21,6 +21,7 @@ import { catchMissedPayments } from '../server/payments.js';
 import { loadFleet, fleetActions } from '../server/fleet.js';
 import { cancelActions } from '../server/cancellations.js';
 import { returnActions, returnsFor } from '../server/returns.js';
+import { lateActions, lateQuote, mapLate } from '../server/late.js';
 import { depositHeld } from '../shared/pricing.js';
 import { runReport } from '../server/report.js';
 import { transferActions, transferRides } from '../server/transfers.js';
@@ -60,7 +61,7 @@ async function sendSignInLink(request, email) {
 // ---------------------------------------------------------------------------
 // Dashboard data
 // ---------------------------------------------------------------------------
-const mapBooking = (b, waivers, user, returnInfo = null) => ({
+const mapBooking = (b, waivers, user, returnInfo = null, offerings = []) => ({
   id: b.id,
   offeringId: b.offering_id,
   title: b.title,
@@ -103,6 +104,8 @@ const mapBooking = (b, waivers, user, returnInfo = null) => ({
   depositNote: b.deposit_note || null,
   returnedAt: b.returned_at || null,
   returnInfo,
+  late: mapLate(b),
+  lateQuote: b.returned_at ? null : lateQuote(b, offerings), // what late time would cost, for the return screen
   source: b.source || null,
   transfer: b.transfer_from ? { from: b.transfer_from, ref: b.transfer_ref || '', paid: Number(b.transfer_paid || 0) } : null,
   cancelReason: b.cancel_reason || null,
@@ -210,7 +213,7 @@ export async function GET(request) {
       role: user.role,
       operatorCode: user.operatorCode,
       operatorName: user.operatorName,
-      bookings: data.map((b) => mapBooking(b, waivers[b.id], user, returns[b.id])),
+      bookings: data.map((b) => mapBooking(b, waivers[b.id], user, returns[b.id], catalog.offerings)),
       closedBookings: closedRows.map((b) => mapBooking(b, [], user)),
       rides: user.operatorCode ? transferRides(catalog.offerings, user.operatorCode) : [],
       catalog: user.operatorCode ? { offerings: catalog.offerings.filter((o) => o.operatorCode === user.operatorCode) } : catalog,
@@ -327,7 +330,7 @@ Object.assign(ACTIONS, {
 });
 
 // Cancellations, scooters, returns, locations, team, codes, operators, payment check
-Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, locationActions, teamActions, emailActions, transferActions, {
+Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, lateActions, locationActions, teamActions, emailActions, transferActions, {
   async saveCode(user, body) {
     if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage codes.' };
     const result = await saveCode(user, body.code);

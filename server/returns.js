@@ -8,6 +8,9 @@ import { todayInPR } from './partners.js';
 import { sendCancellationEmails } from './emails.js';
 import { WAIVER_BUCKET, parseImageDataUrl } from './waivers.js';
 import { depositHeld } from '../shared/pricing.js';
+import { getCatalog } from './catalog.js';
+import { lateQuote, chargeLate } from './late.js';
+import { lateCharge, lateMinutes } from '../shared/late.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const text = (v, max = 500) => String(v ?? '').trim().slice(0, max) || null;
@@ -36,6 +39,13 @@ export const returnActions = {
     if (!b) return { status: 404, error: 'Booking not found' };
     if (!['paid', 'cash_due'].includes(b.payment_status)) return { status: 409, error: 'This booking is no longer active.' };
     if (b.returned_at) return { status: 409, error: 'This return was already recorded. Refresh the page.' };
+    // Late charge, when staff chose to apply one: checked before anything is saved
+    const lateAsked = Math.floor(Number(body.lateMinutes) || 0);
+    if (lateAsked > 0) {
+      if (b.late_at) return { status: 409, error: 'A late charge was already recorded for this booking.' };
+      if (!lateCharge(lateQuote(b, (await getCatalog()).offerings), lateAsked)) return { status: 400, error: 'No late charge applies to this booking.' };
+      if (lateAsked > lateMinutes(b) + 1) return { status: 400, error: 'This return is not that late. Refresh the page.' };
+    }
 
     const fleet = await loadFleet(user.operatorCode);
     const scooters = [];
@@ -78,10 +88,17 @@ export const returnActions = {
       await supabase.from('fleet').update({ status: 'maintenance' }).eq('id', s.id);
       await supabase.from('fleet_log').insert({ scooter_id: s.id, done_on: todayInPR(), kind: 'Damage', note: `${b.id}: ${note}`.slice(0, 500), cost: 0, logged_by: user.email });
     }
+    const late = lateAsked > 0
+      ? await chargeLate(user, b, lateAsked, returnedAt).catch((err) => {
+          console.error(`Late charge failed for ${b.id}:`, err);
+          return { lateFailed: 'The return was saved, but the late charge was not. Keep it from the deposit or collect it in cash.' };
+        })
+      : {};
     return {
-      patch: { id: b.id, returnedAt, returnInfo: (await returnsFor([b.id]))[b.id] },
+      patch: { id: b.id, returnedAt, returnInfo: (await returnsFor([b.id]))[b.id], ...(late.late ? { late: late.late } : {}) },
       fleet: await loadFleet(user.operatorCode),
-      photosFailed: photos.length - paths.length
+      photosFailed: photos.length - paths.length,
+      lateFailed: late.lateFailed || null
     };
   },
 
@@ -96,8 +113,11 @@ export const returnActions = {
     const amount = Number(body.amount);
     if (!held) return { status: 409, error: 'There is no deposit left to return.' };
     if (body.amount === '' || body.amount == null || !(amount >= 0) || Math.abs(round2(amount) - amount) > 1e-9) return { status: 400, error: 'Enter a valid amount.' };
-    if (amount > held + 0.009) return { status: 400, error: `The most you can return is $${held.toFixed(2)}.` };
-    const reason = text(body.reason);
+    // A late charge taken from the deposit stays back
+    const reserved = b.late_at && b.late ? Math.min(held, Number(b.late.deposit || 0)) : 0;
+    const most = round2(held - reserved);
+    if (amount > most + 0.009) return { status: 400, error: `The most you can return is $${most.toFixed(2)}.` };
+    const reason = text(body.reason) || (reserved > 0 && Math.abs(most - amount) < 0.005 ? `Late return: ${b.late.billed} min` : null);
     if (amount < held && !reason) return { status: 400, error: 'Enter the reason for keeping part of the deposit.' };
     const isCard = b.payment_method !== 'cash';
     if (isCard && amount > 0 && !b.payment_intent_id) return { status: 409, error: 'No Stripe payment is linked to this booking.' };

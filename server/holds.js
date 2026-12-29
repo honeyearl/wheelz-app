@@ -17,7 +17,9 @@ export function holdsDeposit(quote, now = nowWall()) {
   return end - now <= HOLD_DAYS * DAY;
 }
 
-export const HOLD_OPTIONS = { payment_method_options: { card: { capture_method: 'manual' } } };
+/** Card settings for a checkout: a deposit hold, a card saved for late return charges, or both. */
+export const cardOptions = ({ hold, save }) =>
+  hold || save ? { payment_method_options: { card: { ...(hold ? { capture_method: 'manual' } : {}), ...(save ? { setup_future_usage: 'off_session' } : {}) } } } : {};
 
 /** A hold placed by the customer counts as paid. */
 export const isAuthorized = (intent) => intent.status === 'requires_capture' && intent.amount_capturable >= intent.amount;
