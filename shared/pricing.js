@@ -104,6 +104,8 @@ export const feesFor = (offering, quantity) =>
       id: f.id, name: f.name?.trim() || (f.refundable ? 'Security Deposit' : 'Additional Fee'), amount: round2(f.amount * quantity),
       unitAmount: round2(Number(f.amount)), quantity, refundable: Boolean(f.refundable)
     }));
+/** Jump seat add-on: a flat price per jump seat scooter, however long the ride. Part of the ride price (taxed like it). */
+export const jumpSeatTotal = (offering, seats) => (offering?.jumpSeatOn && seats > 0 ? round2(Number(offering.jumpSeatPrice || 0) * seats) : 0);
 export const feeLabel = (f) => (f.quantity > 1 ? `${f.name} × ${f.quantity}` : f.name);
 
 /** Deposit money still held. Money already refunded another way (e.g. in Stripe) counts first, so it is never paid twice. */

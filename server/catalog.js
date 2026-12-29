@@ -60,12 +60,15 @@ export async function publishCatalog(offerings, byEmail) {
 export async function getLocations() {
   const [saved, fleet] = await Promise.all([
     supabase.from('catalog').select('offerings').eq('id', 'locations').maybeSingle(),
-    supabase.from('fleet').select('location').eq('status', 'maintenance')
+    supabase.from('fleet').select('location, rear_seat').eq('status', 'maintenance')
   ]);
   if (saved.error) console.error('Locations lookup failed, using defaults:', saved.error.message);
   const list = saved.data?.offerings?.length ? saved.data.offerings : DEFAULT_LOCATIONS;
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-  return list.map((l) => ({ ...l, inMaintenance: (fleet.data || []).filter((s) => same(s.location, l.name)).length }));
+  return list.map((l) => {
+    const out = (fleet.data || []).filter((s) => same(s.location, l.name));
+    return { ...l, inMaintenance: out.length, jumpSeatsInMaintenance: out.filter((s) => s.rear_seat).length };
+  });
 }
 
 export const locationActions = {
@@ -77,11 +80,14 @@ export const locationActions = {
     const scooters = l.scooters === '' || l.scooters == null ? null : Number(l.scooters);
     if (!name || !address) return { status: 400, error: 'Enter the location name and address.' };
     if (scooters !== null && !(Number.isInteger(scooters) && scooters >= 0 && scooters <= 500)) return { status: 400, error: 'Scooters must be a whole number.' };
-    const list = (await getLocations()).map(({ inMaintenance, ...x }) => x);
+    const jumpSeats = l.jumpSeats === '' || l.jumpSeats == null ? null : Number(l.jumpSeats);
+    if (jumpSeats !== null && !(Number.isInteger(jumpSeats) && jumpSeats >= 0 && jumpSeats <= 500)) return { status: 400, error: 'Scooters with a jump seat must be a whole number.' };
+    if (jumpSeats !== null && scooters !== null && jumpSeats > scooters) return { status: 400, error: 'Scooters with a jump seat cannot be more than the scooters to rent.' };
+    const list = (await getLocations()).map(({ inMaintenance, jumpSeatsInMaintenance, ...x }) => x);
     const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
     const old = list.find((x) => x.id === l.id);
     if (!old && (!slug || list.some((x) => x.id === slug))) return { status: 409, error: 'That location already exists.' };
-    const row = { id: old?.id || slug, name, address, operatorCode: String(l.operatorCode || ''), scooters };
+    const row = { id: old?.id || slug, name, address, operatorCode: String(l.operatorCode || ''), scooters, ...(jumpSeats ? { jumpSeats } : {}) };
     const next = old ? list.map((x) => (x.id === old.id ? row : x)) : [...list, row];
     const save = (id, offerings) => supabase.from('catalog').upsert({ id, offerings, updated_at: new Date().toISOString(), updated_by: user.email });
     const { error } = await save('locations', next);

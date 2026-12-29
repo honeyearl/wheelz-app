@@ -3,9 +3,9 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
-import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, describePromo, feesFor, feeLabel, moneyBack } from '../shared/pricing.js';
+import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, describePromo, feesFor, feeLabel, moneyBack, jumpSeatTotal } from '../shared/pricing.js';
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
-import { scootersAt, unitsLeft, usesOf } from '../shared/capacity.js';
+import { scootersAt, unitsLeft, jumpSeatsLeft, usesOf } from '../shared/capacity.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
 import { fetchCatalog, fetchPortal, portalAction, checkCode, fetchCart } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
@@ -199,6 +199,7 @@ const I18N = {
     exitOperator: 'Return to Customer Storefront',
     baseSubtotal: 'Experience Subtotal',
     refundableTag: 'Refundable',
+    jumpSeat: 'Jump seat',
     nonRefundableTag: 'Non-Refundable',
     totalLabel: 'Grand Total',
     completeWaiverCta: 'Complete ID & Safety Waiver',
@@ -270,6 +271,7 @@ const I18N = {
     exitOperator: 'Volver a Vista de Cliente',
     baseSubtotal: 'Subtotal de Experiencia',
     refundableTag: 'Reembolsable',
+    jumpSeat: 'Asiento auxiliar',
     nonRefundableTag: 'No Reembolsable',
     totalLabel: 'Total a Pagar',
     completeWaiverCta: 'Completar ID y Relevo de Seguridad',
@@ -615,7 +617,7 @@ function BoutiqueDateCalendar({ selectedDate, onSelectDate, today, accentColor =
   );
 }
 
-function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accentColor = '#FEC008' }) {
+function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accentColor = '#FEC008', min = 1 }) {
   return (
     <div
       className="bg-[#F6F6F6] p-4 rounded-2xl border-2 flex items-center justify-between"
@@ -628,7 +630,7 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accent
       <div className="flex items-center gap-3">
         <button
           type="button"
-          onClick={() => onChange(Math.max(1, value - 1))}
+          onClick={() => onChange(Math.max(min, value - 1))}
           className="w-9 h-9 rounded-full bg-white border-2 border-[#D9D9DB] font-bold text-[#3D3D40] hover:border-[#FEC008] cursor-pointer"
         >
           −
@@ -636,7 +638,7 @@ function BoutiqueQuantityCounter({ label, sublabel, value, max, onChange, accent
         <span className="font-display font-bold text-lg w-6 text-center tabular-nums text-[#3D3D40]">{value}</span>
         <button
           type="button"
-          onClick={() => onChange(Math.min(Math.max(1, max), value + 1))}
+          onClick={() => onChange(Math.min(Math.max(min, max), value + 1))}
           className="w-9 h-9 rounded-full bg-white border-2 border-[#D9D9DB] font-bold text-[#3D3D40] hover:border-[#FEC008] cursor-pointer"
         >
           +
@@ -704,6 +706,7 @@ function WheelzBookingWidget({
   const [pickup, setPickup] = useState(() => (savedRental ? { date: resume.date, time: resume.time } : nextPickup(2)));
   const [customReturn, setCustomReturn] = useState(() => (savedRental ? { date: resume.dropoffDate, time: resume.dropoffTime } : null));
   const [quantity, setQuantity] = useState(resume?.quantity || (quickRide ? 1 : 2));
+  const [jumpSeatPick, setJumpSeatPick] = useState(resume?.jumpSeats || 0); // scooters booked with a jump seat (second rider)
   const [place, setPlace] = useState(resume?.pickup || ''); // where to pick up, when a rental offers more than one place
 
   const [step, setStep] = useState(resumeFresh ? 'checkout' : 'select');
@@ -766,10 +769,12 @@ function WheelzBookingWidget({
     () => bookings.find((b) => b.id === confirmedBookingId) || null,
     [bookings, confirmedBookingId]
   );
+  const waiversDone = Boolean(confirmedBooking) && confirmedBooking.waiversSigned >= confirmedBooking.quantity && (confirmedBooking.secondRidersSigned || 0) >= (confirmedBooking.jumpSeats || 0);
 
   // Same availability rules as the server (shared/capacity.js)
   const taken = useMemo(() => busy.flatMap((b) => usesOf(b, config.offerings)), [busy, config.offerings]);
   const left = (selection) => unitsLeft(selection, { offerings: config.offerings, locations, taken });
+  const seatsLeft = (selection) => jumpSeatsLeft(selection, { offerings: config.offerings, locations, taken });
   const places = (selectedOffering?.pickups || []).map((id) => locations.find((l) => l.id === id)).filter(Boolean);
   const placeId = places.some((l) => l.id === place) ? place : '';
   const tourById = (id) => config.offerings.find((o) => o.id === id);
@@ -882,9 +887,11 @@ function WheelzBookingWidget({
     let sameScheduleWarning = false;
     let scheduleLine = '';
     let subLine = '';
+    let jumpSeatsFree = 0;
 
     if (selectedOffering.type === 'fixed_slot_activity') {
       const spots = getTourSlotRemaining(selectedOffering.id, singleDate, singleTime);
+      jumpSeatsFree = seatsLeft({ offering_id: selectedOffering.id, booking_date: singleDate, booking_time: singleTime });
       baseSubtotal = Number((selectedOffering.pricePerGuest * quantity).toFixed(2));
       canProceed = spots >= quantity && quantity >= 1;
       maxAllowed = spots;
@@ -908,7 +915,9 @@ function WheelzBookingWidget({
       scheduleLine = `Cataño: ${formatDisplayDate(leg1Date, lang)} (${leg1Time}) + Old San Juan: ${formatDisplayDate(leg2Date, lang)} (${leg2Time})`;
       subLine = `${quantity} × $${selectedOffering.pricePerGuest.toFixed(2)} (${t.ferryIncluded})`;
     } else {
-      const free = left({ offering_id: selectedOffering.id, booking_date: pickupDate, booking_time: pickupTime, dropoff_date: dropoffDate, dropoff_time: dropoffTime, pickup: placeId });
+      const rentalPick = { offering_id: selectedOffering.id, booking_date: pickupDate, booking_time: pickupTime, dropoff_date: dropoffDate, dropoff_time: dropoffTime, pickup: placeId };
+      const free = left(rentalPick);
+      jumpSeatsFree = scooterQuote?.isValid ? seatsLeft(rentalPick) : 0;
       baseSubtotal = Number((scooterQuote?.totalPrice || 0).toFixed(2));
       canProceed = Boolean(scooterQuote?.isValid && free >= quantity && quantity >= 1 && (placeId || !places.length));
       maxAllowed = free;
@@ -922,6 +931,12 @@ function WheelzBookingWidget({
     const discountAmount = promoResult.amount || 0;
     baseSubtotal = Number((baseSubtotal - discountAmount).toFixed(2));
 
+    // Jump seat add-on: part of the ride price (taxed like it), not discounted; same as the server
+    const jumpSeatMax = Math.max(0, Math.min(quantity, jumpSeatsFree));
+    const jumpSeats = Math.min(jumpSeatPick, jumpSeatMax);
+    const jumpSeatAmount = jumpSeatTotal(selectedOffering, jumpSeats);
+    baseSubtotal = Number((baseSubtotal + jumpSeatAmount).toFixed(2));
+
     const tax1Amount = Number(((baseSubtotal * t1Rate) / 100).toFixed(2));
     const tax2Amount = Number(((baseSubtotal * t2Rate) / 100).toFixed(2));
     const taxAmount = Number((tax1Amount + tax2Amount).toFixed(2));
@@ -933,6 +948,9 @@ function WheelzBookingWidget({
       maxAllowed,
       baseSubtotal,
       listSubtotal,
+      jumpSeats,
+      jumpSeatMax,
+      jumpSeatAmount,
       discountAmount,
       promoProblem: promoResult.error || '',
       tax1Label: config.tax1?.name || 'Tax 1',
@@ -950,7 +968,7 @@ function WheelzBookingWidget({
       scheduleLine,
       subLine
     };
-  }, [config.tax1, config.tax2, selectedOffering, singleDate, singleTime, passDate, leg1Date, leg1Time, leg2Date, leg2Time, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity, scooterQuote, taken, locations, lang, t.ferryIncluded, promo, placeId, places.length]);
+  }, [config.tax1, config.tax2, selectedOffering, singleDate, singleTime, passDate, leg1Date, leg1Time, leg2Date, leg2Time, pickupDate, pickupTime, dropoffDate, dropoffTime, quantity, jumpSeatPick, scooterQuote, taken, locations, lang, t.ferryIncluded, promo, placeId, places.length]);
 
   useEffect(() => {
     if (step === 'select' && selectionSummary.maxAllowed > 0 && quantity > selectionSummary.maxAllowed) setQuantity(selectionSummary.maxAllowed);
@@ -990,6 +1008,7 @@ function WheelzBookingWidget({
     const selection = {
       offeringId: selectedOffering.id,
       quantity,
+      jumpSeats: selectionSummary.jumpSeats,
       lang,
       affiliateId,
       source: savedSource(),
@@ -1037,6 +1056,7 @@ function WheelzBookingWidget({
       title: s.title,
       meetingPoint: s.meetingPoint,
       quantity,
+      jumpSeats: s.jumpSeats || 0,
       baseSubtotal: s.baseSubtotal,
       taxRate: selectionSummary.taxRate,
       taxAmount: s.taxAmount,
@@ -1516,6 +1536,18 @@ function WheelzBookingWidget({
             </div>
           )}
 
+          {selectedOffering.jumpSeatOn && selectionSummary.jumpSeatMax > 0 && (
+            <BoutiqueQuantityCounter
+              label={t.jumpSeat}
+              sublabel={`+$${selectedOffering.jumpSeatPrice} × ${selectionSummary.jumpSeats}`}
+              value={selectionSummary.jumpSeats}
+              min={0}
+              max={selectionSummary.jumpSeatMax}
+              onChange={setJumpSeatPick}
+              accentColor={accentColor}
+            />
+          )}
+
           <div className="pt-4 border-t border-[#ECECEC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="text-xs font-medium text-[#636368] tabular-nums">{selectionSummary.scheduleLine}</div>
@@ -1579,6 +1611,12 @@ function WheelzBookingWidget({
                 <div className="flex justify-between font-semibold text-[#4D6A10]">
                   <span>{t.discount} {promo.code}</span>
                   <span>−{formatMoney(selectionSummary.discountAmount)}</span>
+                </div>
+              )}
+              {selectionSummary.jumpSeats > 0 && (
+                <div className="flex justify-between text-[#636368]">
+                  <span>{t.jumpSeat} ({selectionSummary.jumpSeats} × ${selectedOffering.jumpSeatPrice})</span>
+                  <span>{formatMoney(selectionSummary.jumpSeatAmount)}</span>
                 </div>
               )}
               {selectionSummary.tax1Amount > 0 && (
@@ -1809,7 +1847,7 @@ function WheelzBookingWidget({
               </div>
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-[#636368]">Quantity</div>
-                <div className="font-semibold text-[#3D3D40] tabular-nums">{confirmedBooking.quantity}</div>
+                <div className="font-semibold text-[#3D3D40] tabular-nums">{confirmedBooking.quantity}{confirmedBooking.jumpSeats > 0 ? ` + ${confirmedBooking.jumpSeats} ${t.jumpSeat.toLowerCase()}` : ''}</div>
               </div>
             </div>
             <div>
@@ -1845,13 +1883,13 @@ function WheelzBookingWidget({
               type="button"
               onClick={() => onOpenWaiverModal({ id: confirmedBooking.id, token: confirmedBooking.waiverToken })}
               className={`px-5 py-2.5 rounded-full text-xs font-bold cursor-pointer flex items-center gap-2 border-2 ${
-                confirmedBooking.waiversSigned >= confirmedBooking.quantity
+                waiversDone
                   ? 'bg-[#F3F8E6] text-[#3D3D40] border-[#5F7F16]'
                   : 'bg-[#F96015] text-white border-[#F96015] shadow-xs hover:opacity-95'
               }`}
             >
               <IconShield />
-              <span>{confirmedBooking.waiversSigned >= confirmedBooking.quantity ? t.waiverDoneBadge : t.completeWaiverCta}</span>
+              <span>{waiversDone ? t.waiverDoneBadge : t.completeWaiverCta}</span>
             </button>
 
             <button
@@ -2172,6 +2210,9 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
   const waivers = b.waivers || [];
   const signed = waivers.length;
   const verified = waivers.filter((w) => w.dockVerifiedAt).length;
+  const seats = b.jumpSeats || 0;
+  const seconds = (b.secondRiders || []).length;
+  const seatNote = seats ? ` · jump seat ${seconds} / ${seats}` : '';
   const cashDueNow = b.paymentStatus === 'cash_due';
   const amount = `$${Number(b.totalAmount || 0).toFixed(2)}`;
   const depositDue = !cashDueNow && !closed && b.depositHeld > 0;
@@ -2185,9 +2226,9 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
     : { tone: 'ok', label: b.paymentMethod === 'cash' ? 'Cash paid' : 'Card paid' };
 
   const waiver =
-    signed >= b.quantity
-      ? { tone: 'ok', label: verified >= b.quantity ? `${signed} / ${b.quantity} · dock ✓` : `${signed} / ${b.quantity} signed` }
-      : { tone: 'muted', label: `${signed} / ${b.quantity} signed` };
+    signed >= b.quantity && seconds >= seats
+      ? { tone: 'ok', label: (verified >= b.quantity ? `${signed} / ${b.quantity} · dock ✓` : `${signed} / ${b.quantity} signed`) + seatNote }
+      : { tone: 'muted', label: `${signed} / ${b.quantity} signed${seatNote}` };
 
   return (
     <div
@@ -2220,7 +2261,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
       </div>
 
       <div className="min-w-0 text-[13px]">
-        <div className="truncate">{b.title}</div>
+        <div className="truncate">{b.title}{b.jumpSeats > 0 ? ` · ${b.jumpSeats} jump seat` : ''}</div>
         <div className="text-[11px] text-[#636368] truncate">{b.guestEmail}{b.guestPhone ? ` · ${b.guestPhone}` : ''}</div>
         {origin && <div className="text-[11px] text-[#636368] break-words">{origin}</div>}
         {(b.returnedAt || b.depositSettledAt) && (
@@ -2860,7 +2901,7 @@ export default function WheelzApp() {
   };
 
   const handleWaiverSigned = (summary) => {
-    setBookings((prev) => prev.map((b) => (b.id === summary.id ? { ...b, waiversSigned: summary.signedCount } : b)));
+    setBookings((prev) => prev.map((b) => (b.id === summary.id ? { ...b, waiversSigned: summary.signedCount, secondRidersSigned: (summary.secondRiders || []).length } : b)));
   };
 
   const clearCheckin = () => {

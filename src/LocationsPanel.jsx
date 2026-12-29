@@ -2,10 +2,10 @@
 import React, { useState } from 'react';
 import { inputCls, primaryBtn, plainBtn, card, Field } from './ui.jsx';
 
-const EMPTY = { id: '', name: '', address: '', operatorCode: '', scooters: '' };
+const EMPTY = { id: '', name: '', address: '', operatorCode: '', scooters: '', jumpSeats: '' };
 
 function LocationForm({ initial, operators, busy, onSave, onCancel }) {
-  const [l, setL] = useState({ ...initial, scooters: initial.scooters ?? '' });
+  const [l, setL] = useState({ ...initial, scooters: initial.scooters ?? '', jumpSeats: initial.jumpSeats ?? '' });
   const bind = (k) => ({ value: l[k], onChange: (e) => setL((prev) => ({ ...prev, [k]: e.target.value })) });
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(l); }} className={`${card} grid grid-cols-1 sm:grid-cols-3 gap-3 items-end`}>
@@ -15,6 +15,7 @@ function LocationForm({ initial, operators, busy, onSave, onCancel }) {
         <select className={inputCls} {...bind('operatorCode')}><option value="">Wheelz</option>{operators.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}</select>
       </Field>
       <Field label="Scooters to rent"><input type="number" min="0" max="500" step="1" className={inputCls} {...bind('scooters')} /></Field>
+      <Field label="With jump seat"><input type="number" min="0" max="500" step="1" className={inputCls} {...bind('jumpSeats')} /></Field>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={plainBtn}>Cancel</button>
         <button type="submit" disabled={busy} className={primaryBtn}>{busy ? 'Saving…' : 'Save location'}</button>
@@ -44,7 +45,7 @@ export default function LocationsPanel({ locations, operators, available, busy, 
             <div className="flex items-end justify-between gap-2">
               <div>
                 <div className="text-2xl font-semibold tabular-nums">{available(l.id) ?? 'Not set'}</div>
-                <div className="text-[#636368]">{[available(l.id) == null ? '' : 'bookable', l.inMaintenance > 0 ? `${l.inMaintenance} in maintenance` : ''].filter(Boolean).join(', ')}</div>
+                <div className="text-[#636368]">{[available(l.id) == null ? '' : 'bookable', l.jumpSeats > 0 ? `${l.jumpSeats} with jump seat` : '', l.inMaintenance > 0 ? `${l.inMaintenance} in maintenance` : ''].filter(Boolean).join(', ')}</div>
               </div>
               <button type="button" aria-label={`Edit ${l.name}`} onClick={() => setEditing(l)} className={plainBtn}>Edit</button>
             </div>

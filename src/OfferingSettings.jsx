@@ -1,7 +1,7 @@
 // Per-offering settings in Offerings: rental rates with on/off switches, and who runs the experience.
 import React, { useState } from 'react';
 import { cleanTimes, scootersFrom, timesFor } from '../shared/schedule.js';
-import { RATE_SWITCHES, OFFERING_MODES } from '../shared/catalog.js';
+import { RATE_SWITCHES, OFFERING_MODES, JUMP_SEAT_TYPES, JUMP_SEAT_PRICE } from '../shared/catalog.js';
 import { rentalRates, rentalSummary } from '../shared/pricing.js';
 
 /** Lengths a "Ride now" booking can have: the packages, or 1 to 4 hours on an hourly rate */
@@ -203,6 +203,21 @@ export function ServiceSettings({ offering: o, operators, locations, onChange })
         <input type="checkbox" checked={o.taxable !== false} onChange={(e) => onChange({ taxable: e.target.checked })} className="accent-[#3D3D40]" />
         Charge taxes
       </label>
+      {JUMP_SEAT_TYPES.includes(o.type) && (
+        <div className="sm:col-span-2 flex flex-wrap items-center gap-2 text-xs font-medium">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={Boolean(o.jumpSeatOn)} onChange={(e) => onChange({ jumpSeatOn: e.target.checked, jumpSeatPrice: o.jumpSeatPrice ?? JUMP_SEAT_PRICE })} className="accent-[#3D3D40]" />
+            Jump seat add-on
+          </label>
+          {o.jumpSeatOn && (
+            <label className="flex items-center gap-1">
+              $
+              <input type="number" min="0" step="0.01" aria-label="Jump seat price" value={o.jumpSeatPrice ?? JUMP_SEAT_PRICE} onChange={(e) => onChange({ jumpSeatPrice: e.target.value })} className="w-20 px-2 py-1 rounded-lg border border-[#D9D9DB] bg-white tabular-nums" />
+              each
+            </label>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -96,6 +96,8 @@ export const DEFAULT_OFFERINGS = [
 // ---------------------------------------------------------------------------
 // Catalog validation (server uses this before saving; anything unknown is dropped)
 // ---------------------------------------------------------------------------
+export const JUMP_SEAT_TYPES = ['fixed_slot_activity', 'duration_rental'];
+export const JUMP_SEAT_PRICE = 25;
 export const OFFERING_TYPES = ['fixed_slot_activity', 'multi_leg_bundle', 'duration_rental', 'open_day_pass'];
 const TEXT_FIELDS = ['titleEn', 'titleEs', 'durationEn', 'durationEs', 'meetingPoint', 'highlightEn', 'highlightEs', 'badgeEn', 'badgeEs', 'tagPattern'];
 const NUMBER_FIELDS = ['pricePerGuest', 'maxCapacityPerSlot', 'firstHourRate', 'hourlyRate', 'firstDayRate', 'additionalDayRate', 'maxFleetCount'];
@@ -162,6 +164,9 @@ export function sanitizeOfferings(input) {
     clean.operatorCode = /^[a-z0-9-]{2,30}$/.test(o.operatorCode || '') ? o.operatorCode : '';
     clean.mode = Object.hasOwn(OFFERING_MODES, o.mode) ? o.mode : 'own';
     clean.taxable = o.taxable !== false; // taxes are charged unless switched off
+    // Jump seat add-on (a second rider on a scooter with a rear seat): guided tours and rentals only
+    clean.jumpSeatOn = JUMP_SEAT_TYPES.includes(o.type) && Boolean(o.jumpSeatOn);
+    clean.jumpSeatPrice = num(o.jumpSeatPrice ?? JUMP_SEAT_PRICE);
     clean.visualGradient = GRADIENT_RE.test(o.visualGradient || '') ? o.visualGradient : '';
     clean.fees = (Array.isArray(o.fees) ? o.fees : []).slice(0, 10).map((f, j) => ({
       id: ID_RE.test(String(f?.id || '')) ? f.id : `fee-${id}-${j + 1}`,

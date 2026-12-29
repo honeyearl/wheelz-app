@@ -10,7 +10,7 @@ export function usesOf(b, offerings) {
   const find = (id) => offerings.find((o) => o.id === id);
   const tour = (id, date, time, location) => {
     const start = wallMs(date, time);
-    return { tourId: id, date, time, location, start, end: start + tourMs(find(id)), quantity: b.quantity };
+    return { tourId: id, date, time, location, start, end: start + tourMs(find(id)), quantity: b.quantity, jumpSeats: b.jump_seats || 0 };
   };
   if (b.leg1_date) {
     return [[LEGS[0], b.leg1_date, b.leg1_time], [LEGS[1], b.leg2_date, b.leg2_time]].map(([id, d, t]) => tour(id, d, t, scootersFrom(find(id))));
@@ -19,20 +19,34 @@ export function usesOf(b, offerings) {
   if (b.dropoff_date) {
     const due = wallMs(b.dropoff_date, b.dropoff_time);
     const back = b.returned_at ? Math.min(due, wallFromInstant(b.returned_at)) : due; // an early return frees the scooter
-    return [{ rentalId: b.offering_id, location: b.pickup || scootersFrom(o), start: wallMs(b.booking_date, b.booking_time), end: back, quantity: b.quantity }].filter(hoursNeeded);
+    return [{ rentalId: b.offering_id, location: b.pickup || scootersFrom(o), start: wallMs(b.booking_date, b.booking_time), end: back, quantity: b.quantity, jumpSeats: b.jump_seats || 0 }].filter(hoursNeeded);
   }
   if (!b.booking_date) return [];
   return [tour(b.offering_id, b.booking_date, b.booking_time, o?.type === 'fixed_slot_activity' ? scootersFrom(o) : '')];
 }
 
 /** Most units in use at the same moment between start and end. */
-function peak(uses, start, end) {
-  const events = uses.filter((u) => u.start < end && u.end > start).flatMap((u) => [[Math.max(u.start, start), u.quantity], [u.end, -u.quantity]]);
+function peak(uses, start, end, of = 'quantity') {
+  const events = uses.filter((u) => u.start < end && u.end > start).flatMap((u) => [[Math.max(u.start, start), u[of] || 0], [u.end, -(u[of] || 0)]]);
   events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let now = 0;
   let most = 0;
   for (const [, n] of events) most = Math.max(most, (now += n));
   return most;
+}
+
+/** Scooters with a jump seat that can be booked at a location (0 until a count is entered). They are part of the location's scooters. */
+export function jumpSeatsAt(locationId, locations) {
+  const place = locations.find((l) => l.id === locationId);
+  return place ? Math.max(0, (place.jumpSeats || 0) - (place.jumpSeatsInMaintenance || 0)) : 0;
+}
+
+/** Jump seat scooters still free for a selection (same fields as unitsLeft). */
+export function jumpSeatsLeft(selection, { offerings, locations, busy, taken = busy.flatMap((b) => usesOf(b, offerings)) }) {
+  const offering = offerings.find((o) => o.id === selection.offering_id);
+  if (!offering?.jumpSeatOn) return 0;
+  const left = usesOf({ ...selection, quantity: 1 }, offerings).map((u) => jumpSeatsAt(u.location, locations) - peak(taken.filter((x) => x.location === u.location), u.start, u.end, 'jumpSeats'));
+  return left.length ? Math.max(0, Math.min(...left)) : 0;
 }
 
 /** Scooters that can be booked at a location; null = no limit set. */

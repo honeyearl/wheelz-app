@@ -32,7 +32,7 @@ export async function GET(request) {
   return Response.json({
     ok: true,
     cart: {
-      id: b.id, token: b.waiver_token, offeringId: b.offering_id, quantity: b.quantity, lang: b.lang,
+      id: b.id, token: b.waiver_token, offeringId: b.offering_id, quantity: b.quantity, jumpSeats: b.jump_seats || 0, lang: b.lang,
       guestName: b.guest_name, guestEmail: b.guest_email, guestPhone: b.guest_phone || '', partnerCode: b.partner_code || '',
       date: b.booking_date, time: b.booking_time, leg1Date: b.leg1_date, leg1Time: b.leg1_time, leg2Date: b.leg2_date, leg2Time: b.leg2_time,
       dropoffDate: b.dropoff_date, dropoffTime: b.dropoff_time, promoCode: promo?.code || '', pickup: b.pickup || ''

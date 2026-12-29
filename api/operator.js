@@ -112,7 +112,10 @@ const mapBooking = (b, waivers, user, returnInfo = null) => ({
   cashCollectedBy: b.cash_collected_by,
   paidAt: b.paid_at,
   waiverToken: b.waiver_token,
-  waivers: waivers || []
+  jumpSeats: b.jump_seats || 0,
+  // waivers = the riders (one per scooter); secondRiders = the people on jump seats
+  waivers: (waivers || []).filter((w) => w.kind !== 'second_rider'),
+  secondRiders: (waivers || []).filter((w) => w.kind === 'second_rider')
 });
 
 const mapRequest = (r) => ({

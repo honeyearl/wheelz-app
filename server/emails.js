@@ -151,10 +151,14 @@ export async function sendConfirmationEmails(booking, origin) {
 // ---------------------------------------------------------------------------
 // 2) Waiver completed (copy to the booking's guest + operator alert)
 // ---------------------------------------------------------------------------
-export async function sendWaiverEmails({ booking, waiver, signedCount, signaturePng, origin }) {
+export async function sendWaiverEmails({ booking, waiver, signedCount, secondCount = 0, signaturePng, pdf = null, origin }) {
   if (!emailConfigured()) return false;
+  const second = waiver.kind === 'second_rider';
+  const seats = booking.jump_seats || 0;
   const progress = `${signedCount} of ${booking.quantity}`;
-  const allDone = signedCount >= booking.quantity;
+  const seatProgress = seats ? `${secondCount} of ${seats}` : '';
+  const allDone = signedCount >= booking.quantity && secondCount >= seats;
+  const pdfFile = pdf ? [{ filename: `WHEELZ-${second ? 'Second-Rider-Form' : 'Agreement'}-${booking.id}.pdf`, content: pdf, contentType: 'application/pdf' }] : [];
   const signedAt = new Date(waiver.created_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' });
 
   const customer = send({
@@ -163,15 +167,15 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
     subject: `Waiver received: ${waiver.signer_name} (${booking.id})`,
     html: wrap(`
       <h2 style="color:#3D3D40">Signed waiver received</h2>
-      <p><strong>${escapeHtml(waiver.signer_name)}</strong> signed the Wheelz safety waiver and uploaded a photo ID for booking
+      <p><strong>${escapeHtml(waiver.signer_name)}</strong> ${second ? 'signed the Wheelz second rider form' : 'signed the Wheelz safety waiver and uploaded a photo ID'} for booking
          <strong>${escapeHtml(booking.id)}</strong> (${escapeHtml(booking.title)}, ${escapeHtml(booking.schedule_summary)}).</p>
-      <p>Riders signed: <strong>${progress}</strong>.
+      <p>Riders signed: <strong>${progress}</strong>.${seats ? ` Second riders signed: <strong>${seatProgress}</strong>.` : ''}
          ${allDone ? 'Your group is all set.' : `Riders still to sign can use this link: ${button(waiverLink(origin, booking), 'Complete ID & Waiver', '#F96015')}`}</p>
-      <div style="background:#F6F6F6;border:1px solid #ECECEC;border-radius:12px;padding:14px 16px;font-size:12px;color:#636368;white-space:pre-line">${escapeHtml(waiver.terms_text)}</div>
+      ${pdf ? '' : `<div style="background:#F6F6F6;border:1px solid #ECECEC;border-radius:12px;padding:14px 16px;font-size:12px;color:#636368;white-space:pre-line">${escapeHtml(waiver.terms_text)}</div>`}
       <p style="font-size:12px;color:#636368">Signed ${escapeHtml(signedAt)} (Puerto Rico time)${waiver.user_agent ? ` on ${escapeHtml(describeDevice(waiver.user_agent))}` : ''} • Version ${escapeHtml(waiver.waiver_version)}</p>
       <img src="cid:wheelz-signature" alt="Signature" width="270" style="border:1px solid #ECECEC;border-radius:8px"/>
       <p style="font-size:12px;color:#636368">Keep this email as your copy of the signed waiver.</p>`),
-    attachments: [{ filename: 'signature.png', content: signaturePng, contentType: 'image/png', contentId: 'wheelz-signature' }],
+    attachments: [{ filename: 'signature.png', content: signaturePng, contentType: 'image/png', contentId: 'wheelz-signature' }, ...pdfFile],
     key: `waiver-customer-${waiver.id}`
   });
 
@@ -180,10 +184,10 @@ export async function sendWaiverEmails({ booking, waiver, signedCount, signature
       alertStaff(booking, {
         subject: `${allDone ? 'All waivers complete' : 'Waiver signed'}: ${booking.id} — ${waiver.signer_name} (${progress})`,
         html: wrap(`
-          <h3>Waiver + ID received for ${escapeHtml(booking.id)}</h3>
-          <p><strong>Rider:</strong> ${escapeHtml(waiver.signer_name)}<br/>
+          <h3>${second ? 'Second rider form' : 'Waiver + ID'} received for ${escapeHtml(booking.id)}</h3>
+          <p><strong>${second ? 'Second rider' : 'Rider'}:</strong> ${escapeHtml(waiver.signer_name)}${waiver.form?.under21 ? ' <strong style="color:#D9251C">(under 21)</strong>' : ''}<br/>
              <strong>Booking:</strong> ${escapeHtml(booking.guest_name)} • ${escapeHtml(booking.title)} • ${escapeHtml(booking.schedule_summary)}<br/>
-             <strong>Progress:</strong> ${progress} riders signed</p>
+             <strong>Progress:</strong> ${progress} riders signed${seats ? `, ${seatProgress} second riders signed` : ''}</p>
           <p>The ID photo is stored privately. View it in the portal:</p>
           <p>${button(checkinLink(origin, booking.id), 'View ID & Waiver')}</p>`),
         key: `waiver-operator-${waiver.id}`

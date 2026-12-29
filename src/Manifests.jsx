@@ -68,8 +68,8 @@ function printManifest(ymd, slots) {
       <table><tr><th>✓</th><th>Booking</th><th>Guest</th><th>Phone</th><th>Qty</th><th>Waivers</th><th>Payment</th></tr>
       ${g.rows
         .map(
-          (b) => `<tr><td class="box"></td><td>${esc(b.id)}</td><td>${esc(b.guestName)}</td><td>${esc(b.guestPhone)}</td><td>${b.quantity}</td>
-          <td>${(b.waivers || []).length}/${b.quantity}</td><td>${esc(b.paymentStatus === 'cash_due' ? `CASH DUE $${b.totalAmount.toFixed(2)}` : statusOf(b))}</td></tr>`
+          (b) => `<tr><td class="box"></td><td>${esc(b.id)}</td><td>${esc(b.guestName)}</td><td>${esc(b.guestPhone)}</td><td>${b.quantity}${b.jumpSeats ? ` + ${b.jumpSeats} jump seat` : ''}</td>
+          <td>${(b.waivers || []).length}/${b.quantity}${b.jumpSeats ? ` + ${(b.secondRiders || []).length}/${b.jumpSeats}` : ''}</td><td>${esc(b.paymentStatus === 'cash_due' ? `CASH DUE $${b.totalAmount.toFixed(2)}` : statusOf(b))}</td></tr>`
         )
         .join('')}</table>`
     )
@@ -125,10 +125,12 @@ export function DayManifest({ bookings, day, capacityFor, onOpenWaivers }) {
               {g.rows.map((b) => {
                 const signed = (b.waivers || []).length;
                 const verified = (b.waivers || []).filter((w) => w.dockVerifiedAt).length;
+                const seats = b.jumpSeats || 0;
+                const seconds = (b.secondRiders || []).length;
                 return (
                   <div key={b.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
-                      <span className="font-bold text-sm">{b.guestName}</span> <span className="text-[#636368]">× {b.quantity}</span>
+                      <span className="font-bold text-sm">{b.guestName}</span> <span className="text-[#636368]">× {b.quantity}{seats ? ` + ${seats} jump seat` : ''}</span>
                       <div className="text-[#636368]">
                         <span className="font-mono">{b.id}</span>
                         {b.guestPhone ? ` • ${b.guestPhone}` : ''}
@@ -136,8 +138,8 @@ export function DayManifest({ bookings, day, capacityFor, onOpenWaivers }) {
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {b.paymentStatus === 'cash_due' && <span className={`${pill} bg-[#FEC008] text-[#3D3D40]`}>Cash due ${b.totalAmount.toFixed(2)}</span>}
-                      <span className={`${pill} ${signed >= b.quantity ? 'bg-[#F3F8E6] text-[#3D3D40]' : 'bg-[#FDEDEB] text-[#D9251C]'}`}>
-                        Waivers {signed}/{b.quantity}
+                      <span className={`${pill} ${signed >= b.quantity && seconds >= seats ? 'bg-[#F3F8E6] text-[#3D3D40]' : 'bg-[#FDEDEB] text-[#D9251C]'}`}>
+                        Waivers {signed}/{b.quantity}{seats ? ` + ${seconds}/${seats}` : ''}
                       </span>
                       {verified >= b.quantity && <span className={`${pill} bg-[#5F7F16] text-white`}>Checked in</span>}
                       <button

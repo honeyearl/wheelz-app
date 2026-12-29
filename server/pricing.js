@@ -1,4 +1,4 @@
-import { rentalPrice, promoDiscount, feesFor } from '../shared/pricing.js';
+import { rentalPrice, promoDiscount, feesFor, jumpSeatTotal } from '../shared/pricing.js';
 import { timesFor, isRentalTime, closeOf, wallMs, nowWall } from '../shared/schedule.js';
 import crypto from 'node:crypto';
 import { TAXES, getLocations } from './catalog.js';
@@ -43,6 +43,11 @@ export function buildQuote(input, offerings, promo = null) {
 
   const quantity = Number(input.quantity);
   if (!Number.isInteger(quantity) || quantity < 1) throw new BookingError('Invalid quantity');
+
+  // Jump seat add-on: at most one per scooter booked
+  const jumpSeats = Number(input.jumpSeats || 0);
+  if (!Number.isInteger(jumpSeats) || jumpSeats < 0 || jumpSeats > quantity) throw new BookingError('Invalid number of jump seats');
+  if (jumpSeats > 0 && !offering.jumpSeatOn) throw new BookingError('Jump seats are not offered on this experience');
 
   const lang = input.lang === 'es' ? 'es' : 'en';
   const schedule = {
@@ -109,6 +114,9 @@ export function buildQuote(input, offerings, promo = null) {
     discountAmount = amount;
     baseSubtotal = round2(baseSubtotal - amount); // taxes and commissions are on the discounted price
   }
+  // The jump seat is part of the ride price: taxed like it, never discounted by a code
+  const jumpSeatAmount = jumpSeatTotal(offering, jumpSeats);
+  baseSubtotal = round2(baseSubtotal + jumpSeatAmount);
   const taxable = offering.taxable !== false;
   const tax1Amount = taxable ? round2((baseSubtotal * TAXES.tax1.ratePercent) / 100) : 0;
   const tax2Amount = taxable ? round2((baseSubtotal * TAXES.tax2.ratePercent) / 100) : 0;
@@ -127,6 +135,8 @@ export function buildQuote(input, offerings, promo = null) {
     scheduleSummary,
     schedule,
     baseSubtotal,
+    jumpSeats,
+    jumpSeatAmount,
     discountAmount,
     tax1Amount,
     tax2Amount,
@@ -176,6 +186,7 @@ export const rowOf = (quote, guest, place) => ({
   guest_email: guest.email,
   guest_phone: guest.phone,
   quantity: quote.quantity,
+  ...(quote.jumpSeats > 0 ? { jump_seats: quote.jumpSeats, jump_seat_total: quote.jumpSeatAmount } : {}), // columns added 2026-12-28; left out when unused
   schedule_summary: quote.scheduleSummary,
   ...quote.schedule,
   base_subtotal: quote.baseSubtotal,
