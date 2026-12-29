@@ -61,17 +61,10 @@ export const collectedOf = (b) => {
   const isCash = b.paymentMethod === 'cash';
   return { card: (isCash ? 0 : paid) + Number(b.late?.card || 0), cash: (isCash ? paid : 0) + Number(b.late?.cash || 0) };
 };
-/** 'Card paid $74.75', 'Cash paid $40.00', or both; '' when nothing was taken. */
-export const paidLabel = (b) => {
-  const { card, cash } = collectedOf(b);
-  if (card > 0 && cash > 0) return `Card paid $${card.toFixed(2)} + cash $${cash.toFixed(2)}`;
-  return card > 0 ? `Card paid $${card.toFixed(2)}` : cash > 0 ? `Cash paid $${cash.toFixed(2)}` : '';
-};
 /** The scooters are back: the rental is over. */
 export const isCompleted = (b) => Boolean(b.returnedAt);
 
 const pill = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full';
-const alertPill = 'text-xs font-bold px-3 py-1 rounded-full shadow-sm';
 /**
  * Groups the stops on one date: time → experience → bookings. Completed rentals go last.
  * `first` (a Set of booking ids) puts those bookings on top.
@@ -125,7 +118,29 @@ function printManifest(ymd, slots) {
   w.document.close();
 }
 
-export function DayManifest({ bookings, day, capacityFor, onOpenWaivers, first = null }) {
+/** One card per departure; `renderRow` draws each booking exactly as the list does. */
+function SlotCards({ slots, capacityFor, renderRow }) {
+  return slots.map((g) => {
+    const cap = /Pickup|Return/.test(g.label) ? null : capacityFor(g.offeringId, g.label);
+    return (
+      <div key={g.key} className="bg-white rounded-2xl border-2 border-[#ECECEC]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#FEC008]/20 border-b border-[#ECECEC] rounded-t-[14px]">
+          <div className="text-sm font-bold">
+            <span className="tabular-nums">{g.time}</span> • {g.title}
+            {g.label && <span className="font-normal text-[#636368]"> ({g.label})</span>}
+          </div>
+          <span className={`${pill} bg-white border border-[#D9D9DB] tabular-nums`}>
+            {g.guests}
+            {cap ? ` / ${cap}` : ''} guest{g.guests === 1 && !cap ? '' : 's'}
+          </span>
+        </div>
+        <div className="[&>*:last-child]:rounded-b-[14px]">{g.rows.map((b) => renderRow(b))}</div>
+      </div>
+    );
+  });
+}
+
+export function DayManifest({ bookings, day, capacityFor, renderRow, first = null }) {
   const firstKey = first ? [...first].join(',') : '';
   const slots = useMemo(() => slotsForDay(bookings, day, first), [bookings, day, firstKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const guests = guestsIn(slots);
@@ -146,93 +161,33 @@ export function DayManifest({ bookings, day, capacityFor, onOpenWaivers, first =
       {slots.length === 0 && (
         <div className="p-6 rounded-2xl border border-dashed border-[#D9D9DB] text-center text-xs text-[#636368]">No bookings this day.</div>
       )}
-      {slots.map((g) => {
-        const cap = /Pickup|Return/.test(g.label) ? null : capacityFor(g.offeringId, g.label);
-        return (
-          <div key={g.key} className="bg-white rounded-2xl border-2 border-[#ECECEC] overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#FEC008]/20 border-b border-[#ECECEC]">
-              <div className="text-sm font-bold">
-                <span className="tabular-nums">{g.time}</span> • {g.title}
-                {g.label && <span className="font-normal text-[#636368]"> ({g.label})</span>}
-              </div>
-              <span className={`${pill} bg-white border border-[#D9D9DB] tabular-nums`}>
-                {g.guests}
-                {cap ? ` / ${cap}` : ''} guest{g.guests === 1 && !cap ? '' : 's'}
-              </span>
-            </div>
-            <div className="divide-y divide-[#ECECEC]">
-              {g.rows.map((b) => {
-                const signed = (b.waivers || []).length;
-                const verified = (b.waivers || []).filter((w) => w.dockVerifiedAt).length;
-                const seats = b.jumpSeats || 0;
-                const seconds = (b.secondRiders || []).length;
-                const paid = b.paymentStatus === 'cash_due' ? '' : paidLabel(b);
-                return (
-                  <div key={b.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <span className="font-bold text-sm">{b.guestName}</span> <span className="text-[#636368]">× {b.quantity}{seats ? ` + ${seats} jump seat` : ''}</span>
-                      <div className="text-[#636368]">
-                        <span className="font-mono">{b.id}</span>
-                        {b.guestPhone ? ` • ${formatPhone(b.guestPhone)}` : ''}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {b.paymentStatus === 'cash_due' && <span className={`${alertPill} bg-[#F96015] text-white`}>Cash due ${b.totalAmount.toFixed(2)}</span>}
-                      {paid && <span className={`${pill} bg-[#F3F8E6] text-[#3D3D40] tabular-nums`}>{paid}</span>}
-                      <span className={`${pill} ${signed >= b.quantity && seconds >= seats ? 'bg-[#F3F8E6] text-[#3D3D40]' : 'bg-[#FDEDEB] text-[#D9251C] border border-[#D9251C]'}`}>
-                        Waivers {signed}/{b.quantity}{seats ? ` + ${seconds}/${seats}` : ''}
-                      </span>
-                      {isCompleted(b) ? <span className={`${pill} bg-[#3D3D40] text-white`}>Completed</span> : verified >= b.quantity && <span className={`${pill} bg-[#5F7F16] text-white`}>Checked in</span>}
-                      <button
-                        type="button"
-                        onClick={() => onOpenWaivers(b.id)}
-                        className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-[#F6F6F6] hover:border-[#FEC008] text-[11px] font-bold cursor-pointer"
-                      >
-                        Check In & Out
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
+      <SlotCards slots={slots} capacityFor={capacityFor} renderRow={renderRow} />
     </div>
   );
 }
 
-export function WeekManifest({ bookings, start, onPickDay, today }) {
+/** The week, a day at a time: each day's departures with the same booking rows as the day view. */
+export function WeekManifest({ bookings, start, onPickDay, today, capacityFor, renderRow, first = null }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+    <div className="space-y-5">
       {days.map((d) => {
-        const slots = slotsForDay(bookings, d);
+        const slots = slotsForDay(bookings, d, first);
         const guests = guestsIn(slots);
         return (
-          <button
-            key={d}
-            type="button"
-            onClick={() => onPickDay(d)}
-            className={`text-left bg-white rounded-2xl border-2 p-3 hover:border-[#FEC008] cursor-pointer ${d === today ? 'border-[#FEC008]' : 'border-[#ECECEC]'}`}
-          >
-            <div className="flex items-center justify-between">
+          <div key={d} className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => onPickDay(d)}
+              className={`w-full flex flex-wrap items-center justify-between gap-2 text-left px-4 py-2 rounded-xl border hover:border-[#FEC008] cursor-pointer ${d === today ? 'border-[#FEC008] bg-[#FFFBEA]' : 'border-[#ECECEC] bg-white'}`}
+            >
               <span className="text-xs font-bold">{dayLabel(d, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
-              <span className="text-[11px] text-[#636368] tabular-nums">{guests} guest{guests === 1 ? '' : 's'}</span>
-            </div>
-            <div className="mt-2 space-y-1">
-              {slots.length === 0 && <div className="text-[11px] text-[#9A9AA0]">No bookings</div>}
-              {slots.map((g) => (
-                <div key={g.key} className="text-[11px] flex justify-between gap-2">
-                  <span className="truncate">
-                    <span className="tabular-nums font-bold">{g.time}</span> {g.title}
-                    {g.label ? ` (${g.label})` : ''}
-                  </span>
-                  <span className="tabular-nums text-[#636368] shrink-0">{g.guests}</span>
-                </div>
-              ))}
-            </div>
-          </button>
+              <span className="text-[11px] text-[#636368] tabular-nums">
+                {slots.length === 0 ? 'No bookings' : `${slots.length} departure${slots.length === 1 ? '' : 's'} • ${guests} guest${guests === 1 ? '' : 's'}`}
+              </span>
+            </button>
+            <SlotCards slots={slots} capacityFor={capacityFor} renderRow={renderRow} />
+          </div>
         );
       })}
     </div>
