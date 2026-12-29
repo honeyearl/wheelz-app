@@ -1,7 +1,7 @@
 // /api/waivers — the rider forms, opened from the private link in the confirmation email.
 //   GET  ?booking=WLZ-…&t=TOKEN → booking summary + who has signed
 //   POST { bookingId, token, kind, legalName, dob, emergencyContact, emergencyPhone, agreed, signature, lang, … } → saves one signed form
-//   kind 'rider' (default): the Rental & Tour Agreement, one per scooter, with a photo ID.
+//   kind 'rider' (default): the Rental Agreement & Waiver, one per scooter, with a photo ID.
 //   kind 'second_rider': the Second Rider Form, one per jump seat; a parent or guardian also signs when the second rider is under 21.
 import crypto from 'node:crypto';
 import { supabase } from '../server/clients.js';
