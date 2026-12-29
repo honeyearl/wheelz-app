@@ -411,7 +411,7 @@ export async function sendCancelRequestEmail({ booking: b, operatorCode = null, 
       <p><strong>Booking:</strong> ${escapeHtml(b.id)}, ${escapeHtml(b.guest_name)}<br/>
          <strong>Experience:</strong> ${escapeHtml(b.title)}<br/>
          <strong>Schedule:</strong> ${escapeHtml(b.schedule_summary)}<br/>
-         <strong>Paid:</strong> ${money(b.total_amount)}</p>
+         <strong>Paid:</strong> ${money(b.total_amount)} ${b.payment_method === 'cash' ? 'in cash' : 'by card'}</p>
       <p>${button(portalLink(origin, 'requests'), 'Review the request')}</p>`)
   });
   return true;

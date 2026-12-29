@@ -3490,7 +3490,7 @@ export default function WheelzApp() {
                 {canRun && cancelRequests.map((b) => (
                   <div key={b.id} className="bg-white p-4 rounded-2xl border border-[#F5C2BE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="text-xs space-y-0.5">
-                      <div className="font-semibold">Cancel {b.id}? {b.guestName}, ${b.totalAmount.toFixed(2)}</div>
+                      <div className="font-semibold">Cancel {b.id}? {b.guestName}, ${b.totalAmount.toFixed(2)} • {b.paymentMethod === 'cash' ? 'Cash paid' : 'Card paid'}</div>
                       <div className="text-[#636368]">{b.title} • {b.scheduleSummary}</div>
                       <div className="text-[#636368]">{b.cancelRequestedBy}: “{b.cancelRequestNote}”</div>
                     </div>
