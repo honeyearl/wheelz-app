@@ -1,7 +1,7 @@
-// EMAILS: which emails go out, to whom. Guest emails switch on or off; each team member picks their staff alerts.
+// EMAILS: which emails go out, to whom. Guest emails switch on or off; every person who can be sent staff alerts has a row, every box can be changed.
 import React from 'react';
-import { card } from './ui.jsx';
-import { STAFF_ALERTS, guestOn, wants } from '../shared/emails.js';
+import { card, Chip } from './ui.jsx';
+import { STAFF_ALERTS, guestOn, gets, alertsOpenTo } from '../shared/emails.js';
 
 const ALERT_LABEL = { booking: 'New booking', waiver: 'Waivers complete', cancellation: 'Canceled / refunded', request: 'Requests' };
 // [event, guest switch, staff alert, other recipient]
@@ -22,16 +22,16 @@ const th = 'text-left font-semibold text-[#636368] py-2 pr-3 whitespace-nowrap';
 const td = 'py-2 pr-3 align-middle';
 const box = 'accent-[#3D3D40] w-4 h-4 cursor-pointer disabled:cursor-default';
 
-export default function EmailsPanel({ emails, team, busy, onSave }) {
+export default function EmailsPanel({ emails, team, operators = [], busy, onSave, onSaveAlerts }) {
   if (!emails) return null;
-  const locked = team?.vercel?.alerts || [];
-  const members = team?.members || [];
-  const people = [...new Set([...locked, ...members.filter((m) => m.alerts).map((m) => m.email)])];
+  const people = team?.people || [];
+  // Same groups as the Team list: Wheelz people hear about every booking, an operator's people about their own
+  const groups = [
+    { name: 'Wheelz', rows: people.filter((p) => p.wheelz) },
+    ...operators.map((o) => ({ name: o.name, paused: !o.active, rows: people.filter((p) => !p.wheelz && p.operatorCode === o.code) }))
+  ].filter((g) => g.rows.length);
   const setGuest = (event, on) => onSave({ ...emails, guest: { ...emails.guest, [event]: on } });
-  const setAlert = (email, alert, on) => {
-    const now = STAFF_ALERTS.filter((a) => (a === alert ? on : wants(emails, email, a)));
-    onSave({ ...emails, people: { ...emails.people, [email]: now } });
-  };
+  const setAlert = (p, alert, on) => onSaveAlerts(p.email, STAFF_ALERTS.filter((a) => (a === alert ? on : gets(emails, p, a))));
 
   return (
     <section className={`${card} space-y-4`} aria-label="Emails">
@@ -59,15 +59,22 @@ export default function EmailsPanel({ emails, team, busy, onSave }) {
             <tr className="border-b border-[#ECECEC]"><th className={th}>Staff alerts</th>{STAFF_ALERTS.map((a) => <th key={a} className={th}>{ALERT_LABEL[a]}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-[#ECECEC]">
-            {people.map((email) => (
-              <tr key={email}>
-                <td className={`${td} break-all min-w-[11rem]`}>{email}</td>
-                {STAFF_ALERTS.map((a) => (
-                  <td key={a} className={td}>
-                    <input type="checkbox" aria-label={`${email}: ${ALERT_LABEL[a]}`} className={box} disabled={busy || locked.includes(email)} checked={locked.includes(email) || wants(emails, email, a)} onChange={(e) => setAlert(email, a, e.target.checked)} />
-                  </td>
+            {groups.map((g) => (
+              <React.Fragment key={g.name}>
+                <tr><td colSpan={STAFF_ALERTS.length + 1} className="pt-3 pb-1.5 font-semibold"><span className="flex items-center gap-2">{g.name}{g.paused && <Chip tone="bad">Paused</Chip>}</span></td></tr>
+                {g.rows.map((p) => (
+                  <tr key={p.email}>
+                    <td className={`${td} break-all min-w-[11rem]`}>{p.email}</td>
+                    {STAFF_ALERTS.map((a) => (
+                      <td key={a} className={td}>
+                        {alertsOpenTo(p).includes(a) && (
+                          <input type="checkbox" aria-label={`${p.email}: ${ALERT_LABEL[a]}`} className={box} disabled={busy} checked={gets(emails, p, a)} onChange={(e) => setAlert(p, a, e.target.checked)} />
+                        )}
+                      </td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
+              </React.Fragment>
             ))}
           </tbody>
         </table>

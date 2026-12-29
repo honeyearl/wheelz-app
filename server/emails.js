@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import { resend } from './clients.js';
 import { alertsFor, deciders, replyEmails } from './operators.js';
 import { emailSettings } from './emailSettings.js';
-import { guestOn, wants } from '../shared/emails.js';
+import { guestOn } from '../shared/emails.js';
 import { WAIVER_BUCKET } from './waivers.js';
 import { supabase } from './clients.js';
 import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from './links.js';
@@ -48,18 +48,13 @@ export async function send({ to, subject, html, attachments, replyTo, key, heade
 
 /** Alerts the Wheelz team and, separately, each operator serving the booking. `alert` is the kind each person can switch off (shared/emails.js). */
 async function alertStaff(b, { subject, html, key, alert, settings }) {
-  const [{ wheelz, byOperator }, saved] = await Promise.all([alertsFor(b.operator_codes), settings || emailSettings()]);
-  const locked = replyEmails(); // OPERATOR_ALERT_EMAIL always gets alerts
-  const keep = (e) => locked.includes(e) || wants(saved, e, alert);
-  const groups = [[wheelz.filter(keep), key], ...Object.entries(byOperator).map(([code, emails]) => [emails.filter((e) => !wheelz.includes(e) && keep(e)), `${key}-${code}`])];
+  const { wheelz, byOperator } = await alertsFor(b.operator_codes, alert, settings || (await emailSettings()));
+  const groups = [[wheelz, key], ...Object.entries(byOperator).map(([code, emails]) => [emails, `${key}-${code}`])];
   await Promise.all(groups.filter(([to]) => to.length).map(([to, k]) => send({ to, subject, html, key: k })));
 }
 
 /** The people who decide on a request, minus those who switched request emails off. */
-const requestDeciders = async (operatorCode) => {
-  const saved = await emailSettings();
-  return deciders(operatorCode, (email) => wants(saved, email, 'request'));
-};
+const requestDeciders = async (operatorCode) => deciders(operatorCode, await emailSettings());
 
 /** Tax lines, left out when the offering has taxes switched off. */
 const taxRows = (b) =>

@@ -1,4 +1,5 @@
 import { supabase } from './clients.js';
+import { gets, cleanEmailSettings } from '../shared/emails.js';
 
 // Who can sign in to the portal, and what they can do:
 //   admin     everything, everywhere
@@ -59,24 +60,49 @@ const teamRows = async () => {
   return data || [];
 };
 
-/** Who is emailed about a booking: { wheelz: [emails], byOperator: { code: [emails] } }. Each person can switch alerts off. */
-export async function alertsFor(codes = []) {
-  const [team, ops] = await Promise.all([
-    teamRows(),
-    codes?.length ? supabase.from('operators').select('code, emails').in('code', codes).eq('active', true) : { data: [] }
-  ]);
-  if (ops.error) console.error('Operator lookup failed:', ops.error.message);
-  const on = team.filter((m) => m.alerts);
-  const wheelz = [...new Set([...replyEmails(), ...on.filter((m) => !m.operator_code).map((m) => m.email)])];
-  const byOperator = Object.fromEntries((ops.data || []).map((o) => [o.code, [...new Set([...(o.emails || []), ...on.filter((m) => m.operator_code === o.code).map((m) => m.email)])]]));
+/**
+ * Everyone who can be sent staff alerts: owners (ADMIN_EMAILS), the Team tab, OPERATOR_ALERT_EMAIL in Vercel and an operator's old email list.
+ * { email, role, operatorCode, owner, wheelz (alerted about every booking), on (the Alerts switch) }
+ */
+export async function alertPeople() {
+  const [team, ops] = await Promise.all([teamRows(), supabase.from('operators').select('code, emails, active')]);
+  if (ops.error && !isMissingTable(ops.error)) console.error('Operator lookup failed:', ops.error.message);
+  const owners = adminEmails();
+  const fixed = replyEmails();
+  const people = new Map();
+  for (const email of owners) people.set(email, { email, role: 'admin', operatorCode: '', owner: true, wheelz: true, on: false });
+  for (const m of team) {
+    const owner = owners.includes(m.email);
+    people.set(m.email, { email: m.email, role: owner ? 'admin' : m.role, operatorCode: owner ? '' : m.operator_code || '', owner, wheelz: owner || !m.operator_code, on: Boolean(m.alerts) });
+  }
+  for (const email of fixed) people.set(email, { email, role: '', operatorCode: '', owner: false, ...people.get(email), wheelz: true, on: true });
+  for (const o of (ops.data || []).filter((x) => x.active)) {
+    for (const email of (o.emails || []).map((e) => String(e).toLowerCase())) {
+      const p = people.get(email);
+      if (!p) people.set(email, { email, role: '', operatorCode: o.code, owner: false, wheelz: false, on: true });
+      else if (p.operatorCode === o.code) p.on = true;
+    }
+  }
+  return { people: [...people.values()], activeCodes: (ops.data || []).filter((o) => o.active).map((o) => o.code) };
+}
+
+/** Who is emailed about a booking: { wheelz: [emails], byOperator: { code: [emails] } }, after each person's choices (Team tab, Emails). */
+export async function alertsFor(codes = [], alert, settings) {
+  const { people, activeCodes } = await alertPeople();
+  const yes = (p) => gets(settings, p, alert);
+  const wheelz = people.filter((p) => p.wheelz && yes(p)).map((p) => p.email);
+  const byOperator = Object.fromEntries(
+    (codes || []).filter((c) => activeCodes.includes(c)).map((c) => [c, people.filter((p) => !p.wheelz && p.operatorCode === c && yes(p)).map((p) => p.email)])
+  );
   return { wheelz, byOperator };
 }
 
-/** Who decides on a staff request: that operator's people, else the admins. `keep(email)` drops team members who switched these emails off. */
-export async function deciders(operatorCode = null, keep = () => true) {
-  const on = (await teamRows()).filter((m) => m.alerts && keep(m.email));
-  const own = operatorCode ? on.filter((m) => m.operator_code === operatorCode && m.role === 'operator').map((m) => m.email) : [];
-  return own.length ? own : [...new Set([...adminEmails(), ...on.filter((m) => m.role === 'admin').map((m) => m.email)])];
+/** Who decides on a staff request: that operator's operators, else the Wheelz admins. Each can switch these emails off. */
+export async function deciders(operatorCode = null, settings) {
+  const { people } = await alertPeople();
+  const yes = (p) => gets(settings, p, 'request');
+  const own = operatorCode ? people.filter((p) => p.operatorCode === operatorCode && yes(p)).map((p) => p.email) : [];
+  return own.length ? own : people.filter((p) => p.wheelz && yes(p)).map((p) => p.email);
 }
 
 // ---------------------------------------------------------------------------
@@ -95,7 +121,8 @@ export async function loadTeam(user) {
       ...rows
     ].map((m) => ({ ...m, owner: owners.includes(m.email) })),
     // Still set in Vercel; they keep working until removed there
-    vercel: { staff: list('OPERATOR_ALLOWED_EMAILS').filter((e) => !saved.has(e) && !owners.includes(e)), alerts: replyEmails() }
+    vercel: { staff: list('OPERATOR_ALLOWED_EMAILS').filter((e) => !saved.has(e) && !owners.includes(e)), alerts: replyEmails() },
+    people: (await alertPeople()).people // the Emails table
   };
 }
 
@@ -121,9 +148,21 @@ export const teamActions = {
       if (!op) return { status: 400, error: 'Operator not found.' };
     }
     const row = { role, operator_code: operatorCode, alerts: m.alerts !== false };
+    const wasOn = Boolean(old?.alerts);
     const { error } = old ? await supabase.from('team').update(row).eq('email', email) : await supabase.from('team').insert({ email, ...row, added_by: user.email });
     if (error?.code === '23514') return { status: 503, error: 'The database needs an update first: re-run supabase/schema.sql in Supabase.' };
     if (error) throw error;
+    // Alerts switched on (or a new person): a saved choice of no booking emails would leave the switch doing nothing, so it is cleared
+    if (row.alerts && !wasOn) {
+      const { data } = await supabase.from('catalog').select('offerings').eq('id', 'emails').maybeSingle();
+      const emails = cleanEmailSettings(data?.offerings);
+      if (emails.people[email] && !emails.people[email].some((a) => a !== 'request')) {
+        delete emails.people[email];
+        const saved = await supabase.from('catalog').upsert({ id: 'emails', offerings: emails, updated_at: new Date().toISOString(), updated_by: user.email });
+        if (saved.error) throw saved.error;
+        return { team: await loadTeam(user), ...(user.role === 'admin' ? { emails } : {}) };
+      }
+    }
     return { team: await loadTeam(user) };
   },
 
