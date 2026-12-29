@@ -36,6 +36,8 @@ function serviceStops(b) {
   }
   return [{ date: b.date, time: b.time || 'All day', label: '' }];
 }
+/** Bookings that need staff on any day from `from` to `to` (YYYY-MM-DD), each once. */
+export const bookingsBetween = (bookings, from, to) => bookings.filter((b) => serviceStops(b).some((s) => s.date >= from && s.date <= to));
 const backLabel = ({ deposit, refunded }) => [deposit > 0 && `deposit returned $${deposit.toFixed(2)}`, refunded > 0 && `refunded $${refunded.toFixed(2)}`].filter(Boolean).join(', ');
 export const statusOf = (b) =>
   b.paymentStatus === 'refunded' ? 'Refunded'
