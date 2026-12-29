@@ -2,6 +2,7 @@ import { rentalPrice, promoDiscount, feesFor, jumpSeatTotal } from '../shared/pr
 import { timesFor, isRentalTime, closeOf, wallMs, nowWall } from '../shared/schedule.js';
 import crypto from 'node:crypto';
 import { TAXES, getLocations } from './catalog.js';
+import { isBookable } from '../shared/catalog.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -40,6 +41,7 @@ function requireTime(value, ok, date, label, graceMinutes = 0) {
 export function buildQuote(input, offerings, promo = null) {
   const offering = offerings.find((o) => o.id === input.offeringId);
   if (!offering || offering.mode === 'track_only') throw new BookingError('Unknown experience');
+  if (!isBookable(offering)) throw new BookingError('This experience is not open for booking right now'); // draft, waitlist or archived
 
   const quantity = Number(input.quantity);
   if (!Number.isInteger(quantity) || quantity < 1) throw new BookingError('Invalid quantity');

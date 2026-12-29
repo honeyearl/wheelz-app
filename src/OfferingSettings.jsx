@@ -1,8 +1,11 @@
-// Per-offering settings in Offerings: rental rates with on/off switches, and who runs the experience.
+// Per-offering settings in Offerings: rental rates with on/off switches, who runs the experience,
+// and how it is listed on the homepage and at its own address.
 import React, { useState } from 'react';
 import { cleanTimes, scootersFrom, timesFor } from '../shared/schedule.js';
-import { RATE_SWITCHES, OFFERING_MODES, JUMP_SEAT_TYPES, JUMP_SEAT_PRICE } from '../shared/catalog.js';
+import { RATE_SWITCHES, OFFERING_MODES, JUMP_SEAT_TYPES, JUMP_SEAT_PRICE, OFFERING_STATUSES, PRICING_MODELS, statusOf, slugOf, slugify, pricingModelOf } from '../shared/catalog.js';
 import { rentalRates, rentalSummary } from '../shared/pricing.js';
+import OfferingIntro from './OfferingIntro.jsx';
+import { toJpegDataUrl } from './WaiverModals.jsx';
 
 /** Lengths a "Ride now" booking can have: the packages, or 1 to 4 hours on an hourly rate */
 const rideChoices = (o) => {
@@ -218,6 +221,251 @@ export function ServiceSettings({ offering: o, operators, locations, onChange })
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Listing: status, address, photos and the details shown on the homepage card and the booking page
+// ---------------------------------------------------------------------------
+const STATUS_NAMES = { draft: 'Draft', waitlist: 'Waitlist', bookable: 'Bookable', archived: 'Archived' };
+const PRICING_NAMES = { per_person: 'Person', per_unit: 'Unit', per_group: 'Group' };
+// The filters on descubrecatano.com
+const HOME_CATEGORIES = [['', 'None'], ['exp', 'Experiences'], ['tours', 'Tours'], ['events', 'Events'], ['eat', 'Food & Drink'], ['see', 'See'], ['nature', 'Nature'], ['family', 'Family'], ['free', 'Free']];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MAX_GALLERY = 8;
+
+/** The card on descubrecatano.com, close to how it looks there. */
+function HomeCard({ offering: o, lang }) {
+  const es = lang === 'es';
+  const pick = (en, esText) => (es ? esText || en : en) || '';
+  const waitlist = statusOf(o) === 'waitlist';
+  const times = o.type === 'fixed_slot_activity' ? timesFor(o) : [];
+  const when = waitlist ? (es ? 'Próximamente' : 'Coming soon') : times.length ? times.join(' · ') : es ? 'Consulta disponibilidad' : 'Check availability';
+  const pill = { display: 'inline-flex', padding: '8px 12px', borderRadius: 999, fontWeight: 700, fontSize: 12.5, whiteSpace: 'nowrap', border: '1.5px solid #E3EAE9' };
+  return (
+    <div style={{ width: 260, background: '#fff', borderRadius: 20, overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 0 0 1px #E3EAE9, 0 12px 30px -22px rgba(29,59,58,.45)', color: '#1D3B3A', fontFamily: 'Inter, system-ui, sans-serif' }}>
+      <div style={{ height: 190, background: '#F5F8F8' }}>
+        {o.heroImage && <img src={o.heroImage} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+      </div>
+      <div style={{ padding: '16px 18px 18px', display: 'grid', gap: 6 }}>
+        <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.2 }}>{pick(o.titleEn, o.titleEs)}</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 12.5, color: '#4A6362' }}>
+          {o.meetingPoint && <span>{o.meetingPoint}</span>}
+          <span>{when}</span>
+        </div>
+        <div style={{ fontSize: 13.5, lineHeight: 1.45, color: '#4A6362' }}>{pick(o.highlightEn, o.highlightEs)}</div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 10 }}>
+          <span style={{ ...pill, background: '#FF786B', borderColor: '#FF786B', color: '#fff' }}>{waitlist ? (es ? 'Únete a la lista de espera' : 'Join the waitlist') : es ? 'Reservar' : 'Book'}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ListingSettings({ offering: o, lang = 'en', onChange, onUpload }) {
+  const [busy, setBusy] = useState(''); // 'hero' | 'gallery' while photos upload
+  const [problem, setProblem] = useState('');
+  const [closedDay, setClosedDay] = useState('');
+  const input = 'w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs';
+  const status = statusOf(o);
+  const gallery = o.gallery || [];
+  const days = o.days || [];
+  const closed = o.blackoutDates || [];
+  const field = (id) => `${id}-${o.id}`;
+  const whole = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+  const ownUnits = o.type === 'duration_rental' && !scootersFrom(o); // a rental with no scooter location has a count of its own
+  const cell = ownUnits ? 'sm:col-span-3' : 'sm:col-span-4';
+
+  const addPhotos = async (files, where) => {
+    setProblem('');
+    setBusy(where);
+    const added = [];
+    try {
+      for (const file of [...files].slice(0, where === 'hero' ? 1 : MAX_GALLERY - gallery.length)) {
+        const local = URL.createObjectURL(file);
+        const url = await onUpload(await toJpegDataUrl(local, 1600, 0.82).finally(() => URL.revokeObjectURL(local)));
+        if (!url) break; // the portal already shows why
+        added.push(url);
+      }
+    } catch {
+      setProblem('That photo could not be read. Use a JPEG or PNG.');
+    }
+    if (added.length) onChange(where === 'hero' ? { heroImage: added[0] } : { gallery: [...gallery, ...added].slice(0, MAX_GALLERY) });
+    setBusy('');
+  };
+  const picker = (where, name, many) => (
+    <label className={`inline-flex px-3 py-1 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold ${busy ? 'opacity-50' : 'cursor-pointer'}`}>
+      {busy === where ? 'Uploading…' : name}
+      <input type="file" accept="image/jpeg,image/png,image/webp" multiple={many} disabled={Boolean(busy)} className="sr-only" onChange={(e) => { addPhotos(e.target.files, where); e.target.value = ''; }} />
+    </label>
+  );
+
+  return (
+    <div className="p-4 rounded-2xl border border-[#ECECEC] bg-[#FAFAFA] space-y-3.5">
+      <div>
+        <span className={label}>Status</span>
+        <div className="inline-flex p-1 rounded-full border border-[#ECECEC] bg-white" role="group" aria-label="Status">
+          {OFFERING_STATUSES.map((k) => (
+            <button key={k} type="button" aria-pressed={status === k} onClick={() => onChange({ status: k })} className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${status === k ? 'bg-[#FEC008]' : 'text-[#636368]'}`}>
+              {STATUS_NAMES[k]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <div className="sm:col-span-6">
+          <label className={label} htmlFor={field('slug')}>Address</label>
+          <div className="flex items-center gap-1 text-xs text-[#636368]">
+            /
+            <input id={field('slug')} className={input} placeholder={slugOf({ ...o, slug: '' })} value={o.slug || ''} onChange={(e) => onChange({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 60) })} onBlur={(e) => onChange({ slug: slugify(e.target.value) })} />
+          </div>
+        </div>
+        <div className="sm:col-span-3">
+          <label className={label} htmlFor={field('cat')}>Category</label>
+          <select id={field('cat')} className={input} value={o.category || ''} onChange={(e) => onChange({ category: e.target.value })}>
+            {HOME_CATEGORIES.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+            {o.category && !HOME_CATEGORIES.some(([k]) => k === o.category) && <option value={o.category}>{o.category}</option>}
+          </select>
+        </div>
+        <div className="sm:col-span-3">
+          <label className={label} htmlFor={field('sort')}>Sort order</label>
+          <input id={field('sort')} type="number" min="0" max="9999" className={`${input} tabular-nums`} value={o.sortOrder || 0} onChange={(e) => onChange({ sortOrder: whole(e.target.value, 9999) })} />
+        </div>
+        <label className="sm:col-span-12 flex items-center gap-2 text-xs font-medium cursor-pointer">
+          <input type="checkbox" checked={Boolean(o.featured)} onChange={(e) => onChange({ featured: e.target.checked })} className="accent-[#3D3D40]" />
+          Featured
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {[['descEn', 'Long description (EN)'], ['descEs', 'Descripción larga (ES)']].map(([k, name]) => (
+          <div key={k}>
+            <label className={label} htmlFor={field(k)}>{name}</label>
+            <textarea id={field(k)} rows={4} maxLength={2000} className={input} value={o[k] || ''} onChange={(e) => onChange({ [k]: e.target.value })} />
+          </div>
+        ))}
+        {[['durationEn', 'Duration (EN)'], ['durationEs', 'Duración (ES)']].map(([k, name]) => (
+          <div key={k}>
+            <label className={label} htmlFor={field(k)}>{name}</label>
+            <input id={field(k)} className={input} value={o[k] || ''} onChange={(e) => onChange({ [k]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <span className={label}>Photos</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {o.heroImage && <img src={o.heroImage} alt="Main photo" className="h-16 w-24 object-cover rounded-xl border border-[#D9D9DB]" />}
+          {onUpload && picker('hero', o.heroImage ? 'Replace main photo' : 'Add main photo', false)}
+          {o.heroImage && <button type="button" onClick={() => onChange({ heroImage: '' })} className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold cursor-pointer">Remove</button>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {gallery.map((url, i) => (
+            <span key={url} className="relative">
+              <img src={url} alt={`Gallery photo ${i + 1}`} className="h-16 w-24 object-cover rounded-xl border border-[#D9D9DB]" />
+              <button type="button" aria-label={`Remove gallery photo ${i + 1}`} onClick={() => onChange({ gallery: gallery.filter((x) => x !== url) })} className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-[#D9D9DB] text-[10px] cursor-pointer">✕</button>
+            </span>
+          ))}
+          {onUpload && gallery.length < MAX_GALLERY && picker('gallery', 'Add gallery photos', true)}
+        </div>
+        {problem && <div className="text-[11px] font-semibold text-[#D9251C]">{problem}</div>}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2">
+        <div className={cell}>
+          <label className={label} htmlFor={field('per')}>Price is per</label>
+          <select id={field('per')} className={input} value={pricingModelOf(o)} onChange={(e) => onChange({ pricingModel: e.target.value })}>
+            {PRICING_MODELS.map((k) => <option key={k} value={k}>{PRICING_NAMES[k]}</option>)}
+          </select>
+        </div>
+        {ownUnits && (
+          <div className={cell}>
+            <label className={label} htmlFor={field('units')}>Units</label>
+            <input id={field('units')} type="number" min="1" max="9999" className={`${input} tabular-nums`} value={o.maxFleetCount || 0} onChange={(e) => onChange({ maxFleetCount: Math.max(1, whole(e.target.value, 9999)) })} />
+          </div>
+        )}
+        <div className={cell}>
+          <label className={label} htmlFor={field('age')}>Minimum age</label>
+          <input id={field('age')} type="number" min="0" max="99" className={`${input} tabular-nums`} value={o.minAge || 0} onChange={(e) => onChange({ minAge: whole(e.target.value, 99) })} />
+        </div>
+        <div className={cell}>
+          <label className={label} htmlFor={field('lb')}>Maximum weight (lb)</label>
+          <input id={field('lb')} type="number" min="0" max="1000" className={`${input} tabular-nums`} value={o.maxWeightLb || 0} onChange={(e) => onChange({ maxWeightLb: whole(e.target.value, 1000) })} />
+        </div>
+        {[['restrictionsEn', 'Restrictions (EN)'], ['restrictionsEs', 'Restricciones (ES)']].map(([k, name]) => (
+          <div key={k} className="col-span-2 sm:col-span-6">
+            <label className={label} htmlFor={field(k)}>{name}</label>
+            <input id={field(k)} maxLength={300} className={input} value={o[k] || ''} onChange={(e) => onChange({ [k]: e.target.value })} />
+          </div>
+        ))}
+        <div className="col-span-2 sm:col-span-6">
+          <label className={label} htmlFor={field('map')}>Map link</label>
+          <input id={field('map')} type="url" placeholder="https://" className={input} value={o.mapUrl || ''} onChange={(e) => onChange({ mapUrl: e.target.value.trim() })} />
+        </div>
+        <div className="col-span-2 sm:col-span-6">
+          <label className={label} htmlFor={field('vendor')}>Partner name</label>
+          <input id={field('vendor')} maxLength={80} className={input} value={o.vendorName || ''} onChange={(e) => onChange({ vendorName: e.target.value })} />
+        </div>
+      </div>
+
+      <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+        <legend className={label}>Days it runs</legend>
+        {WEEKDAYS.map((name, d) => (
+          <label key={name} className="flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" className="accent-[#3D3D40]" checked={!days.length || days.includes(d)} onChange={(e) => {
+              const next = (days.length ? days : [0, 1, 2, 3, 4, 5, 6]).filter((x) => x !== d).concat(e.target.checked ? [d] : []).sort();
+              onChange({ days: next.length === 7 ? [] : next });
+            }} />
+            {name}
+          </label>
+        ))}
+      </fieldset>
+
+      <div>
+        <span className={label}>Closed dates</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {closed.map((d) => (
+            <span key={d} className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full bg-[#FFFBEA] border border-[#FEC008] text-xs font-medium tabular-nums">
+              {d}
+              <button type="button" aria-label={`Remove ${d}`} onClick={() => onChange({ blackoutDates: closed.filter((x) => x !== d) })} className="w-5 h-5 rounded-full hover:bg-[#FEC008] cursor-pointer">✕</button>
+            </span>
+          ))}
+          <input type="date" aria-label="New closed date" value={closedDay} onChange={(e) => setClosedDay(e.target.value)} className="px-2 py-1 rounded-lg border border-[#D9D9DB] bg-white text-xs" />
+          <button type="button" disabled={!closedDay} onClick={() => { onChange({ blackoutDates: [...new Set([...closed, closedDay])].sort() }); setClosedDay(''); }} className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-white text-xs font-semibold cursor-pointer disabled:opacity-50">Add</button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label className={label} htmlFor={field('waiver')}>Waiver template</label>
+          <input id={field('waiver')} maxLength={40} className={input} value={o.waiverTemplate || ''} onChange={(e) => onChange({ waiverTemplate: e.target.value })} />
+        </div>
+        <div className="flex flex-wrap items-end gap-2 text-xs font-medium pb-2">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={Boolean(o.shipRule?.on)} onChange={(e) => onChange({ shipRule: { on: e.target.checked, bufferMinutes: o.shipRule?.bufferMinutes || 60 } })} className="accent-[#3D3D40]" />
+            Back to your ship
+          </label>
+          {o.shipRule?.on && (
+            <label className="flex items-center gap-1">
+              <input type="number" min="1" max="600" aria-label="Back to your ship minutes" value={o.shipRule.bufferMinutes || 0} onChange={(e) => onChange({ shipRule: { on: true, bufferMinutes: whole(e.target.value, 600) } })} className="w-20 px-2 py-1 rounded-lg border border-[#D9D9DB] bg-white tabular-nums" />
+              minutes before all-aboard
+            </label>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 pt-1">
+        <div className={['waitlist', 'bookable'].includes(status) ? '' : 'opacity-40'}>
+          <span className={label}>Homepage card</span>
+          <HomeCard offering={o} lang={lang} />
+        </div>
+        <div className={status === 'bookable' ? '' : 'opacity-40'}>
+          <span className={label}>Booking page</span>
+          <div className="p-4 rounded-2xl bg-[#F6F6F6] border border-[#ECECEC]"><OfferingIntro offering={o} lang={lang} /></div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -6,11 +6,11 @@ import { assertCapacity } from './capacity.js';
 import { buildQuote, BookingError, creditQuote, guestOf, pickupFor, rowOf } from './pricing.js';
 import { sendConfirmationEmails } from './emails.js';
 import { siteOrigin } from './links.js';
-import { operatorsOf } from '../shared/catalog.js';
+import { operatorsOf, isBookable } from '../shared/catalog.js';
 
 /** What an operator can move guests to: their own offerings and the ones Wheelz runs. */
 export const transferRides = (offerings, code) =>
-  offerings.filter((o) => ['', code].includes(o.operatorCode || '') && o.mode !== 'track_only' && o.type !== 'multi_leg_bundle');
+  offerings.filter((o) => ['', code].includes(o.operatorCode || '') && o.mode !== 'track_only' && o.type !== 'multi_leg_bundle' && isBookable(o));
 
 export const transferActions = {
   // `review: true` only prices it

@@ -9,7 +9,7 @@ import { supabase, resend } from '../server/clients.js';
 import { emailSettings, emailActions } from '../server/emailSettings.js';
 import { accessFor, operatorFromRequest, createOperatorSignInLink, isMissingTable, runs, loadTeam, teamActions } from '../server/operators.js';
 import { getCatalog, publishCatalog, getLocations, locationActions, owns } from '../server/catalog.js';
-import { waiversForBookings } from '../server/waivers.js';
+import { waiversForBookings, parseImageDataUrl } from '../server/waivers.js';
 import {
   sendChangeRequestEmail, sendChangeDecisionEmail, sendPayoutStatement, sendCashReceipt, sendCancellationEmails, send, wrap, button
 } from '../server/emails.js';
@@ -253,6 +253,19 @@ const ACTIONS = {
     if (user.operatorCode) next = mergeOperatorOfferings((await getCatalog()).offerings, Array.isArray(body.offerings) ? body.offerings : [], user.operatorCode);
     else if (user.role !== 'admin') next = keepServiceSettings((await getCatalog()).offerings, body.offerings);
     return { catalog: { offerings: mine(await publishCatalog(next, user.email)) } };
+  },
+
+  // Admins and operators: a photo for an offering (homepage card and booking page). Answers with its public link;
+  // the link is saved with the offering when the catalog is published.
+  async uploadOfferingImage(user, body) {
+    if (!runs(user)) return { status: 403, error: 'Only admins and operators can add photos.' };
+    const image = parseImageDataUrl(body.image, { maxBytes: 3_000_000 });
+    if (!image) return { status: 400, error: 'Choose a JPEG, PNG or WebP photo under 3 MB.' };
+    const bucket = supabase.storage.from('offerings');
+    const path = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${image.ext}`;
+    const { error } = await bucket.upload(path, image.buffer, { contentType: image.contentType, cacheControl: '31536000' });
+    if (error) throw error;
+    return { url: bucket.getPublicUrl(path).data.publicUrl };
   },
 
   // Staff: propose changes for their operator (or an admin) to approve
