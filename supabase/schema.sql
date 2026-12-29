@@ -394,4 +394,10 @@ alter table public.booking_waivers add column if not exists pdf_path            
 alter table public.booking_waivers alter column id_photo_path drop not null;                                        -- second riders show no ID
 update storage.buckets set allowed_mime_types = array['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] where id = 'waivers';
 
+-- ----------------------------------------------------------------------------
+-- One code, a different discount per experience
+-- ----------------------------------------------------------------------------
+-- [{ "offeringId": "...", "kind": "percent" | "amount" | "hourly", "value": 5 }]; these replace the code's main discount on that experience
+alter table public.promo_codes add column if not exists offering_rules jsonb not null default '[]';
+
 notify pgrst, 'reload schema';

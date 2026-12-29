@@ -111,15 +111,17 @@ export function buildQuote(input, offerings, promo = null) {
   const jumpSeatAmount = jumpSeatTotal(offering, jumpSeats);
   baseSubtotal = round2(rideSubtotal + jumpSeatAmount);
   let discountAmount = 0;
+  let discountKind = '';
   if (promo) {
-    const { amount, error } = promoDiscount(promo, { offeringId: offering.id, subtotal: baseSubtotal, quantity, rental });
+    const { amount, error, kind } = promoDiscount(promo, { offeringId: offering.id, subtotal: baseSubtotal, quantity, rental });
     if (error) throw new BookingError(error);
     discountAmount = amount;
+    discountKind = kind;
     baseSubtotal = round2(baseSubtotal - amount); // taxes and commissions are on the discounted price
   }
   // What the jump seat brings in after its share of the discount (partner commission is on the ride only).
   // Percent and fixed codes are spread over ride + jump seat; a per-hour code only touches the ride.
-  const spread = promo && ['percent', 'amount'].includes(promo.kind) && rideSubtotal + jumpSeatAmount > 0;
+  const spread = ['percent', 'amount'].includes(discountKind) && rideSubtotal + jumpSeatAmount > 0;
   const jumpSeatNet = round2(spread ? jumpSeatAmount * (baseSubtotal / (rideSubtotal + jumpSeatAmount)) : jumpSeatAmount - Math.max(0, discountAmount - rideSubtotal));
   const taxable = offering.taxable !== false;
   const tax1Amount = taxable ? round2((baseSubtotal * TAXES.tax1.ratePercent) / 100) : 0;

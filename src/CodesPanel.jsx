@@ -7,7 +7,7 @@ import { inputCls, primaryBtn, plainBtn, card, Field, Empty, Chip } from './ui.j
 
 export const PAGES = [['/', 'Home'], ['/srpr', 'SRPR'], ['/all', 'All']];
 const EMPTY = { isNew: true, code: '', name: '', path: '/', active: true, discount: null, commission: '', email: '', payoutMethod: '' };
-const DISCOUNT = { kind: 'percent', value: '', expiresOn: '', maxUses: '', offeringIds: [] };
+const DISCOUNT = { kind: 'percent', value: '', expiresOn: '', maxUses: '', offeringIds: [], rules: [] };
 const KINDS = [['', 'None'], ['percent', '% off'], ['amount', '$ off'], ['hourly', '$ off per hour']];
 const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const clean = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 40);
@@ -28,6 +28,9 @@ function CodeForm({ initial, offerings, busy, onSave, onCancel }) {
   const setD = (patch) => set({ discount: { ...d, ...patch } });
   const choices = d?.kind === 'hourly' ? offerings.filter((o) => o.type === 'duration_rental') : offerings;
   const toggle = (id) => setD({ offeringIds: d.offeringIds.includes(id) ? d.offeringIds.filter((x) => x !== id) : [...d.offeringIds, id] });
+  const rules = d?.rules || [];
+  const setRule = (i, patch) => setD({ rules: rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+  const isRental = (id) => offerings.find((o) => o.id === id)?.type === 'duration_rental';
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(c); }} className={`${card} space-y-4`}>
@@ -88,6 +91,25 @@ function CodeForm({ initial, offerings, busy, onSave, onCancel }) {
           </div>
         </fieldset>
       )}
+      {d && (
+        <fieldset className="text-xs space-y-2">
+          <legend className="font-semibold mb-1.5">By offering</legend>
+          {rules.map((r, i) => (
+            <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_9rem_7rem_auto] gap-2 items-center">
+              <select required aria-label={`Offering ${i + 1}`} className={inputCls} value={r.offeringId} onChange={(e) => setRule(i, { offeringId: e.target.value, ...(r.kind === 'hourly' && !isRental(e.target.value) ? { kind: 'amount' } : {}) })}>
+                <option value="">Offering</option>
+                {offerings.filter((o) => o.id === r.offeringId || !rules.some((x) => x.offeringId === o.id)).map((o) => <option key={o.id} value={o.id}>{o.titleEn}</option>)}
+              </select>
+              <select aria-label={`Discount ${i + 1}`} className={inputCls} value={r.kind} onChange={(e) => setRule(i, { kind: e.target.value })}>
+                {KINDS.filter(([k]) => k && (k !== 'hourly' || isRental(r.offeringId))).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+              </select>
+              <input required aria-label={r.kind === 'percent' ? `Percent ${i + 1}` : `Dollars ${i + 1}`} type="number" min="0.01" step="0.01" max={r.kind === 'percent' ? 100 : undefined} className={inputCls} value={r.value} onChange={(e) => setRule(i, { value: e.target.value })} />
+              <button type="button" onClick={() => setD({ rules: rules.filter((_, j) => j !== i) })} className={plainBtn}>Remove</button>
+            </div>
+          ))}
+          {rules.length < offerings.length && <button type="button" onClick={() => setD({ rules: [...rules, { offeringId: '', kind: 'amount', value: '' }] })} className={plainBtn}>+ Add offering</button>}
+        </fieldset>
+      )}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={plainBtn}>Cancel</button>
         <button type="submit" disabled={busy} className={primaryBtn}>{busy ? 'Saving…' : 'Save'}</button>
@@ -105,7 +127,7 @@ function CodeRow({ code: c, origin, titles, busy, onEdit, onToggle, onPayout }) 
   const today = prDate();
   const ended = d && ((d.expiresOn && d.expiresOn < today) || (d.maxUses && d.uses >= d.maxUses));
   const does = [
-    d && `${describePromo(d)}${d.offeringIds.length ? ` on ${d.offeringIds.map((id) => titles[id] || id).join(', ')}` : ''}${d.maxUses ? `, ${d.uses} of ${d.maxUses} used` : ''}${d.expiresOn ? `, ends ${d.expiresOn}` : ''}`,
+    d && `${describePromo(d)}${d.offeringIds.length ? ` on ${d.offeringIds.map((id) => titles[id] || id).join(', ')}` : ''}${(d.rules || []).map((r) => `; ${describePromo(r)} on ${titles[r.offeringId] || r.offeringId}`).join('')}${d.maxUses ? `, ${d.uses} of ${d.maxUses} used` : ''}${d.expiresOn ? `, ends ${d.expiresOn}` : ''}`,
     c.commission > 0 && `${c.commission}% commission`,
     `opens ${c.path}`
   ].filter(Boolean).join(' • ');

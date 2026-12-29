@@ -3,7 +3,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
 import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
-import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, describePromo, feesFor, feeLabel, moneyBack, jumpSeatTotal } from '../shared/pricing.js';
+import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, promoFor, describePromo, feesFor, feeLabel, moneyBack, jumpSeatTotal } from '../shared/pricing.js';
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
 import { scootersAt, unitsLeft, jumpSeatsLeft, usesOf } from '../shared/capacity.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator, supabaseBrowser } from './operatorAuth.js';
@@ -1716,7 +1716,7 @@ function WheelzBookingWidget({
                   </button>
                 )}
               </div>
-              {applied && !selectionSummary.promoProblem && <p className="text-[11px] font-bold text-[#5F7F16] mt-1">{promo ? t.promoOk(describePromo(promo)) : t.partnerOk(applied.partner)}</p>}
+              {applied && !selectionSummary.promoProblem && <p className="text-[11px] font-bold text-[#5F7F16] mt-1">{promo ? t.promoOk(describePromo(promoFor(promo, selectedOffering?.id) || promo)) : t.partnerOk(applied.partner)}</p>}
               {(codeError || selectionSummary.promoProblem) && (
                 <p className="text-[11px] font-bold text-[#D9251C] mt-1">{codeError || t.promoNotHere || selectionSummary.promoProblem}</p>
               )}
