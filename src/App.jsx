@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
-import { DEFAULT_OFFERINGS, describeCatalogChanges } from '../shared/catalog.js';
+import { DEFAULT_OFFERINGS, describeCatalogChanges, slugOf, statusOf } from '../shared/catalog.js';
 import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, promoFor, describePromo, feesFor, feeLabel, moneyBack, jumpSeatTotal } from '../shared/pricing.js';
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
 import { scootersAt, unitsLeft, jumpSeatsLeft, usesOf } from '../shared/capacity.js';
@@ -10,6 +10,9 @@ import { useOperatorSession, requestOperatorLink, signOutOperator } from './oper
 import { fetchCatalog, fetchPortal, portalAction, checkCode, fetchCart } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
 import { captureSource, savedSource } from './source.js';
+import { readPlan, dropFromPlan } from './plan.js';
+import { trackBooking } from './analytics.js';
+import OfferingIntro from './OfferingIntro.jsx';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween } from './Manifests.jsx';
 
@@ -17,8 +20,9 @@ import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDa
 // Until it arrives, each of them draws nothing.
 const loadOperatorPanels = onDemand(() => import('./operatorPanels.js'));
 const Nothing = () => null;
+const STATUS_LABELS = { draft: 'Draft', waitlist: 'Waitlist', archived: 'Archived' };
 const NO_PANELS = Object.fromEntries(
-  ['CodesPanel', 'ReportsPanel', 'CartsPanel', 'FleetPanel', 'LocationsPanel', 'ReturnPanel', 'ScannerModal', 'TeamPanel', 'EmailsPanel', 'TransferModal', 'CancelBookingModal', 'PlaceSettings', 'RentalRatesEditor', 'ServiceSettings', 'TimesEditor'].map((name) => [name, Nothing])
+  ['CodesPanel', 'ReportsPanel', 'CartsPanel', 'FleetPanel', 'LocationsPanel', 'ReturnPanel', 'ScannerModal', 'TeamPanel', 'EmailsPanel', 'TransferModal', 'CancelBookingModal', 'PlaceSettings', 'RentalRatesEditor', 'ServiceSettings', 'TimesEditor', 'ListingSettings'].map((name) => [name, Nothing])
 );
 
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
@@ -661,7 +665,8 @@ function WheelzBookingWidget({
   accentColor = '#FEC008',
   lang = 'en',
   compact = false,
-  resume = null // a saved cart opened from the reminder email
+  resume = null, // a saved cart opened from the reminder email
+  shown = null // the experiences to choose from, when the page is about one of them (/<slug>) or a plan (/plan)
 }) {
   const t = I18N[lang] || I18N.en;
 
@@ -681,13 +686,14 @@ function WheelzBookingWidget({
     : resume.time && resume.time !== 'Anytime' ? ahead(resume.date, resume.time) : resume.date >= todayKey);
   const savedRental = resumeFresh && resume.dropoffDate && isRentalTime(resume.time) ? resume : null;
 
-  const [selectedOfferingId, setSelectedOfferingId] = useState(resumeOk ? resume.offeringId : config.offerings[0]?.id || 'tour-catano');
+  const cards = shown || config.offerings;
+  const [selectedOfferingId, setSelectedOfferingId] = useState(resumeOk ? resume.offeringId : cards[0]?.id || 'tour-catano');
 
   useEffect(() => {
-    if (!config.offerings.some((o) => o.id === selectedOfferingId)) {
-      setSelectedOfferingId(config.offerings[0]?.id || '');
+    if (!cards.some((o) => o.id === selectedOfferingId)) {
+      setSelectedOfferingId(cards[0]?.id || '');
     }
-  }, [config.offerings, selectedOfferingId]);
+  }, [cards, selectedOfferingId]);
 
   const [singleDate, setSingleDate] = useState(saved(resume?.date));
   const [singleTime, setSingleTime] = useState(resume?.time || DAILY_LAUNCH_TIMES[0]);
@@ -760,7 +766,7 @@ function WheelzBookingWidget({
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
   const [confirmedBookingId, setConfirmedBookingId] = useState(null);
 
-  const selectedOffering = config.offerings.find((o) => o.id === selectedOfferingId) || config.offerings[0];
+  const selectedOffering = cards.find((o) => o.id === selectedOfferingId) || cards[0];
   const getOfferingTitle = (item) => (lang === 'es' ? item.titleEs : item.titleEn);
 
   const confirmedBooking = useMemo(
@@ -974,7 +980,7 @@ function WheelzBookingWidget({
   }, [step, quantity, selectionSummary.maxAllowed]);
 
   // "Ride now": switched on per rental in Offerings; books that many hours from the next pickup
-  const rideNow = config.offerings.find((o) => o.type === 'duration_rental' && o.rideNow > 0 && !(o.pickups || []).length);
+  const rideNow = cards.find((o) => o.type === 'duration_rental' && o.rideNow > 0 && !(o.pickups || []).length);
   const rideHours = rideNow?.rideNow || 2;
   const ridePickup = nextPickup(rideHours);
   const rideEnd = wallMs(ridePickup.date, ridePickup.time) + rideHours * 3600000;
@@ -987,6 +993,7 @@ function WheelzBookingWidget({
     setQuantity(Math.min(quantity, rideLeft));
     setCheckoutError('');
     setStep('checkout');
+    trackBooking('booking_start', slugOf(rideNow));
   };
 
   // Step A: guest details submitted → server prices the booking and returns a Stripe clientSecret
@@ -1084,6 +1091,7 @@ function WheelzBookingWidget({
       dispatchDetail: ''
     };
     onCreateBooking(finalizedBooking);
+    trackBooking('booking_completed', slugOf(selectedOffering));
     setConfirmedBookingId(finalizedBooking.id);
     setPaymentSession(null);
     setReplaces(null);
@@ -1140,7 +1148,7 @@ function WheelzBookingWidget({
               01 • {t.step1Title}
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {config.offerings.map((item, cardIndex) => {
+              {cards.map((item, cardIndex) => {
                 const active = item.id === selectedOffering.id;
                 const visibleFees = (item.fees || []).filter((f) => f.active && Number(f.amount || 0) > 0);
                 return (
@@ -1568,6 +1576,7 @@ function WheelzBookingWidget({
               onClick={() => {
                 setCheckoutError('');
                 setStep('checkout');
+                trackBooking('booking_start', slugOf(selectedOffering));
               }}
               className="px-7 py-3.5 rounded-full text-white font-bold text-sm shadow-sm hover:opacity-95 disabled:opacity-40 transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 border-2 border-transparent"
               style={{ backgroundColor: '#FEC008', color: '#3D3D40' }}
@@ -2616,7 +2625,7 @@ export default function WheelzApp() {
   useEffect(() => {
     if (operatorMode && !panels) loadOperatorPanels().then(setPanels, (err) => console.error('The Operator Portal could not load:', err));
   }, [operatorMode, panels]);
-  const { CodesPanel, ReportsPanel, CartsPanel, FleetPanel, LocationsPanel, ReturnPanel, ScannerModal, TeamPanel, EmailsPanel, TransferModal, CancelBookingModal, PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor } = panels || NO_PANELS;
+  const { CodesPanel, ReportsPanel, CartsPanel, FleetPanel, LocationsPanel, ReturnPanel, ScannerModal, TeamPanel, EmailsPanel, TransferModal, CancelBookingModal, PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor, ListingSettings } = panels || NO_PANELS;
   const [liveStatus, setLiveStatus] = useState({ loading: false, error: '', loadedAt: null });
   const [signInNotice, setSignInNotice] = useState('');
   // Links from emails: ?waiver=ID&t=TOKEN (rider form), ?checkin=ID (QR scan), ?tab=requests (approvals), ?resume=ID&t=TOKEN (saved cart)
@@ -2672,6 +2681,16 @@ export default function WheelzApp() {
     setStoreOfferings(d.offerings);
     setStoreStock({ locations: d.locations || DEFAULT_LOCATIONS, busy: d.busy || [] });
   };
+  // /<slug> is one experience on sale; /plan is the visitor's saved ones. Any other address shows the list, as before.
+  const [storeLoaded, setStoreLoaded] = useState(false);
+  const [plan, setPlan] = useState(readPlan);
+  const ownPage = Boolean(pageSlug) && !pagePlaces && pageSlug !== 'all';
+  const linked = useMemo(() => (ownPage && pageSlug !== 'plan' && storeOfferings.find((o) => slugOf(o) === pageSlug)) || null, [ownPage, pageSlug, storeOfferings]);
+  const shown = useMemo(() => {
+    if (linked) return [linked];
+    const planned = pageSlug === 'plan' ? plan.map((slug) => storeOfferings.find((o) => slugOf(o) === slug)).filter(Boolean) : [];
+    return planned.length ? planned : null;
+  }, [linked, pageSlug, plan, storeOfferings]);
 
   const [operatorScope, setOperatorScope] = useState(null); // partner operator's name, or null for the Wheelz team
   const [closedBookings, setClosedBookings] = useState([]);
@@ -2737,7 +2756,7 @@ export default function WheelzApp() {
         setStoreNotice(err.message);
       }
     };
-    loadStore().catch(() => {});
+    loadStore().catch(() => {}).finally(() => setStoreLoaded(true));
   }, [deepLink]);
 
   const waiverReviewBooking = useMemo(() => bookings.find((b) => b.id === waiverReviewId) || null, [bookings, waiverReviewId]);
@@ -2977,6 +2996,7 @@ export default function WheelzApp() {
     const created = {
       id: `custom-${Date.now()}`,
       type: newTemplateType,
+      status: 'draft', // not on the homepage or on sale until its status is switched
       titleEn: newTitleEn.trim(),
       titleEs: newTitleEn.trim(),
       durationEn: preset.defaultDuration,
@@ -3138,7 +3158,8 @@ export default function WheelzApp() {
 
       <main className={`flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
         {!operatorMode ? (
-          <div className="space-y-6">
+          <div className={`space-y-6 ${ownPage && !shown && !storeLoaded ? 'invisible' : ''}`}>
+            {linked ? <OfferingIntro offering={linked} lang={lang} /> : (
             <div className="max-w-2xl space-y-2">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#F96015]">
                 <IconCompass className="w-3.5 h-3.5" />
@@ -3147,6 +3168,7 @@ export default function WheelzApp() {
               <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#3D3D40] leading-[1.12]">{t.heroTitle}</h1>
               <p className="text-sm text-[#636368] leading-relaxed">{t.heroSubtitle}</p>
             </div>
+            )}
 
             {storeNotice && <div className="p-3 rounded-xl bg-[#FFF6D6] border border-[#FEC008] text-xs font-semibold">{storeNotice}</div>}
 
@@ -3154,6 +3176,7 @@ export default function WheelzApp() {
               key={resumeCart?.id || 'new'}
               resume={resumeCart}
               config={storeConfig}
+              shown={shown}
               locations={storeStock.locations}
               busy={storeStock.busy}
               quickRide={pageLocation}
@@ -3161,6 +3184,7 @@ export default function WheelzApp() {
               onCreateBooking={(b) => {
                 setBookings((prev) => [b, ...prev]);
                 refreshStore();
+                setPlan(dropFromPlan(plan, slugOf(storeOfferings.find((o) => o.id === b.offeringId)))); // booked: off the plan
               }}
               onOpenWaiverModal={(ref) => setWaiverSign(ref)}
               affiliateId="direct"
@@ -3385,7 +3409,7 @@ export default function WheelzApp() {
                       <button type="button" aria-expanded={openOffering === item.id} onClick={() => setOpenOffering(openOffering === item.id ? null : item.id)} className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer">
                         <span className="min-w-0">
                           <span className="block font-display font-semibold text-sm text-[#3D3D40] truncate">{item.titleEn}</span>
-                          <span className="block text-[11px] text-[#636368]">{OFFERING_TYPE_LABELS[item.type] || item.type}</span>
+                          <span className="block text-[11px] text-[#636368]">{OFFERING_TYPE_LABELS[item.type] || item.type}{statusOf(item) !== 'bookable' && ` • ${STATUS_LABELS[statusOf(item)]}`}</span>
                         </span>
                         <span className="flex items-center gap-3 shrink-0 text-xs tabular-nums">
                           {item.type === 'duration_rental' ? rentalHeadline(item) : `$${item.pricePerGuest}`}
@@ -3488,6 +3512,7 @@ export default function WheelzApp() {
 
                       <PlaceSettings offering={item} onChange={(patch) => updateOffering(idx, patch)} />
                       {isAdmin && <ServiceSettings offering={item} operators={portal.operators} locations={portal.locations} onChange={(patch) => updateOffering(idx, patch)} />}
+                      <ListingSettings offering={item} lang={lang} onChange={(patch) => updateOffering(idx, patch)} onUpload={canRun ? async (image) => (await runPortalAction('photo', 'uploadOfferingImage', { image }))?.url || '' : null} />
 
                       <MultiFeeEditor
                         fees={item.fees || []}

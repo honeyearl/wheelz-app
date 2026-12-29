@@ -4,7 +4,7 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 
 ## Risks
 
-- **Hobby plan risk.** The app launches on the Vercel Hobby plan on purpose. Hobby is for non-commercial use only, so Vercel can pause the project. Scheduled jobs on Hobby run inside a timing window, not at an exact minute, and are capped per team per month; the 15-minute job (`/api/cron`) uses about 2,900 runs a month of a 5,000 team-wide allowance, and other projects in the team count against the same allowance. **Trigger to move to Pro:** the first paid booking from a real customer, any pause or warning from Vercel, a second scheduled job in the team, or reminders arriving late enough to matter.
+- **Hobby plan risk.** The app launches on the Vercel Hobby plan on purpose. Vercel's Terms of Service (section 4, https://vercel.com/legal/terms) limit Hobby to personal or non-commercial use, which a paid booking app is not; Vercel can also pause a Hobby team that goes over its included usage (https://vercel.com/docs/limits/fair-use-guidelines). Scheduled jobs on Hobby run inside a timing window, not at an exact minute, and are capped per team per month; the 15-minute job (`/api/cron`) uses about 2,900 runs a month of a 5,000 team-wide allowance, and other projects in the team count against the same allowance. **Trigger to move to Pro:** the first paid booking from a real customer, any pause or warning from Vercel, a second scheduled job in the team, or reminders arriving late enough to matter.
 - **One database.** Preview deployments have no settings and are behind Vercel sign-in, so nothing that needs the API can be tested before a merge. Automated tests cover the logic; live checks happen on production after merge.
 
 ## Assumptions
@@ -14,6 +14,26 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - **Status.** An offering without a status is `bookable`, which is how every offering behaved before statuses existed.
 - **Slug.** An offering without a slug gets one from its English title. Addresses the app already uses (`plan`, `q`, `srpr`, `all`, …) cannot be taken.
 - **Pricing model `per_group`** is stored and shown, but the checkout still prices per person or per unit. Charging a flat group price is a payment-logic change and needs approval first.
+- **New offerings start as Draft.** Before this change, a new offering went on sale as soon as it was published. The Offerings list shows the status next to the type whenever an offering is not on sale.
+- **Deep links.** `/<slug>` shows only that experience, with its own title and description in place of the scooter headline. An unknown, draft, waitlist or archived address shows the full list.
+- **`/plan` is a shortlist.** It shows the saved experiences under the usual headline; the guest books one at a time, the booked one leaves the plan, there are no remove buttons, the `dc_plan` cookie lasts 30 days.
+- **Photos.** Only admins and operators can upload. Photos are public files in the `offerings` storage bucket, shrunk to 1600 px in the browser, and are not deleted when taken off an offering.
+- **Checkout guard.** The server refuses to price an offering that is not bookable (draft, waitlist, archived), which also keeps it out of the operator transfer picker. An offering without a status counts as bookable, so the existing scooter prices are unchanged (covered by a test).
+- **Who may read the catalog.** `/api/catalog` plus `/api/interest` answer browsers on `https://descubrecatano.com`, `https://www.descubrecatano.com` or a developer machine (localhost). Homepage preview addresses (`*.workers.dev`) are refused, so a preview shows its bundled snapshot.
+- **Waitlist sign-ups.** Saved in the `interest` table (row-level security on, no public policies, server key only). One address may send 5 sign-ups in 10 minutes; only a fingerprint of the address is stored. No email is sent to the guest or to the team.
+- **Partner name is public.** It is shown to guests as "Operated by".
+- **Location pages.** An offering is listed on a location page only when an admin picks that location under "Scooters from". Without it, guests find it at its own address or at `/all`.
+
+## Simplified
+
+- **Stored and shown, not enforced:** days it runs, closed dates, the back-to-ship rule, the waiver template reference, per-group pricing. Checkout does not block a closed date or a day off; every booking uses the current rider agreement; the card price reads "/ guest" even when the price is per group.
+- **Rental wording says "scooters"** (count label, per-unit price, sold-out message) for every rental, whatever is rented.
+- **Multi-Leg Bundle** is wired to the two existing scooter tours. It is not a generic bundle.
+- **Changing an address breaks old links.** There is no redirect from a previous address.
+- **Homepage card preview** in the offering form is an approximation of the homepage card, not the homepage's own code.
+- **Public catalog on a database failure** answers 503 with no cached copy; the homepage must fall back to its bundled snapshot.
+- **Operator screens still in the public bundle:** the parts inside `src/App.jsx`, plus `Manifests.jsx` and the waiver review window. The separately loaded parts cut the main file from 727 kB to 447 kB (gzip 203 kB to 134 kB), both measured from builds with the same stand-in settings.
+- **Analytics.** Custom events (`booking_start`, `booking_completed`) need Vercel Pro; on Hobby only page views are recorded. A booking finished after a bank verification redirect is not counted by the browser event. A page view loses `?src=` when the app strips a waiver or resume link from the address.
 
 ## Deferred
 
@@ -25,4 +45,9 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - Partner and vendor ticketing, payouts and commission for non-scooter offerings.
 - Bundles, group discounts, seasonal pricing and blackout calendars beyond the simple blackout-date list.
 - Per-offering waiver templates and age-gate rules beyond the stored reference and minimum age.
-- Exact wording of the ship-time guarantee (kept in one constant until confirmed).
+- Exact wording of the ship-time guarantee (kept in one constant, `SHIP_RULE_WORDING` in `shared/catalog.js`, until confirmed).
+- Enforcing days, closed dates and the back-to-ship buffer at checkout.
+- A name for what a rental rents (unit wording), so non-scooter rentals read correctly.
+- Redirects from an offering's previous address.
+- Cleaning up photos no longer used by any offering.
+- Switching Vercel Web Analytics on in the dashboard at merge time (the code is in place; nothing is recorded until then).

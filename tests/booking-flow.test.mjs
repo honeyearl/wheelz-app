@@ -262,6 +262,29 @@ test('an operator moves a guest in from its own system: only a ride on sale that
   assert.equal((await act('transferIn', order)).status, 403); // transfers are for operators
 });
 
+test('a photo added in the back office gets a public link, saved with the offering and shown on the homepage feed', async () => {
+  start();
+  await addBoth('waitlist');
+  const up = await act('uploadOfferingImage', { image: ID_PHOTO });
+  assert.equal(up.status, 200, up.error);
+  assert.match(up.url, /^https:\/\/files\.test\/storage\/v1\/object\/public\/offerings\/[\w-]+\.jpg$/);
+  assert.equal(fake.db.files.size, 1);
+  const before = (await portal()).catalog.offerings;
+  const saved = await act('publishCatalog', { offerings: before.map((o) => (o.id === 'dummy-session' ? { ...o, heroImage: up.url, gallery: [up.url, 'javascript:alert(1)', 'http://plain.test/a.jpg'] } : o)) });
+  assert.equal(saved.status, 200, saved.error);
+  const card = (await homepage()).find((o) => o.slug === 'dummy-art-session');
+  assert.equal(card.heroImage, up.url);
+  assert.deepEqual(card.gallery, [up.url]); // only https links are kept
+  // Not a picture, a file that is not what it says, too big, or sent by staff: refused and nothing is stored
+  const big = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(3_100_000)]).toString('base64')}`;
+  for (const image of ['data:image/svg+xml;base64,PHN2Zy8+', 'data:text/html;base64,PGI+', SIGNATURE.replace('image/png', 'image/jpeg'), big, '']) {
+    assert.equal((await act('uploadOfferingImage', { image })).status, 400);
+  }
+  fake.db.team.push({ email: 'sam@wheelz.test', role: 'staff', operator_code: null });
+  assert.equal((await act('uploadOfferingImage', { image: ID_PHOTO }, 'user:sam@wheelz.test')).status, 403);
+  assert.equal(fake.db.files.size, 1);
+});
+
 test('archived: off the homepage and the booking page, no new bookings, earlier ones stay on the manifest', async () => {
   start();
   await addBoth('bookable');

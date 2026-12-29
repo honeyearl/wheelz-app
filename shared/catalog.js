@@ -143,6 +143,17 @@ export const kindOf = (o) => (o?.type === 'duration_rental' ? 'rental' : 'sessio
 export const slugOf = (o) => (SLUG_RE.test(o?.slug || '') && o.slug.length <= 60 ? o.slug : slugify(o?.titleEn) || String(o?.id || ''));
 export const pricingModelOf = (o) => (PRICING_MODELS.includes(o?.pricingModel) ? o.pricingModel : kindOf(o) === 'rental' ? 'per_unit' : 'per_person');
 
+/**
+ * "Back to your ship" wording, shown on an offering whose rule is switched on. This is the only place it is written;
+ * {minutes} becomes the offering's buffer.
+ */
+export const SHIP_RULE_WORDING = {
+  en: 'Cruise guests: this experience ends at least {minutes} minutes before all-aboard time.',
+  es: 'Cruceristas: esta experiencia termina al menos {minutes} minutos antes de la hora de abordaje.'
+};
+export const shipRuleLine = (o, lang = 'en') =>
+  o?.shipRule?.on && o.shipRule.bufferMinutes > 0 ? (SHIP_RULE_WORDING[lang] || SHIP_RULE_WORDING.en).replace('{minutes}', o.shipRule.bufferMinutes) : '';
+
 function listingFields(o) {
   return {
     slug: slugOf(o),
@@ -297,8 +308,15 @@ const LABELS = {
   pricePerGuest: 'price / guest', maxCapacityPerSlot: 'spots / slot', firstHourRate: 'first-hour rate', hourlyRate: 'hourly rate',
   firstDayRate: 'day-1 rate', additionalDayRate: 'extra-day rate', maxFleetCount: 'fleet size',
   titleEn: 'title (EN)', titleEs: 'title (ES)', highlightEn: 'description (EN)', highlightEs: 'description (ES)',
-  meetingPoint: 'meeting point'
+  meetingPoint: 'meeting point', durationEn: 'duration (EN)', durationEs: 'duration (ES)'
 };
+// Listing fields: named in the summary, without the before and after (long text, lists, links)
+const LISTING_LABELS = [
+  ['category', 'category', ''], ['sortOrder', 'sort order', 0], ['featured', 'featured', false],
+  ['descEn', 'long description (EN)', ''], ['descEs', 'long description (ES)', ''], ['heroImage', 'main photo', ''], ['gallery', 'photo gallery', []],
+  ['minAge', 'minimum age', 0], ['maxWeightLb', 'maximum weight', 0], ['restrictionsEn', 'restrictions (EN)', ''], ['restrictionsEs', 'restrictions (ES)', ''],
+  ['mapUrl', 'map link', ''], ['vendorName', 'partner name', ''], ['days', 'days it runs', []], ['blackoutDates', 'closed dates', []], ['waiverTemplate', 'waiver template', '']
+];
 const MONEY = new Set(['pricePerGuest', 'firstHourRate', 'hourlyRate', 'firstDayRate', 'additionalDayRate']);
 const show = (k, v) => (MONEY.has(k) ? `$${Number(v || 0).toFixed(2)}` : `"${v ?? ''}"`);
 
@@ -331,6 +349,10 @@ export function describeCatalogChanges(before = [], after = []) {
     if ((old.rideNow || 0) !== (o.rideNow || 0)) lines.push(`${o.titleEn}: Ride now ${o.rideNow ? `${o.rideNow}h` : 'off'}`);
     if (statusOf(old) !== statusOf(o)) lines.push(`${o.titleEn}: status ${statusOf(old)} → ${statusOf(o)}`);
     if (slugOf(old) !== slugOf(o)) lines.push(`${o.titleEn}: address /${slugOf(old)} → /${slugOf(o)}`);
+    for (const [k, name, empty] of LISTING_LABELS) if (JSON.stringify(old[k] ?? empty) !== JSON.stringify(o[k] ?? empty)) lines.push(`${o.titleEn}: ${name} changed`);
+    if (pricingModelOf(old) !== pricingModelOf(o)) lines.push(`${o.titleEn}: priced ${pricingModelOf(old).replace('_', ' ')} → ${pricingModelOf(o).replace('_', ' ')}`);
+    const ship = (x) => (x.shipRule?.on ? `on (${x.shipRule.bufferMinutes || 0} min)` : 'off');
+    if (ship(old) !== ship(o)) lines.push(`${o.titleEn}: back-to-ship rule ${ship(old)} → ${ship(o)}`);
     if ((old.taxable !== false) !== (o.taxable !== false)) lines.push(`${o.titleEn}: taxes turned ${o.taxable !== false ? 'on' : 'off'}`);
     const seatPrice = (x) => Number(x.jumpSeatPrice ?? JUMP_SEAT_PRICE);
     if (Boolean(old.jumpSeatOn) !== Boolean(o.jumpSeatOn)) lines.push(`${o.titleEn}: jump seat add-on turned ${o.jumpSeatOn ? `on ($${seatPrice(o).toFixed(2)} each)` : 'off'}`);
