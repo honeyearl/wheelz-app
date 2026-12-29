@@ -32,7 +32,7 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - **Changing an address breaks old links.** There is no redirect from a previous address.
 - **Homepage card preview** in the offering form is an approximation of the homepage card, not the homepage's own code.
 - **Public catalog on a database failure** answers 503 with no cached copy; the homepage must fall back to its bundled snapshot.
-- **Operator screens still in the public bundle:** the parts inside `src/App.jsx`, plus `Manifests.jsx` and the waiver review window. The separately loaded parts cut the main file from 727 kB to 447 kB (gzip 203 kB to 134 kB), both measured from builds with the same stand-in settings.
+- **Operator screens still in the public bundle:** the parts inside `src/App.jsx`, plus `Manifests.jsx` and the waiver review window. The separately loaded parts cut the main file from 731 kB to 448 kB (gzip 204 kB to 134 kB), both measured from builds with the same stand-in settings.
 - **Analytics.** Custom events (`booking_start`, `booking_completed`) need Vercel Pro; on Hobby only page views are recorded. A booking finished after a bank verification redirect is not counted by the browser event. A page view loses `?src=` when the app strips a waiver or resume link from the address.
 
 ## Deferred
