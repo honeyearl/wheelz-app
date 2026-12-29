@@ -14,8 +14,20 @@ export const cleanEmailSettings = (raw) => ({
 });
 
 export const guestOn = (settings, event) => settings?.guest?.[event] !== false;
-/** A person with no saved choice gets every alert. */
-export const wants = (settings, email, alert) => {
-  const list = settings?.people?.[String(email).toLowerCase()];
+const ROLE_ALERTS = ['booking', 'waiver', 'cancellation'];
+
+/** The alerts a person can be sent at all. Requests go to the people who decide on them: owners, Wheelz admins, an operator's operators. */
+export const alertsOpenTo = (p) => (p.owner || (p.role === 'admin' && !p.operatorCode) || (p.role === 'operator' && p.operatorCode) ? STAFF_ALERTS : ROLE_ALERTS);
+
+/**
+ * Does this person get this alert? `person` = { email, on, owner, role, operatorCode } (server/operators.js alertPeople).
+ * `on` is their Alerts switch in the Team list; owners are sent requests either way. A saved choice then narrows it; with none saved they get everything.
+ */
+export const gets = (settings, person, alert) => {
+  if (!alertsOpenTo(person).includes(alert)) return false;
+  if (!person.on && !(person.owner && alert === 'request')) return false;
+  const list = settings?.people?.[String(person.email).toLowerCase()];
   return !list || list.includes(alert);
 };
+/** True when the list would only work with the person's Alerts switch on. */
+export const needsSwitch = (person, list) => list.some((a) => !(person.owner && a === 'request'));
