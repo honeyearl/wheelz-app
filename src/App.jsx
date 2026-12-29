@@ -14,7 +14,7 @@ import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
 import { onDemand } from './onDemand.js';
-import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween } from './Manifests.jsx';
+import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
 
 // The Operator Portal's screens are one file of their own, fetched when the portal opens instead of with the booking page.
 // Until it arrives, each of them draws nothing.
@@ -2198,11 +2198,12 @@ function formatDayHeading(dateKey) {
 function StatusChip({ tone = 'muted', children }) {
   const tones = {
     due: 'bg-[#FFF6D6] text-[#7A5A00]',
+    alert: 'bg-[#F96015] text-white font-bold shadow-sm',
     ok: 'bg-[#F3F8E6] text-[#4D6A10]',
     muted: 'bg-[#F2F2F2] text-[#636368]',
     bad: 'bg-[#FDEDEB] text-[#D9251C]'
   };
-  const dots = { due: 'bg-[#F96015]', ok: 'bg-[#5F7F16]', muted: 'bg-[#B8B8BC]', bad: 'bg-[#D9251C]' };
+  const dots = { due: 'bg-[#F96015]', alert: 'bg-white', ok: 'bg-[#5F7F16]', muted: 'bg-[#B8B8BC]', bad: 'bg-[#D9251C]' };
   return (
     <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full whitespace-nowrap ${tones[tone]}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${dots[tone]}`} />
@@ -2230,7 +2231,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
   const depositDue = !cashDueNow && !closed && b.depositHeld > 0;
 
   const payment = cashDueNow
-    ? { tone: 'due', label: 'Cash due' }
+    ? { tone: 'alert', label: 'Cash due' }
     : closed
     ? { tone: 'bad', label: b.paymentStatus === 'refunded' ? 'Refunded' : 'Canceled' }
     : b.paymentStatus === 'processing'
@@ -2274,7 +2275,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
 
       <div className="min-w-0 text-[13px]">
         <div className="truncate">{b.title}{b.jumpSeats > 0 ? ` · ${b.jumpSeats} jump seat` : ''}</div>
-        <div className="text-[11px] text-[#636368] truncate">{b.guestEmail}{b.guestPhone ? ` · ${b.guestPhone}` : ''}</div>
+        <div className="text-[11px] text-[#636368] truncate">{b.guestEmail}{b.guestPhone ? ` · ${formatPhone(b.guestPhone)}` : ''}</div>
         {origin && <div className="text-[11px] text-[#636368] break-words">{origin}</div>}
         {(b.returnedAt || b.depositSettledAt) && (
           <div className="text-[11px] text-[#4D6A10]">
@@ -2323,7 +2324,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
               </button>
             ) : (
               <button type="button" onClick={() => onOpenWaivers(b.id)} className="px-3.5 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer hover:border-[#3D3D40]">
-                {depositDue && signed > 0 && !b.returnedAt ? 'Return' : signed > 0 ? 'View IDs' : 'Check-in'}
+                {depositDue && signed > 0 && !b.returnedAt ? 'Return' : signed > 0 ? 'View IDs' : 'Check In & Out'}
               </button>
             )}
             <button
@@ -2377,7 +2378,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   };
   const [filter, setFilter] = useState(null); // null = automatic (today if there is anything today)
   const [query, setQuery] = useState('');
-  const [issue, setIssue] = useState(null); // { key: 'cash' | 'waivers', at }: a tile was clicked, so the list shows the bookings behind its number
+  const [issue, setIssue] = useState(null); // { key: 'cash' | 'waivers', at }: a tile was clicked, so the bookings behind its number come first
   const at = `${view}|${day}|${filter}|${query}`; // changing the view, date, filter or search drops the tile choice
 
   const isToday = (b) => bookingDateKey(b) === todayKey;
@@ -2419,29 +2420,35 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   const riders = open.reduce((s, b) => s + qty(b), 0);
   const unsigned = riders - open.reduce((s, b) => s + signedOf(b), 0);
   const focus = issue?.at === at && !q && owing[issue.key].length > 0 ? issue.key : null;
+  const collected = scope.reduce((s, b) => { const c = collectedOf(b); return { card: s.card + c.card, cash: s.cash + c.cash }; }, { card: 0, cash: 0 });
   const tiles = [
     { label: 'Bookings', value: scope.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
-    { label: 'Collected', value: money(scope.filter((b) => b.paidAt).reduce((s, b) => s + Number(b.totalAmount || 0) - Number(b.amountRefunded || 0) + (b.late ? b.late.card + b.late.cash : 0), 0)), sub: 'card + cash, after refunds' },
+    { label: 'Collected', value: money(collected.card + collected.cash), sub: `Card ${money(collected.card)} • Cash ${money(collected.cash)}` },
     { key: 'cash', label: 'Cash due', value: money(owing.cash.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), sub: `${owing.cash.length} ${owing.cash.length === 1 ? 'booking' : 'bookings'} to collect` },
     { key: 'waivers', label: 'Waivers signed', value: `${riders - unsigned} / ${riders}`, sub: `${unsigned} ${unsigned === 1 ? 'rider' : 'riders'} still to sign` }
   ];
 
-  const visible = [...(focus ? owing[focus] : listed)]
+  // A clicked tile puts the bookings behind its number first; completed rentals go last within their day
+  const needs = focus ? new Set(owing[focus].map((b) => b.id)) : null;
+  const visible = [...(focus ? scope : listed)]
     .sort((a, b) => {
       if (a.id === checkinId) return -1;
       if (b.id === checkinId) return 1;
+      if (needs && needs.has(a.id) !== needs.has(b.id)) return needs.has(a.id) ? -1 : 1;
       const byDate = bookingDateKey(a).localeCompare(bookingDateKey(b));
       const order = active === 'past' || active === 'closed' ? -1 : 1;
       if (byDate !== 0) return byDate * order;
+      if (isCompleted(a) !== isCompleted(b)) return isCompleted(a) ? 1 : -1;
       return (parseTimeToMinutes(bookingTime(a)) - parseTimeToMinutes(bookingTime(b))) * order;
     });
 
   const groups = [];
   visible.forEach((b) => {
-    const key = b.id === checkinId ? '__checkin' : bookingDateKey(b);
+    const date = b.id === checkinId ? '__checkin' : bookingDateKey(b);
+    const key = `${needs?.has(b.id) ? 'first|' : ''}${date}`; // the bookings a tile put first keep their own day headings
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.items.push(b);
-    else groups.push({ key, items: [b] });
+    else groups.push({ key, date, items: [b] });
   });
 
   const tabs = [
@@ -2537,10 +2544,10 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
         <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-medium text-[#D9251C]">{liveStatus.error}</div>
       )}
 
-      {view === 'day' && !q && !focus && <DayManifest bookings={bookings} day={day} capacityFor={capacityFor} onOpenWaivers={onOpenWaivers} />}
+      {view === 'day' && !q && <DayManifest bookings={bookings} day={day} capacityFor={capacityFor} onOpenWaivers={onOpenWaivers} first={needs} />}
       {view === 'week' && !q && !focus && <WeekManifest bookings={bookings} start={weekStart(day)} today={todayKey} onPickDay={(d) => { setDay(d); setView('day'); }} />}
 
-      <div className={`bg-white rounded-2xl border border-[#ECECEC] overflow-visible ${view === 'list' || q || focus ? '' : 'hidden'}`}>
+      <div className={`bg-white rounded-2xl border border-[#ECECEC] overflow-visible ${view === 'list' || q || (focus && view === 'week') ? '' : 'hidden'}`}>
         <div className="hidden md:grid md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px] gap-3 px-5 py-2.5 text-[11px] font-medium uppercase tracking-wider text-[#636368] border-b border-[#ECECEC]">
           <div>Time</div>
           <div>Guest</div>
@@ -2561,7 +2568,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
         {groups.map((g) => (
           <div key={g.key}>
             <div className="px-4 md:px-5 py-2 bg-[#FAFAFA] border-b border-[#ECECEC] flex justify-between text-[11px] font-semibold uppercase tracking-wider text-[#636368]">
-              <span>{g.key === '__checkin' ? 'Scanned at the dock' : formatDayHeading(g.key)}</span>
+              <span>{g.date === '__checkin' ? 'Scanned at the dock' : formatDayHeading(g.date)}</span>
               <span>
                 {g.items.length} {g.items.length === 1 ? 'booking' : 'bookings'} · {g.items.reduce((s, b) => s + Number(b.quantity || 0), 0)} guests
               </span>

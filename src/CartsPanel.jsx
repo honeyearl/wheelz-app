@@ -1,6 +1,6 @@
 // CARTS: guests who reached payment but never paid (last 14 days)
 import React, { useState } from 'react';
-import { bookedAt } from './Manifests.jsx';
+import { bookedAt, formatPhone } from './Manifests.jsx';
 import { card, Empty, Chip, plainBtn } from './ui.jsx';
 
 function status(c) {
@@ -34,7 +34,7 @@ export default function CartsPanel({ carts, reminders, busyKey, onSend }) {
               <div>{c.title} • {c.scheduleSummary}</div>
               <div className="text-[#636368] break-words">
                 <a href={`mailto:${c.guestEmail}`} className="underline">{c.guestEmail}</a>
-                {c.guestPhone && <> • <a href={`tel:${c.guestPhone}`} className="underline">{c.guestPhone}</a></>}
+                {c.guestPhone && <> • <a href={`tel:${c.guestPhone}`} className="underline">{formatPhone(c.guestPhone)}</a></>}
                 {' '}• {bookedAt(c.createdAt)}
               </div>
             </div>
