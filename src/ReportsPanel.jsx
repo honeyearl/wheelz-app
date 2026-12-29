@@ -62,7 +62,7 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, operator
   };
 
   const rows = report?.rows || null;
-  const split = useMemo(() => (report?.split || []).filter((p) => p.bookings), [report]);
+  const split = useMemo(() => (report?.split || []).filter((p) => p.bookings || p.late), [report]);
   const s = useMemo(() => (report ? summarize(report, isAdmin) : null), [report, isAdmin]);
   const args = { report: report || { rows: [] }, from: report?.from || range.from, to: report?.to || range.to, generatedBy, isAdmin };
   const moved = (rows || []).filter((r) => r.transferFrom && r.counted);

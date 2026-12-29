@@ -192,6 +192,7 @@ const I18N = {
     partnerOk: (name) => `Referred by ${name}`,
     paymentMethod: 'Payment Method',
     payButton: 'Complete Reservation',
+    lateCardConsent: 'By paying, you authorize WHEELZ to save this card and charge it for any late return time not covered by your deposit, at your booking’s rate in 15-minute increments, plus IVU.',
     trustNote: 'Free rescheduling up to 24h prior • Guided electric scooter & safety briefing included',
     confirmedBadge: 'Boarding Pass Issued',
     confirmedTitle: 'You’re locked in,',
@@ -264,6 +265,7 @@ const I18N = {
     partnerOk: (name) => `Referido por ${name}`,
     paymentMethod: 'Método de Pago',
     payButton: 'Confirmar y Pagar',
+    lateCardConsent: 'Al pagar, autorizas a WHEELZ a guardar esta tarjeta y cargarle el tiempo de devolución tardía que tu depósito no cubra, a la tarifa de tu reserva en incrementos de 15 minutos, más IVU.',
     trustNote: 'Reprogramación gratis hasta 24h antes • Scooter eléctrico guiado y orientación de seguridad incluidos',
     confirmedBadge: 'Pase de Abordar Emitido',
     confirmedTitle: '¡Todo listo,',
@@ -436,7 +438,7 @@ async function createPaymentSession(selection) {
     res = await fetch('/api/bookings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...selection, holds: true }) // this page can finish a deposit hold
+      body: JSON.stringify({ ...selection, holds: true, savesCard: true }) // this page can finish a deposit hold, and shows the saved-card consent
     });
   } catch {
     throw new Error('Could not reach the booking server. Check your connection and try again.');
@@ -454,7 +456,7 @@ const reportHold = (bookingId, paymentIntentId) =>
 // STRIPE PAYMENT STEP (card, Apple Pay, Google Pay via Stripe Payment Element)
 // Card numbers go straight to Stripe — they never touch Wheelz servers.
 // ============================================================================
-function StripePaymentStep({ session, guestName, guestEmail, accentColor, payLabel, onPaid }) {
+function StripePaymentStep({ session, guestName, guestEmail, accentColor, payLabel, consent, onPaid }) {
   const stripe = useStripe();
   const elements = useElements();
   const [error, setError] = useState('');
@@ -495,6 +497,7 @@ function StripePaymentStep({ session, guestName, guestEmail, accentColor, payLab
       {error && (
         <div className="p-3 rounded-xl bg-[#FDEDEB] border-2 border-[#F96015] text-xs font-bold text-[#D9251C]">{error}</div>
       )}
+      {consent && <p className="text-[11px] leading-snug text-[#636368]">{consent}</p>}
       <button
         type="button"
         onClick={handlePay}
@@ -1799,6 +1802,7 @@ function WheelzBookingWidget({
                   guestEmail={guestEmail.trim()}
                   accentColor={accentColor}
                   payLabel={`${t.payButton} • ${formatMoney(paymentSession.totalAmount)}`}
+                  consent={paymentSession.savesCard ? t.lateCardConsent : ''}
                   onPaid={handlePaymentSucceeded}
                 />
               </Elements>
@@ -2417,7 +2421,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   const focus = issue?.at === at && !q && owing[issue.key].length > 0 ? issue.key : null;
   const tiles = [
     { label: 'Bookings', value: scope.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
-    { label: 'Collected', value: money(scope.filter((b) => b.paidAt).reduce((s, b) => s + Number(b.totalAmount || 0) - Number(b.amountRefunded || 0), 0)), sub: 'card + cash, after refunds' },
+    { label: 'Collected', value: money(scope.filter((b) => b.paidAt).reduce((s, b) => s + Number(b.totalAmount || 0) - Number(b.amountRefunded || 0) + (b.late ? b.late.card + b.late.cash : 0), 0)), sub: 'card + cash, after refunds' },
     { key: 'cash', label: 'Cash due', value: money(owing.cash.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), sub: `${owing.cash.length} ${owing.cash.length === 1 ? 'booking' : 'bookings'} to collect` },
     { key: 'waivers', label: 'Waivers signed', value: `${riders - unsigned} / ${riders}`, sub: `${unsigned} ${unsigned === 1 ? 'rider' : 'riders'} still to sign` }
   ];
@@ -2881,9 +2885,17 @@ export default function WheelzApp() {
     if (!data) return false;
     patchBooking(data.patch);
     setPortal((prev) => ({ ...prev, fleet: data.fleet }));
-    if (data.photosFailed) notify('error', `The return was saved, but ${data.photosFailed} photo(s) were not.`);
+    if (data.lateFailed) notify('error', data.lateFailed);
+    else if (data.photosFailed) notify('error', `The return was saved, but ${data.photosFailed} photo(s) were not.`);
     else notify('ok', `${payload.bookingId} returned.`);
-    return true;
+    return data;
+  };
+
+  const handleLateCash = async (payload) => {
+    const data = await runPortalAction('lateCash', 'lateCash', payload);
+    if (!data) return;
+    patchBooking(data.patch);
+    notify('ok', `Late charge collected for ${payload.bookingId}.`);
   };
 
   const handleSettleDeposit = async (payload) => {
@@ -3696,7 +3708,7 @@ export default function WheelzApp() {
           onCancelCash={handleCancelCash}
         >
           {waiverReviewBooking.paymentStatus === 'paid' && (
-            <ReturnPanel booking={waiverReviewBooking} fleet={portal.fleet} busyKey={portalBusy} onReturn={handleReturn} onSettle={handleSettleDeposit} />
+            <ReturnPanel booking={waiverReviewBooking} fleet={portal.fleet} busyKey={portalBusy} onReturn={handleReturn} onSettle={handleSettleDeposit} onLateCash={handleLateCash} />
           )}
           {portalNotice.type === 'error' && <div role="alert" className="p-3 rounded-xl bg-[#FDEDEB] text-xs font-bold text-[#D9251C]">{portalNotice.text}</div>}
         </WaiverReviewModal>

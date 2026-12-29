@@ -12,7 +12,7 @@ import { knownSource } from '../server/qr.js';
 import { findCode } from '../server/codes.js';
 import { tokenMatches } from '../server/waivers.js';
 import { UNPAID, confirmPayment } from '../server/payments.js';
-import { holdsDeposit, isAuthorized, HOLD_OPTIONS } from '../server/holds.js';
+import { holdsDeposit, isAuthorized, cardOptions } from '../server/holds.js';
 import { operatorsOf } from '../shared/catalog.js';
 import { findPartner, commissionFor } from '../server/partners.js';
 import { describeDevice, describeLocation } from '../server/visitor.js';
@@ -42,6 +42,20 @@ async function dropEarlierCheckout(replaces) {
     return;
   }
   await supabase.from('bookings').update({ payment_status: 'canceled' }).eq('id', old.id).in('payment_status', UNPAID);
+}
+
+/** A Stripe customer to keep the card under. null when Stripe refuses: the booking goes on without a saved card. */
+async function customerFor(guest, bookingId) {
+  try {
+    const customer = await stripe.customers.create(
+      { name: guest.name, email: guest.email, ...(guest.phone ? { phone: guest.phone } : {}), metadata: { bookingId } },
+      { idempotencyKey: `customer-${bookingId}` }
+    );
+    return customer.id;
+  } catch (err) {
+    console.error(`Customer not created for ${bookingId}, the card will not be saved:`, err.message);
+    return null;
+  }
 }
 
 /** The page reports a hold the customer just placed. Stripe is asked before anything is marked paid. */
@@ -105,13 +119,24 @@ export async function POST(request) {
       { idempotencyKey: key }
     );
     const hold = !payCash && body.holds === true && holdsDeposit(quote);
-    const paymentIntent = payCash ? null : hold
-      ? await intentFor(HOLD_OPTIONS, `booking-${bookingId}`).catch((err) => {
-          if (err?.type !== 'StripeInvalidRequestError') throw err;
-          console.error(`Hold refused for ${bookingId}, charging instead:`, err.message);
-          return intentFor({}, `booking-${bookingId}-charge`);
-        })
-      : await intentFor({}, `booking-${bookingId}`);
+    // A rental's card is saved, with the guest's consent on the page, so a late return can be charged to it (server/late.js)
+    const customerId = !payCash && body.savesCard === true && quote.offering.type === 'duration_rental' ? await customerFor(guest, bookingId) : null;
+    // Each try drops one extra, so an option Stripe refuses never stops a booking
+    const tries = [
+      customerId && [`booking-${bookingId}`, { customer: customerId, ...cardOptions({ hold, save: true }) }],
+      hold && [customerId ? `booking-${bookingId}-nosave` : `booking-${bookingId}`, cardOptions({ hold })],
+      [hold || customerId ? `booking-${bookingId}-charge` : `booking-${bookingId}`, {}]
+    ].filter(Boolean);
+    let paymentIntent = null;
+    for (const [key, extra] of payCash ? [] : tries) {
+      try {
+        paymentIntent = await intentFor(extra, key);
+        break;
+      } catch (err) {
+        if (err?.type !== 'StripeInvalidRequestError' || key === tries.at(-1)[0]) throw err;
+        console.error(`Stripe refused ${JSON.stringify(extra)} for ${bookingId}, trying without:`, err.message);
+      }
+    }
 
     // 2. Save the booking. Card = "pending_payment" (holds seats for 30 minutes). Cash = "cash_due".
     const row = {
@@ -154,6 +179,7 @@ export async function POST(request) {
       waiverToken,
       clientSecret: paymentIntent?.client_secret || null,
       paymentMethod: row.payment_method,
+      savesCard: Boolean(paymentIntent?.customer),
       title: quote.title,
       meetingPoint,
       scheduleSummary: quote.scheduleSummary,
