@@ -10,6 +10,7 @@ export const mapPromo = (p) => ({
   expiresOn: p.expires_on,
   maxUses: p.max_uses,
   offeringIds: p.offering_ids || [],
+  rules: Array.isArray(p.offering_rules) ? p.offering_rules.map((r) => ({ offeringId: r.offeringId, kind: r.kind, value: Number(r.value) })) : [], // a different discount on some experiences
   active: p.active
 });
 

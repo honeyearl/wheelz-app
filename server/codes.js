@@ -29,6 +29,7 @@ const PAGE = /^\/([a-z0-9-]{0,40})$/;
 const page = (path = '/') => `/${MOVED[path.slice(1)] ?? path.slice(1)}`; // pages that changed address
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const OFFERING = /^[a-z0-9-]{1,60}$/;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
 /** Admin: create or change a code. Returns nothing; the caller reloads the lists. */
@@ -49,6 +50,14 @@ export async function saveCode(user, input = {}) {
     if (maxUses !== null && !(Number.isInteger(maxUses) && maxUses > 0)) return { status: 400, error: 'Max uses must be a whole number, or empty.' };
     if (d.expiresOn && !DATE.test(d.expiresOn)) return { status: 400, error: 'Pick a valid end date.' };
   }
+  // A different discount on some experiences, e.g. 10% off one and $5 off another
+  const rules = (d && Array.isArray(d.rules) ? d.rules : []).map((r) => ({ offeringId: String(r?.offeringId || ''), kind: r?.kind, value: round2(r?.value) }));
+  for (const r of rules) {
+    if (!OFFERING.test(r.offeringId)) return { status: 400, error: 'Pick an experience for each extra discount.' };
+    if (!['percent', 'amount', 'hourly'].includes(r.kind)) return { status: 400, error: 'Pick a discount type for each extra discount.' };
+    if (!(r.value > 0 && r.value <= (r.kind === 'percent' ? 100 : 10000))) return { status: 400, error: r.kind === 'percent' ? 'Discount must be 1 to 100%.' : 'Discount must be above $0.' };
+  }
+  if (rules.length > 50 || new Set(rules.map((r) => r.offeringId)).size !== rules.length) return { status: 400, error: 'Each experience can have one extra discount.' };
   const percent = input.commission === '' || input.commission == null ? 0 : Number(input.commission);
   const email = String(input.email || '').trim().toLowerCase().slice(0, 200) || null;
   if (!(percent >= 0 && percent <= 50)) return { status: 400, error: 'Commission must be 0 to 50%.' };
@@ -56,7 +65,7 @@ export async function saveCode(user, input = {}) {
 
   const [qr, promo, partner] = await Promise.all([
     supabase.from('qr_codes').select('code').eq('code', key).maybeSingle(),
-    supabase.from('promo_codes').select('code').eq('code', code).maybeSingle(),
+    supabase.from('promo_codes').select('*').eq('code', code).maybeSingle(),
     supabase.from('partners').select('code').eq('code', code).maybeSingle()
   ]);
   for (const r of [qr, promo, partner]) if (r.error) throw r.error;
@@ -71,7 +80,8 @@ export async function saveCode(user, input = {}) {
   if (d) {
     await put('promo_codes', promo.data, {
       kind: d.kind, value, expires_on: d.expiresOn || null, max_uses: maxUses, active,
-      offering_ids: (Array.isArray(d.offeringIds) ? d.offeringIds : []).filter((id) => /^[a-z0-9-]{1,60}$/.test(id)).slice(0, 50),
+      offering_ids: (Array.isArray(d.offeringIds) ? d.offeringIds : []).filter((id) => OFFERING.test(id)).slice(0, 50),
+      ...(rules.length || promo.data?.offering_rules?.length ? { offering_rules: rules } : {}), // left out when unused, so codes save before the column exists
       ...(promo.data ? {} : { created_by: user.email })
     });
   } else if (promo.data) {

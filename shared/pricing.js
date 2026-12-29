@@ -82,18 +82,26 @@ export function rentalSummary(o, lang = 'en') {
 export const describePromo = (p) =>
   p.kind === 'percent' ? `${Number(p.value)}% off` : p.kind === 'hourly' ? `${usd(Number(p.value))} off per rental hour` : `${usd(Number(p.value))} off`;
 
-/** Returns { amount } or { error }. The discount comes off the experience price, before taxes; fees and deposits are untouched. */
+/** What a code takes off one experience: its own discount there when the code has one, else the code's main discount. null = no discount there. */
+export function promoFor(promo, offeringId) {
+  const rule = (promo.rules || []).find((r) => r.offeringId === offeringId);
+  if (rule) return { kind: rule.kind, value: Number(rule.value) };
+  if (promo.offeringIds?.length && !promo.offeringIds.includes(offeringId)) return null;
+  return { kind: promo.kind, value: Number(promo.value) };
+}
+
+/** Returns { amount, kind } or { error }. The discount comes off the experience price, before taxes; fees and deposits are untouched. */
 export function promoDiscount(promo, { offeringId, subtotal, quantity, rental }) {
-  if (promo.offeringIds?.length && !promo.offeringIds.includes(offeringId)) return { error: 'This code does not apply to this experience.' };
-  const value = Number(promo.value);
+  const d = promoFor(promo, offeringId);
+  if (!d) return { error: 'This code does not apply to this experience.' };
   let amount;
-  if (promo.kind === 'percent') amount = (subtotal * value) / 100;
-  else if (promo.kind === 'amount') amount = value;
+  if (d.kind === 'percent') amount = (subtotal * d.value) / 100;
+  else if (d.kind === 'amount') amount = d.value;
   else {
     if (rental?.kind !== 'hourly') return { error: 'This code only applies to rentals charged by the hour.' };
-    amount = quantity * rental.hourParts.reduce((s, p) => s + p.n * Math.min(p.rate, value), 0);
+    amount = quantity * rental.hourParts.reduce((s, p) => s + p.n * Math.min(p.rate, d.value), 0);
   }
-  return { amount: round2(Math.min(amount, subtotal)) };
+  return { amount: round2(Math.min(amount, subtotal)), kind: d.kind };
 }
 
 /** Deposits and fees are per scooter (or guest), so they grow with the quantity. */
