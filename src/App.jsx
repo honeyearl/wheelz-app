@@ -3584,7 +3584,7 @@ export default function WheelzApp() {
               />
             )}
             {operatorTab === 'team' && isAdmin && (
-              <EmailsPanel emails={portal.emails} team={portal.team} operators={portal.operators} busy={Boolean(portalBusy)} onSave={(emails) => savePortal('saveEmails', { emails }, 'Emails saved.')} onSaveAlerts={(email, alerts) => savePortal('saveAlerts', { email, alerts }, 'Emails saved.')} />
+              <EmailsPanel emails={portal.emails} team={portal.team} operators={portal.operators} locations={portal.locations} busy={Boolean(portalBusy)} onSave={(emails) => savePortal('saveEmails', { emails }, 'Emails saved.')} onSaveAlerts={(email, alerts) => savePortal('saveAlerts', { email, alerts }, 'Emails saved.')} onSavePlaces={(email, places) => savePortal('saveAlertPlaces', { email, places }, 'Emails saved.')} />
             )}
 
             {operatorTab === 'codes' && isAdmin && (
