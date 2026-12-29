@@ -223,6 +223,8 @@ export function sanitizeOfferings(input) {
   if (!Array.isArray(input) || input.length === 0) throw invalid('At least one offering is required');
   if (input.length > 50) throw invalid('Too many offerings');
   const seen = new Set();
+  // Addresses typed in the form are taken first; an offering without one gets its title's, numbered when that is in use
+  const typed = input.map((o) => (SLUG_RE.test(o?.slug || '') && o.slug.length <= 60 ? o.slug : ''));
   const slugs = new Set();
   return input.map((o, i) => {
     const id = String(o?.id || '');
@@ -275,8 +277,14 @@ export function sanitizeOfferings(input) {
       active: Boolean(f?.active)
     }));
     Object.assign(clean, listingFields({ ...o, titleEn: clean.titleEn, id }));
-    if (RESERVED_SLUGS.includes(clean.slug)) throw invalid(`${clean.titleEn}: the address "${clean.slug}" is already used by the app. Choose another.`);
-    if (slugs.has(clean.slug)) throw invalid(`${clean.titleEn}: another offering already uses the address "${clean.slug}"`);
+    if (typed[i]) {
+      if (RESERVED_SLUGS.includes(clean.slug)) throw invalid(`${clean.titleEn}: the address "${clean.slug}" is already used by the app. Choose another.`);
+      if (slugs.has(clean.slug)) throw invalid(`${clean.titleEn}: another offering already uses the address "${clean.slug}"`);
+    } else {
+      const free = (v) => v && !RESERVED_SLUGS.includes(v) && !slugs.has(v) && !typed.includes(v);
+      const base = clean.slug.slice(0, 56);
+      clean.slug = [clean.slug, ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${base}-${n}`), id].find(free) || id;
+    }
     slugs.add(clean.slug);
     return clean;
   });

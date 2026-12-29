@@ -20,11 +20,11 @@ export const cashEnabled = () => String(process.env.CASH_PAYMENTS || 'on').toLow
 
 const OLD_RENTAL_PLACE = 'Wheelz Cataño Hub (Waterfront)'; // rentals saved before they had a real address
 
-/** Live catalog: { offerings, updatedAt, updatedBy } */
+/** Live catalog: { offerings, updatedAt, updatedBy }. `failed` is set when the lookup broke and the defaults stand in. */
 export async function getCatalog() {
   const { data, error } = await supabase.from('catalog').select('offerings, updated_at, updated_by').eq('id', 'live').maybeSingle();
   if (error) console.error('Catalog lookup failed, using defaults:', error.message);
-  if (!data?.offerings?.length) return { offerings: sanitizeOfferings(DEFAULT_OFFERINGS), updatedAt: null, updatedBy: null };
+  if (!data?.offerings?.length) return { offerings: sanitizeOfferings(DEFAULT_OFFERINGS), updatedAt: null, updatedBy: null, ...(error ? { failed: true } : {}) };
   const offerings = data.offerings.map((o) => (o.meetingPoint === OLD_RENTAL_PLACE ? { ...o, meetingPoint: DEFAULT_LOCATIONS[0].address } : o));
   return { offerings, updatedAt: data.updated_at, updatedBy: data.updated_by };
 }
