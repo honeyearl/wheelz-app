@@ -2371,6 +2371,9 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   const isToday = (b) => bookingDateKey(b) === todayKey;
   const isPast = (b) => bookingDateKey(b) && bookingDateKey(b) < todayKey;
   const isUpcoming = (b) => !bookingDateKey(b) || bookingDateKey(b) > todayKey;
+  // Finished: returned, or its last day has passed, with no cash due, deposit held or cancellation request. Finished bookings leave "All active" and stay under Past.
+  const lastDay = (b) => b.dropoffDate || b.leg2Date || bookingDateKey(b);
+  const isDone = (b) => Boolean((b.returnedAt || (lastDay(b) && lastDay(b) < todayKey)) && b.paymentStatus !== 'cash_due' && !(b.depositHeld > 0) && !b.cancelRequestedBy);
 
   const counts = {
     today: bookings.filter(isToday).length,
@@ -2378,7 +2381,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
     past: bookings.filter(isPast).length,
     cash: bookings.filter((b) => b.paymentStatus === 'cash_due').length,
     closed: closedBookings.length,
-    all: bookings.length
+    all: bookings.filter((b) => !isDone(b)).length
   };
   const active = filter || (checkinId ? 'all' : counts.today > 0 ? 'today' : 'all');
 
@@ -2393,7 +2396,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   // Searching looks everywhere, including canceled bookings
   const visible = (q ? [...bookings, ...closedBookings] : active === 'closed' ? closedBookings : bookings)
     .filter((b) =>
-      q || active === 'closed' ? true : active === 'today' ? isToday(b) : active === 'upcoming' ? isUpcoming(b) : active === 'past' ? isPast(b) : active === 'cash' ? b.paymentStatus === 'cash_due' : true
+      q || active === 'closed' ? true : active === 'today' ? isToday(b) : active === 'upcoming' ? isUpcoming(b) : active === 'past' ? isPast(b) : active === 'cash' ? b.paymentStatus === 'cash_due' : !isDone(b) || b.id === checkinId
     )
     .filter((b) => !q || [b.guestName, b.guestEmail, b.guestPhone, b.id, b.title, b.partnerCode, b.promoCode].some((v) => String(v || '').toLowerCase().includes(q)) || (digits.length >= 3 && String(b.guestPhone || '').replace(/\D/g, '').includes(digits)))
     .sort((a, b) => {
