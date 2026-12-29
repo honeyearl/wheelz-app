@@ -22,6 +22,8 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - **Who may read the catalog.** `/api/catalog` plus `/api/interest` answer browsers on `https://descubrecatano.com`, `https://www.descubrecatano.com` or a developer machine (localhost). Homepage preview addresses (`*.workers.dev`) are refused, so a preview shows its bundled snapshot.
 - **Waitlist sign-ups.** Saved in the `interest` table (row-level security on, no public policies, server key only). One address may send 5 sign-ups in 10 minutes; only a fingerprint of the address is stored. No email is sent to the guest or to the team.
 - **Partner name is public.** It is shown to guests as "Operated by".
+- **What shows on the homepage.** Only an offering with a **Category** gets a homepage card; "None" keeps it on the booking app only. The data migration gives today's rentals "Experiences", today's tours "Tours", day passes none (so the market pass stays off the homepage). One category per offering.
+- **Seeded homepage content.** Immersive Art Museum, Sip & Draw, Pizza Experience (waitlist) plus Jet ski tour (draft, hidden until published) carry the text and photo addresses of the current homepage. The scooter offerings point at the homepage's scooter photo. Those photo addresses live on `descubrecatano.com`, so they break if the homepage ever drops the files.
 - **Location pages.** An offering is listed on a location page only when an admin picks that location under "Scooters from". Without it, guests find it at its own address or at `/all`.
 
 ## Simplified
@@ -39,13 +41,13 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 
 - Move the operator console to its own subdomain with hardened sign-in.
 - Confirmation emails for waitlist sign-ups, and "now bookable" notifications when an offering opens.
-- Replace placeholder content and AI images (seeded Immersive Art Museum and Jet ski tour included).
+- Replace placeholder content and AI images (the seeded Immersive Art Museum, Sip & Draw, Pizza Experience, Jet ski tour and the scooter photo). Pizza Experience is seeded at price 0 with the "From $760 for up to 8 people" line only in its text; set the real price before making it bookable.
 - Observability and alerting on `/api/catalog`, `/api/interest` and the booking functions.
 - Full bilingual coverage of every new field and screen.
 - Partner and vendor ticketing, payouts and commission for non-scooter offerings.
 - Bundles, group discounts, seasonal pricing and blackout calendars beyond the simple blackout-date list.
 - Per-offering waiver templates and age-gate rules beyond the stored reference and minimum age.
-- Exact wording of the ship-time guarantee (kept in one constant, `SHIP_RULE_WORDING` in `shared/catalog.js`, until confirmed).
+- Exact wording of the ship-time guarantee. Owner decision (2026-12-29): launch with the placeholder line; the final text is still to be supplied. It lives in one constant, `SHIP_RULE_WORDING` in `shared/catalog.js`, and shows only on offerings with "Back to your ship" switched on (none today).
 - Enforcing days, closed dates and the back-to-ship buffer at checkout.
 - A name for what a rental rents (unit wording), so non-scooter rentals read correctly.
 - Redirects from an offering's previous address.

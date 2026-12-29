@@ -24,7 +24,7 @@ To change an offering later: **Offerings** tab, click its row, edit, **Publish l
 | Field | What it does |
 | --- | --- |
 | Address | The link: `book.descubrecatano.com/<address>`. Lower-case letters, numbers, hyphens. Blank uses the title. Changing it later breaks links already shared. |
-| Category | The homepage filter the card belongs to. |
+| Category | The homepage filter the card belongs to. **None keeps the offering off the homepage** (it stays on the booking app). |
 | Sort order | Lower numbers come first. |
 | Featured | Sent to the homepage with the card. |
 | Long description, Duration (EN, ES) | Shown at the top of the offering's own page. |

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { load, fake, request } from './helpers/setup.mjs';
 
 const { GET, OPTIONS } = await load('api/catalog.js');
-const { DEFAULT_OFFERINGS, sanitizeOfferings, slugify } = await load('shared/catalog.js');
+const { DEFAULT_OFFERINGS, sanitizeOfferings, slugify, publicCards } = await load('shared/catalog.js');
 
 const rental = { id: 'dummy-rental', type: 'duration_rental', titleEn: 'Dummy Kayak Rental', hourlyRate: 20, firstDayRate: 90, additionalDayRate: 50, maxFleetCount: 4, operatorCode: 'mariah', mode: 'book_only' };
 const session = { id: 'dummy-session', type: 'fixed_slot_activity', titleEn: 'Dummy Art Session', pricePerGuest: 30, maxCapacityPerSlot: 6, times: ['10:00 AM', '2:00 PM'] };
@@ -128,14 +128,19 @@ test('a database hiccup: the public catalog says so and is not kept; the booking
   assert.deepEqual(live.body.offerings.map((o) => o.id), DEFAULT_OFFERINGS.map((o) => o.id));
 });
 
-// The two placeholders in the migration are saved exactly as the app itself would save them
+// The four placeholders in the migration are saved exactly as the app itself would save them
 test('the seeded placeholders pass the catalog check untouched, as waitlist and draft', () => {
   const sql = readFileSync(new URL('../supabase/migrations/20261229_02_offerings_backfill_seed.sql', import.meta.url), 'utf8');
   const seeds = [...sql.matchAll(/\(\d, '(\{[\s\S]*?\})'::jsonb\)/g)].map((m) => JSON.parse(m[1]));
-  assert.deepEqual(seeds.map((o) => [o.titleEn, o.status]), [['Immersive Art Museum', 'waitlist'], ['Jet ski tour', 'draft']]);
-  const clean = sanitizeOfferings([...DEFAULT_OFFERINGS, ...seeds]).slice(-2);
+  assert.deepEqual(seeds.map((o) => [o.titleEn, o.status]), [['Immersive Art Museum', 'waitlist'], ['Sip & Draw', 'waitlist'], ['Pizza Experience', 'waitlist'], ['Jet ski tour', 'draft']]);
+  const clean = sanitizeOfferings([...DEFAULT_OFFERINGS, ...seeds]).slice(-4);
   assert.deepEqual(clean, seeds);
   for (const o of seeds) assert.equal(o.slug, slugify(o.titleEn));
+  // On the homepage: the three waitlist ones show under Experiences with their photo; the draft stays hidden
+  const cards = publicCards([...DEFAULT_OFFERINGS, ...seeds]).filter((c) => seeds.some((o) => o.slug === c.slug));
+  assert.deepEqual(cards.map((c) => [c.slug, c.status, c.category]), [['immersive-art-museum', 'waitlist', 'exp'], ['sip-draw', 'waitlist', 'exp'], ['pizza-experience', 'waitlist', 'exp']]);
+  assert.ok(cards.every((c) => c.heroImage.startsWith('https://descubrecatano.com/img/')));
+  assert.equal(cards[2].priceUnit, 'group');
 });
 
 test('the address rule: lower case, no accents, hyphens (the SQL backfill follows the same rule)', () => {
