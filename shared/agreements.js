@@ -2,9 +2,9 @@
 // when a form changes, add the new PDF, update server/forms.js, and replace the text here so both match word for word.
 export const AGREEMENTS = {
   "agreement": {
-    "version": "v1.5",
+    "version": "v1.6",
     "en": {
-      "title": "Electric Scooter Rental & Tour Agreement and Safety Record",
+      "title": "Electric Scooter Rental Agreement & Waiver",
       "note": "Read and sign before practice. One form per rider.",
       "blocks": [
         [
@@ -41,11 +41,15 @@ export const AGREEMENTS = {
         ],
         [
           "h",
-          "3. Equipment damage and third-party claims"
+          "3. Equipment damage, late charges and third-party claims"
         ],
         [
           "p",
-          "I will care for the equipment and pay reasonable, documented repair or replacement costs for damage, loss or theft to the extent caused by my negligence or misuse. Normal wear is excluded. WHEELZ will disclose fees, deposits and damage rates before I sign."
+          "I will care for the equipment and pay reasonable, documented repair or replacement costs for damage, loss or theft to the extent caused by my negligence or misuse. Normal wear is excluded."
+        ],
+        [
+          "p",
+          "Late return. If I return the equipment after my booked return time, I will pay for the extra time at my booking’s rate, in 15-minute increments, plus IVU. WHEELZ may take this charge from my deposit or charge the card used for my booking."
         ],
         [
           "p",
@@ -73,7 +77,7 @@ export const AGREEMENTS = {
         ],
         [
           "p",
-          "WHEELZ uses my details to manage the rental, document the safety orientation and respond to incidents. Where installed, GPS may log the route and restrict speed or riding areas."
+          "WHEELZ may collect, use, share or sell my contact, booking and ride data for any lawful business purpose, including marketing by WHEELZ or third parties. This excludes my ID photo and payment card details. I may opt out of sale or marketing by emailing info@descubrecatano.com. Where installed, GPS may log the route and restrict speed or riding areas."
         ],
         [
           "p",
@@ -91,7 +95,7 @@ export const AGREEMENTS = {
       "accept": "I accept this agreement in full"
     },
     "es": {
-      "title": "Acuerdo de alquiler y recorridos en scooter eléctrico y registro de seguridad",
+      "title": "Acuerdo de alquiler de scooter eléctrico y relevo de responsabilidad",
       "note": "Lea y firme antes de practicar. Un formulario por persona.",
       "blocks": [
         [
@@ -128,11 +132,15 @@ export const AGREEMENTS = {
         ],
         [
           "h",
-          "3. Daños y reclamaciones de terceros"
+          "3. Daños, cargos por devolución tardía y reclamaciones de terceros"
         ],
         [
           "p",
-          "Cuidaré el equipo. Pagaré costos razonables y documentados de reparación o reposición por daños, pérdida o hurto en la medida en que los cause mi negligencia o mal uso. Se excluye el desgaste normal. WHEELZ detallará cargos, depósitos y tarifas por daños antes de firmar."
+          "Cuidaré el equipo. Pagaré costos razonables y documentados de reparación o reposición por daños, pérdida o hurto en la medida en que los cause mi negligencia o mal uso. Se excluye el desgaste normal."
+        ],
+        [
+          "p",
+          "Devolución tardía. Si devuelvo el equipo después de la hora de devolución reservada, pagaré el tiempo adicional a la tarifa de mi reserva, en incrementos de 15 minutos, más IVU. WHEELZ podrá descontar este cargo de mi depósito o cargarlo a la tarjeta usada para mi reserva."
         ],
         [
           "p",
@@ -160,7 +168,7 @@ export const AGREEMENTS = {
         ],
         [
           "p",
-          "WHEELZ usa mis datos para gestionar el alquiler, documentar la orientación de seguridad y atender incidentes. Si el scooter tiene GPS, podrá registrar la ruta y limitar la velocidad o la zona de uso."
+          "WHEELZ podrá recopilar, usar, compartir o vender mis datos de contacto, de reserva y de recorrido para cualquier fin comercial lícito, incluido el mercadeo de WHEELZ o de terceros. Esto excluye la foto de mi identificación y los datos de mi tarjeta de pago. Puedo excluirme de la venta o del mercadeo escribiendo a info@descubrecatano.com. Si el scooter tiene GPS, podrá registrar la ruta y limitar la velocidad o la zona de uso."
         ],
         [
           "p",
