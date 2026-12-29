@@ -22,7 +22,7 @@ import EmailsPanel from './EmailsPanel.jsx';
 import TransferModal from './TransferModal.jsx';
 import CancelBookingModal from './CancelBookingModal.jsx';
 import { PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor } from './OfferingSettings.jsx';
-import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate } from './Manifests.jsx';
+import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween } from './Manifests.jsx';
 
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
 
@@ -143,7 +143,7 @@ const I18N = {
     heroSubtitle:
       'Guided electric scooter tours departing daily, or ride at your own pace with an hourly or multi-day scooter rental.',
     howLong: 'How long?',
-    hoursOpt: (h) => `${h} hours`,
+    hoursOpt: (h) => (h === 1 ? '1 hour' : `${h} hours`),
     customOpt: 'Custom',
     perDay: '/extra day',
     returnBy: 'Return by',
@@ -213,7 +213,7 @@ const I18N = {
     heroSubtitle:
       'Tours guiados en scooter eléctrico con salidas diarias, o alquila un scooter por hora o varios días.',
     howLong: '¿Cuánto tiempo?',
-    hoursOpt: (h) => `${h} horas`,
+    hoursOpt: (h) => (h === 1 ? '1 hora' : `${h} horas`),
     customOpt: 'Otro',
     perDay: '/día adicional',
     returnBy: 'Devolver antes de',
@@ -702,7 +702,7 @@ function WheelzBookingWidget({
   const [hoursPick, setHoursPick] = useState(() => {
     if (!savedRental) return 2;
     const h = (wallMs(resume.dropoffDate, resume.dropoffTime) - wallMs(resume.date, resume.time)) / 3600000;
-    return [2, 4, 24].includes(h) ? h : 0;
+    return [1, 2, 4, 24].includes(h) ? h : 0;
   }); // 0 = custom return
   const [pickup, setPickup] = useState(() => (savedRental ? { date: resume.date, time: resume.time } : nextPickup(2)));
   const [customReturn, setCustomReturn] = useState(() => (savedRental ? { date: resume.dropoffDate, time: resume.dropoffTime } : null));
@@ -785,9 +785,9 @@ function WheelzBookingWidget({
   const openTimes = (tourId, date) => timesFor(tourById(tourId)).filter((time) => ahead(date, time));
   const daySpots = (tourId, date) => openTimes(tourId, date).reduce((sum, time) => sum + getTourSlotRemaining(tourId, date, time), 0);
 
-  // Rentals: 2, 4 or 24 hours set the return automatically; custom lets the guest pick it
+  // Rentals: 1, 2, 4 or 24 hours set the return automatically; custom lets the guest pick it
   const rates = selectedOffering?.type === 'duration_rental' ? rentalRates(selectedOffering) : null;
-  const durations = rates?.packages.length ? [...rates.packages.map((p) => p.hours), 24] : rates && !rates.hourly.on ? [24] : [2, 4, 24];
+  const durations = rates?.packages.length ? [...rates.packages.map((p) => p.hours), 24] : rates && !rates.hourly.on ? [24] : [1, 2, 4, 24];
   const hours = hoursPick && !durations.includes(hoursPick) ? durations[0] : hoursPick;
   // Under "Custom": the rate that the fixed choices do not show
   const customHint = !rates ? '' : !rates.packages.length && rates.hourly.on ? rentalHeadline(selectedOffering) : rates.extraDay.on ? `+$${rates.extraDay.rate}${t.perDay}` : '';
@@ -1407,7 +1407,7 @@ function WheelzBookingWidget({
               )}
               <div>
                 <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#636368] mb-2.5">02 • {t.howLong}</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className={`grid grid-cols-2 ${durations.length > 3 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2.5`}>
                   {[...durations, 0].map((h) => (
                     <button
                       key={h}
@@ -2356,9 +2356,9 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
   );
 }
 
-function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, canRun, checkinId, liveStatus, busyKey, totalRevenue, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
+function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, canRun, checkinId, liveStatus, busyKey, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
   const todayKey = prDate();
-  const [view, setView] = useState('list'); // list | day | week
+  const [view, setView] = useState(checkinId ? 'list' : 'day'); // list | day | week. Opens on today's departures; a check-in link opens the list at that booking
   const [day, setDay] = useState(todayKey);
   const capacityFor = (offeringId, label) => {
     const o = offerings.find((x) => x.id === offeringId);
@@ -2367,10 +2367,15 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   };
   const [filter, setFilter] = useState(null); // null = automatic (today if there is anything today)
   const [query, setQuery] = useState('');
+  const [issue, setIssue] = useState(null); // { key: 'cash' | 'waivers', at }: a tile was clicked, so the list shows the bookings behind its number
+  const at = `${view}|${day}|${filter}|${query}`; // changing the view, date, filter or search drops the tile choice
 
   const isToday = (b) => bookingDateKey(b) === todayKey;
   const isPast = (b) => bookingDateKey(b) && bookingDateKey(b) < todayKey;
   const isUpcoming = (b) => !bookingDateKey(b) || bookingDateKey(b) > todayKey;
+  // Finished: returned, or its last day has passed, with no cash due, deposit held or cancellation request. Finished bookings leave "All active" and stay under Past.
+  const lastDay = (b) => b.dropoffDate || b.leg2Date || bookingDateKey(b);
+  const isDone = (b) => Boolean((b.returnedAt || (lastDay(b) && lastDay(b) < todayKey)) && b.paymentStatus !== 'cash_due' && !(b.depositHeld > 0) && !b.cancelRequestedBy);
 
   const counts = {
     today: bookings.filter(isToday).length,
@@ -2378,24 +2383,40 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
     past: bookings.filter(isPast).length,
     cash: bookings.filter((b) => b.paymentStatus === 'cash_due').length,
     closed: closedBookings.length,
-    all: bookings.length
+    all: bookings.filter((b) => !isDone(b)).length
   };
   const active = filter || (checkinId ? 'all' : counts.today > 0 ? 'today' : 'all');
 
-  const todays = bookings.filter(isToday);
-  const cashDueList = bookings.filter((b) => b.paymentStatus === 'cash_due');
-  const riders = bookings.reduce((s, b) => s + Number(b.quantity || 0), 0);
-  const signedRiders = bookings.reduce((s, b) => s + Math.min((b.waivers || []).length, Number(b.quantity || 0)), 0);
   const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const q = query.trim().toLowerCase();
   const digits = q.replace(/\D/g, '');
   // Searching looks everywhere, including canceled bookings
-  const visible = (q ? [...bookings, ...closedBookings] : active === 'closed' ? closedBookings : bookings)
+  const listed = (q ? [...bookings, ...closedBookings] : active === 'closed' ? closedBookings : bookings)
     .filter((b) =>
-      q || active === 'closed' ? true : active === 'today' ? isToday(b) : active === 'upcoming' ? isUpcoming(b) : active === 'past' ? isPast(b) : active === 'cash' ? b.paymentStatus === 'cash_due' : true
+      q || active === 'closed' ? true : active === 'today' ? isToday(b) : active === 'upcoming' ? isUpcoming(b) : active === 'past' ? isPast(b) : active === 'cash' ? b.paymentStatus === 'cash_due' : !isDone(b) || b.id === checkinId
     )
-    .filter((b) => !q || [b.guestName, b.guestEmail, b.guestPhone, b.id, b.title, b.partnerCode, b.promoCode].some((v) => String(v || '').toLowerCase().includes(q)) || (digits.length >= 3 && String(b.guestPhone || '').replace(/\D/g, '').includes(digits)))
+    .filter((b) => !q || [b.guestName, b.guestEmail, b.guestPhone, b.id, b.title, b.partnerCode, b.promoCode].some((v) => String(v || '').toLowerCase().includes(q)) || (digits.length >= 3 && String(b.guestPhone || '').replace(/\D/g, '').includes(digits)));
+
+  // The tiles count what is on screen: the list as filtered, or the day or week picked
+  const week = weekStart(day);
+  const scope = view === 'list' || q ? listed : view === 'week' ? bookingsBetween(bookings, week, addDays(week, 6)) : bookingsBetween(bookings, day, day);
+  const open = scope.filter((b) => !['canceled', 'refunded'].includes(b.paymentStatus));
+  const qty = (b) => Number(b.quantity || 0);
+  const signedOf = (b) => Math.min((b.waivers || []).length, qty(b));
+  const owing = { cash: open.filter((b) => b.paymentStatus === 'cash_due'), waivers: open.filter((b) => signedOf(b) < qty(b)) };
+  const guests = scope.reduce((s, b) => s + qty(b), 0);
+  const riders = open.reduce((s, b) => s + qty(b), 0);
+  const unsigned = riders - open.reduce((s, b) => s + signedOf(b), 0);
+  const focus = issue?.at === at && !q && owing[issue.key].length > 0 ? issue.key : null;
+  const tiles = [
+    { label: 'Bookings', value: scope.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
+    { label: 'Collected', value: money(scope.filter((b) => b.paidAt).reduce((s, b) => s + Number(b.totalAmount || 0) - Number(b.amountRefunded || 0), 0)), sub: 'card + cash, after refunds' },
+    { key: 'cash', label: 'Cash due', value: money(owing.cash.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), sub: `${owing.cash.length} ${owing.cash.length === 1 ? 'booking' : 'bookings'} to collect` },
+    { key: 'waivers', label: 'Waivers signed', value: `${riders - unsigned} / ${riders}`, sub: `${unsigned} ${unsigned === 1 ? 'rider' : 'riders'} still to sign` }
+  ];
+
+  const visible = [...(focus ? owing[focus] : listed)]
     .sort((a, b) => {
       if (a.id === checkinId) return -1;
       if (b.id === checkinId) return 1;
@@ -2425,18 +2446,21 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          ['Bookings today', todays.length, `${todays.reduce((s, b) => s + Number(b.quantity || 0), 0)} guests · ${bookings.length} total`],
-          ['Collected', money(totalRevenue), 'card + cash, after refunds'],
-          ['Cash due', money(cashDueList.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), `${cashDueList.length} ${cashDueList.length === 1 ? 'booking' : 'bookings'} to collect`],
-          ['Waivers signed', `${signedRiders} / ${riders}`, `${Math.max(0, riders - signedRiders)} riders still to sign`]
-        ].map(([label, value, sub]) => (
-          <div key={label} className="bg-white p-4 sm:p-5 rounded-2xl border border-[#ECECEC]">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[#636368]">{label}</div>
-            <div className="text-2xl font-semibold tabular-nums mt-1">{value}</div>
-            <div className="text-xs text-[#636368] mt-0.5">{sub}</div>
-          </div>
-        ))}
+        {tiles.map(({ key, label, value, sub }) => {
+          const due = key && owing[key].length > 0; // something to act on: the tile opens those bookings
+          const Tile = due ? 'button' : 'div';
+          return (
+            <Tile
+              key={label}
+              {...(due ? { type: 'button', onClick: () => setIssue(focus === key ? null : { key, at }), 'aria-pressed': focus === key } : {})}
+              className={`text-left bg-white p-4 sm:p-5 rounded-2xl border ${focus === key ? 'border-[#FEC008] ring-1 ring-[#FEC008]' : 'border-[#ECECEC]'} ${due ? 'cursor-pointer hover:border-[#FEC008]' : ''}`}
+            >
+              <div className="text-[11px] font-medium uppercase tracking-wider text-[#636368]">{label}</div>
+              <div className="text-2xl font-semibold tabular-nums mt-1">{value}</div>
+              <div className="text-xs text-[#636368] mt-0.5">{sub}</div>
+            </Tile>
+          );
+        })}
       </div>
 
       <div className="flex flex-col gap-3">
@@ -2503,10 +2527,10 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
         <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-medium text-[#D9251C]">{liveStatus.error}</div>
       )}
 
-      {view === 'day' && !q && <DayManifest bookings={bookings} day={day} capacityFor={capacityFor} onOpenWaivers={onOpenWaivers} />}
-      {view === 'week' && !q && <WeekManifest bookings={bookings} start={weekStart(day)} today={todayKey} onPickDay={(d) => { setDay(d); setView('day'); }} />}
+      {view === 'day' && !q && !focus && <DayManifest bookings={bookings} day={day} capacityFor={capacityFor} onOpenWaivers={onOpenWaivers} />}
+      {view === 'week' && !q && !focus && <WeekManifest bookings={bookings} start={weekStart(day)} today={todayKey} onPickDay={(d) => { setDay(d); setView('day'); }} />}
 
-      <div className={`bg-white rounded-2xl border border-[#ECECEC] overflow-visible ${view === 'list' || q ? '' : 'hidden'}`}>
+      <div className={`bg-white rounded-2xl border border-[#ECECEC] overflow-visible ${view === 'list' || q || focus ? '' : 'hidden'}`}>
         <div className="hidden md:grid md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px] gap-3 px-5 py-2.5 text-[11px] font-medium uppercase tracking-wider text-[#636368] border-b border-[#ECECEC]">
           <div>Time</div>
           <div>Guest</div>
@@ -3044,11 +3068,6 @@ export default function WheelzApp() {
     setOperatorMode(false);
   };
 
-  // Money kept: everything collected, minus refunds (canceled bookings included)
-  const totalRevenue = useMemo(
-    () => [...bookings, ...closedBookings].filter((b) => b.paidAt).reduce((sum, b) => sum + b.totalAmount - (b.amountRefunded || 0), 0),
-    [bookings, closedBookings]
-  );
   const isAdmin = role === 'admin';
   const cancelRequests = bookings.filter((b) => b.cancelRequestedBy && (isAdmin || (liveOfferings || []).some((o) => o.id === b.offeringId))); // a combo shared with another company stays with the admins
   const canRun = role === 'admin' || role === 'operator'; // staff ask, these two decide
@@ -3217,7 +3236,6 @@ export default function WheelzApp() {
                 checkinId={checkinId}
                 liveStatus={liveStatus}
                 busyKey={portalBusy}
-                totalRevenue={totalRevenue}
                 onRefresh={loadLiveBookings}
                 onClearCheckin={clearCheckin}
                 onCollect={handleCollectCash}
@@ -3567,7 +3585,7 @@ export default function WheelzApp() {
               />
             )}
             {operatorTab === 'team' && isAdmin && (
-              <EmailsPanel emails={portal.emails} team={portal.team} operators={portal.operators} busy={Boolean(portalBusy)} onSave={(emails) => savePortal('saveEmails', { emails }, 'Emails saved.')} onSaveAlerts={(email, alerts) => savePortal('saveAlerts', { email, alerts }, 'Emails saved.')} />
+              <EmailsPanel emails={portal.emails} team={portal.team} operators={portal.operators} locations={portal.locations} busy={Boolean(portalBusy)} onSave={(emails) => savePortal('saveEmails', { emails }, 'Emails saved.')} onSaveAlerts={(email, alerts) => savePortal('saveAlerts', { email, alerts }, 'Emails saved.')} onSavePlaces={(email, places) => savePortal('saveAlertPlaces', { email, places }, 'Emails saved.')} />
             )}
 
             {operatorTab === 'codes' && isAdmin && (

@@ -20,7 +20,7 @@ const minutes = (t) => {
 export const bookedAt = (iso) =>
   iso ? new Date(iso).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 
-/** Every moment a booking needs staff: one stop for a tour, two legs for the combo, pickup + return for rentals. */
+/** Every moment a booking needs staff: one stop for a tour, two legs for the combo, pickup + return for rentals (one stop with both times when the rental is back the same day). */
 function serviceStops(b) {
   if (b.leg1Date || b.leg2Date) {
     return [
@@ -29,6 +29,7 @@ function serviceStops(b) {
     ].filter(Boolean);
   }
   if (b.dropoffDate) {
+    if (b.dropoffDate === b.date) return [{ date: b.date, time: b.time, until: b.dropoffTime, label: 'Pickup – Return' }];
     return [
       { date: b.date, time: b.time, label: 'Pickup' },
       { date: b.dropoffDate, time: b.dropoffTime, label: 'Return' }
@@ -36,6 +37,8 @@ function serviceStops(b) {
   }
   return [{ date: b.date, time: b.time || 'All day', label: '' }];
 }
+/** Bookings that need staff on any day from `from` to `to` (YYYY-MM-DD), each once. */
+export const bookingsBetween = (bookings, from, to) => bookings.filter((b) => serviceStops(b).some((s) => s.date >= from && s.date <= to));
 const backLabel = ({ deposit, refunded }) => [deposit > 0 && `deposit returned $${deposit.toFixed(2)}`, refunded > 0 && `refunded $${refunded.toFixed(2)}`].filter(Boolean).join(', ');
 export const statusOf = (b) =>
   b.paymentStatus === 'refunded' ? 'Refunded'
@@ -52,13 +55,15 @@ function slotsForDay(bookings, ymd) {
   for (const b of bookings) {
     for (const s of serviceStops(b)) {
       if (s.date !== ymd) continue;
-      const key = `${String(minutes(s.time)).padStart(5, '0')}|${b.title}|${s.label}`;
-      if (!groups.has(key)) groups.set(key, { time: s.time || 'All day', title: b.title, label: s.label, offeringId: b.offeringId, rows: [] });
+      const key = `${String(minutes(s.time)).padStart(5, '0')}|${b.title}|${s.label}|${s.until || ''}`;
+      if (!groups.has(key)) groups.set(key, { key, time: `${s.time || 'All day'}${s.until ? ` – ${s.until}` : ''}`, title: b.title, label: s.label, offeringId: b.offeringId, rows: [] });
       groups.get(key).rows.push(b);
     }
   }
   return [...groups.entries()].sort(([a], [z]) => a.localeCompare(z)).map(([, g]) => ({ ...g, guests: g.rows.reduce((n, b) => n + b.quantity, 0) }));
 }
+/** Guests expected across a day's stops, each booking counted once (a combo has two stops the same day). */
+const guestsIn = (slots) => [...new Map(slots.flatMap((g) => g.rows).map((b) => [b.id, b.quantity])).values()].reduce((n, q) => n + q, 0);
 
 function printManifest(ymd, slots) {
   const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -89,7 +94,7 @@ function printManifest(ymd, slots) {
 
 export function DayManifest({ bookings, day, capacityFor, onOpenWaivers }) {
   const slots = useMemo(() => slotsForDay(bookings, day), [bookings, day]);
-  const guests = slots.reduce((n, g) => n + g.guests, 0);
+  const guests = guestsIn(slots);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -108,9 +113,9 @@ export function DayManifest({ bookings, day, capacityFor, onOpenWaivers }) {
         <div className="p-6 rounded-2xl border border-dashed border-[#D9D9DB] text-center text-xs text-[#636368]">No bookings this day.</div>
       )}
       {slots.map((g) => {
-        const cap = g.label === 'Pickup' || g.label === 'Return' ? null : capacityFor(g.offeringId, g.label);
+        const cap = /Pickup|Return/.test(g.label) ? null : capacityFor(g.offeringId, g.label);
         return (
-          <div key={`${g.time}${g.title}${g.label}`} className="bg-white rounded-2xl border-2 border-[#ECECEC] overflow-hidden">
+          <div key={g.key} className="bg-white rounded-2xl border-2 border-[#ECECEC] overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#FEC008]/20 border-b border-[#ECECEC]">
               <div className="text-sm font-bold">
                 <span className="tabular-nums">{g.time}</span> • {g.title}
@@ -167,7 +172,7 @@ export function WeekManifest({ bookings, start, onPickDay, today }) {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
       {days.map((d) => {
         const slots = slotsForDay(bookings, d);
-        const guests = slots.reduce((n, g) => n + g.guests, 0);
+        const guests = guestsIn(slots);
         return (
           <button
             key={d}
@@ -182,7 +187,7 @@ export function WeekManifest({ bookings, start, onPickDay, today }) {
             <div className="mt-2 space-y-1">
               {slots.length === 0 && <div className="text-[11px] text-[#9A9AA0]">No bookings</div>}
               {slots.map((g) => (
-                <div key={`${g.time}${g.title}${g.label}`} className="text-[11px] flex justify-between gap-2">
+                <div key={g.key} className="text-[11px] flex justify-between gap-2">
                   <span className="truncate">
                     <span className="tabular-nums font-bold">{g.time}</span> {g.title}
                     {g.label ? ` (${g.label})` : ''}

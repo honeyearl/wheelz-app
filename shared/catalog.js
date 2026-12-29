@@ -324,6 +324,9 @@ export function describeCatalogChanges(before = [], after = []) {
     if (statusOf(old) !== statusOf(o)) lines.push(`${o.titleEn}: status ${statusOf(old)} → ${statusOf(o)}`);
     if (slugOf(old) !== slugOf(o)) lines.push(`${o.titleEn}: address /${slugOf(old)} → /${slugOf(o)}`);
     if ((old.taxable !== false) !== (o.taxable !== false)) lines.push(`${o.titleEn}: taxes turned ${o.taxable !== false ? 'on' : 'off'}`);
+    const seatPrice = (x) => Number(x.jumpSeatPrice ?? JUMP_SEAT_PRICE);
+    if (Boolean(old.jumpSeatOn) !== Boolean(o.jumpSeatOn)) lines.push(`${o.titleEn}: jump seat add-on turned ${o.jumpSeatOn ? `on ($${seatPrice(o).toFixed(2)} each)` : 'off'}`);
+    else if (o.jumpSeatOn && seatPrice(old) !== seatPrice(o)) lines.push(`${o.titleEn}: jump seat price $${seatPrice(old).toFixed(2)} → $${seatPrice(o).toFixed(2)}`);
     const feeKey = (f) => `${f.name}|${f.amount}|${f.refundable}|${f.active}`;
     const oldFees = (old.fees || []).map(feeKey).join(',');
     const newFees = (o.fees || []).map(feeKey).join(',');

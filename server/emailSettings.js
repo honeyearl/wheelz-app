@@ -1,6 +1,7 @@
 import { supabase } from './clients.js';
 import { cleanEmailSettings, STAFF_ALERTS, alertsOpenTo, needsSwitch } from '../shared/emails.js';
 import { alertPeople, loadTeam } from './operators.js';
+import { getLocations } from './catalog.js';
 
 /** Email switches (see shared/emails.js). If they cannot be read, every email stays on. */
 export async function emailSettings() {
@@ -39,5 +40,20 @@ export const emailActions = {
     const { error } = await supabase.from('catalog').upsert({ id: 'emails', offerings: emails, updated_at: new Date().toISOString(), updated_by: user.email });
     if (error) throw error;
     return { emails, team: await loadTeam(user) };
+  },
+
+  /** The locations one person is told about. Every location ticked = no saved choice, so a location added later is included. */
+  async saveAlertPlaces(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can change emails.' };
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!(await alertPeople()).people.some((p) => p.email === email)) return { status: 404, error: `${email} is not on the team.` };
+    const all = (await getLocations()).map((l) => l.id);
+    const picked = all.filter((id) => (Array.isArray(body.places) ? body.places : []).includes(id));
+    const emails = await emailSettings();
+    if (picked.length === all.length) delete emails.places[email];
+    else emails.places[email] = picked;
+    const { error } = await supabase.from('catalog').upsert({ id: 'emails', offerings: emails, updated_at: new Date().toISOString(), updated_by: user.email });
+    if (error) throw error;
+    return { emails };
   }
 };
