@@ -2201,9 +2201,12 @@ function StatusChip({ tone = 'muted', children }) {
     alert: 'bg-[#F96015] text-white font-bold shadow-sm',
     ok: 'bg-[#F3F8E6] text-[#4D6A10]',
     muted: 'bg-[#F2F2F2] text-[#636368]',
-    bad: 'bg-[#FDEDEB] text-[#D9251C]'
+    bad: 'bg-[#FDEDEB] text-[#D9251C]',
+    warn: 'bg-[#FDEDEB] text-[#D9251C] border border-[#D9251C]',
+    in: 'bg-[#5F7F16] text-white',
+    done: 'bg-[#3D3D40] text-white'
   };
-  const dots = { due: 'bg-[#F96015]', alert: 'bg-white', ok: 'bg-[#5F7F16]', muted: 'bg-[#B8B8BC]', bad: 'bg-[#D9251C]' };
+  const dots = { due: 'bg-[#F96015]', alert: 'bg-white', ok: 'bg-[#5F7F16]', muted: 'bg-[#B8B8BC]', bad: 'bg-[#D9251C]', warn: 'bg-[#D9251C]', in: 'bg-white', done: 'bg-white' };
   return (
     <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full whitespace-nowrap ${tones[tone]}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${dots[tone]}`} />
@@ -2212,7 +2215,8 @@ function StatusChip({ tone = 'muted', children }) {
   );
 }
 
-function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
+// `manifest`: the row sits under a departure heading (day and week views), which already gives the time and the experience
+function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
   const closed = b.paymentStatus === 'refunded' || b.paymentStatus === 'canceled';
   const back = moneyBack(b); // deposit returned vs. revenue refunded
   const canCancelPaid = b.paymentStatus === 'paid' && (canRun || !b.cancelRequestedBy);
@@ -2240,16 +2244,42 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
 
   const waiver =
     signed >= b.quantity && seconds >= seats
-      ? { tone: 'ok', label: (verified >= b.quantity ? `${signed} / ${b.quantity} · dock ✓` : `${signed} / ${b.quantity} signed`) + seatNote }
-      : { tone: 'muted', label: `${signed} / ${b.quantity} signed${seatNote}` };
+      ? { tone: 'ok', label: (verified >= b.quantity && !manifest ? `${signed} / ${b.quantity} · dock ✓` : `${signed} / ${b.quantity} signed`) + seatNote }
+      : { tone: manifest ? 'warn' : 'muted', label: `${signed} / ${b.quantity} signed${seatNote}` };
+  const openLabel = manifest ? 'Check In & Out' : depositDue && signed > 0 && !b.returnedAt ? 'Return' : signed > 0 ? 'View IDs' : 'Check In & Out';
+  const openButton = (
+    <button type="button" onClick={() => onOpenWaivers(b.id)} className="px-3.5 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer hover:border-[#3D3D40]">
+      {openLabel}
+    </button>
+  );
+  const cells = (
+    <>
+        <div className="text-[13px] tabular-nums">
+          <span className="md:hidden text-[#636368]">Qty </span>
+          {manifest && <span className="hidden md:inline text-[#636368]">× </span>}
+          {b.quantity}
+        </div>
+
+        <div><StatusChip tone={payment.tone}>{payment.label}</StatusChip></div>
+        <div className={manifest ? 'flex flex-wrap items-center gap-1.5' : ''}>
+          {!closed && <StatusChip tone={waiver.tone}>{waiver.label}</StatusChip>}
+          {manifest && !closed && (isCompleted(b) ? <StatusChip tone="done">Completed</StatusChip> : verified >= b.quantity && <StatusChip tone="in">Checked in</StatusChip>)}
+        </div>
+
+        <div className="text-sm font-semibold tabular-nums md:text-right">{amount}</div>
+    </>
+  );
+  // The ⋯ menu only holds what no button on the row already does
+  const menuView = cashDueNow && !manifest;
+  const hasMenu = menuView || cashDueNow || canCancelPaid;
 
   return (
     <div
-      className={`px-4 md:px-5 py-3.5 border-b border-[#F0F0F0] last:border-0 flex flex-col gap-2 md:grid md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px] md:items-center md:gap-3 ${
-        isCheckin ? 'bg-[#FFFBEA]' : 'bg-white'
-      }`}
+      className={`px-4 md:px-5 py-3.5 border-b border-[#F0F0F0] last:border-0 flex flex-col gap-2 md:grid md:items-center md:gap-3 ${
+        manifest ? 'md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_214px_84px_236px]' : 'md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px]'
+      } ${isCheckin ? 'bg-[#FFFBEA]' : 'bg-white'}`}
     >
-      <div className="text-sm font-semibold tabular-nums">{bookingTime(b) || '—'}</div>
+      {!manifest && <div className="text-sm font-semibold tabular-nums">{bookingTime(b) || '—'}</div>}
 
       <div className="min-w-0">
         <div className="text-sm font-semibold truncate">{b.guestName}</div>
@@ -2274,7 +2304,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
       </div>
 
       <div className="min-w-0 text-[13px]">
-        <div className="truncate">{b.title}{b.jumpSeats > 0 ? ` · ${b.jumpSeats} jump seat` : ''}</div>
+        {manifest ? b.jumpSeats > 0 && <div className="truncate">{b.jumpSeats} jump seat</div> : <div className="truncate">{b.title}{b.jumpSeats > 0 ? ` · ${b.jumpSeats} jump seat` : ''}</div>}
         <div className="text-[11px] text-[#636368] truncate">{b.guestEmail}{b.guestPhone ? ` · ${formatPhone(b.guestPhone)}` : ''}</div>
         {origin && <div className="text-[11px] text-[#636368] break-words">{origin}</div>}
         {(b.returnedAt || b.depositSettledAt) && (
@@ -2289,15 +2319,7 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
         )}
       </div>
 
-      <div className="text-[13px] tabular-nums">
-        <span className="md:hidden text-[#636368]">Qty </span>
-        {b.quantity}
-      </div>
-
-      <div><StatusChip tone={payment.tone}>{payment.label}</StatusChip></div>
-      <div>{!closed && <StatusChip tone={waiver.tone}>{waiver.label}</StatusChip>}</div>
-
-      <div className="text-sm font-semibold tabular-nums md:text-right">{amount}</div>
+      {manifest ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 md:contents">{cells}</div> : cells}
 
       <div className="relative flex items-center gap-2 md:justify-end">
         {confirming === 'collect' ? (
@@ -2323,28 +2345,24 @@ function BookingRow({ booking: b, isCheckin, busy, canRun, operatorNames, onClea
                 Collect
               </button>
             ) : (
-              <button type="button" onClick={() => onOpenWaivers(b.id)} className="px-3.5 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer hover:border-[#3D3D40]">
-                {depositDue && signed > 0 && !b.returnedAt ? 'Return' : signed > 0 ? 'View IDs' : 'Check In & Out'}
-              </button>
+              openButton
             )}
-            <button
+            {cashDueNow && manifest && openButton}
+            {hasMenu && <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
               className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-[#636368] flex items-center justify-center cursor-pointer hover:border-[#3D3D40]"
               aria-label="More actions"
             >
               ⋯
-            </button>
+            </button>}
             {menuOpen && (
               <>
                 <button type="button" className="fixed inset-0 z-10 cursor-default" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
                 <div className="absolute right-0 top-10 z-20 w-52 bg-white border border-[#ECECEC] rounded-xl shadow-lg py-1 text-left">
-                  <button type="button" onClick={() => { setMenuOpen(false); onOpenWaivers(b.id); }} className="block w-full text-left px-3.5 py-2 text-xs hover:bg-[#F6F6F6] cursor-pointer">
-                    View IDs &amp; waivers
-                  </button>
-                  {depositDue && (
+                  {menuView && (
                     <button type="button" onClick={() => { setMenuOpen(false); onOpenWaivers(b.id); }} className="block w-full text-left px-3.5 py-2 text-xs hover:bg-[#F6F6F6] cursor-pointer">
-                      Return deposit
+                      View reservation
                     </button>
                   )}
                   {cashDueNow && (
@@ -2451,6 +2469,25 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
     else groups.push({ key, date, items: [b] });
   });
 
+  // One row for every view, so the day and week views carry everything the list does
+  const bookingRow = (b, manifest = false) => (
+    <BookingRow
+      key={b.id}
+      booking={b}
+      manifest={manifest}
+      isCheckin={!manifest && b.id === checkinId}
+      busy={busyKey === `cash-${b.id}`}
+      canRun={canRun && (isAdmin || offerings.some((o) => o.id === b.offeringId))}
+      operatorNames={operatorNames}
+      onCancelPaid={onCancelPaid}
+      onClearCheckin={onClearCheckin}
+      onCollect={onCollect}
+      onCancel={onCancel}
+      onOpenWaivers={onOpenWaivers}
+    />
+  );
+  const manifestRow = (b) => bookingRow(b, true);
+
   const tabs = [
     ['today', 'Today'],
     ['upcoming', 'Upcoming'],
@@ -2544,10 +2581,10 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
         <div className="p-3 rounded-xl bg-[#FDEDEB] border border-[#F5C2BE] text-xs font-medium text-[#D9251C]">{liveStatus.error}</div>
       )}
 
-      {view === 'day' && !q && <DayManifest bookings={bookings} day={day} capacityFor={capacityFor} onOpenWaivers={onOpenWaivers} first={needs} />}
-      {view === 'week' && !q && !focus && <WeekManifest bookings={bookings} start={weekStart(day)} today={todayKey} onPickDay={(d) => { setDay(d); setView('day'); }} />}
+      {view === 'day' && !q && <DayManifest bookings={bookings} day={day} capacityFor={capacityFor} renderRow={manifestRow} first={needs} />}
+      {view === 'week' && !q && <WeekManifest bookings={bookings} start={weekStart(day)} today={todayKey} capacityFor={capacityFor} renderRow={manifestRow} first={needs} onPickDay={(d) => { setDay(d); setView('day'); }} />}
 
-      <div className={`bg-white rounded-2xl border border-[#ECECEC] overflow-visible ${view === 'list' || q || (focus && view === 'week') ? '' : 'hidden'}`}>
+      <div className={`bg-white rounded-2xl border border-[#ECECEC] overflow-visible ${view === 'list' || q ? '' : 'hidden'}`}>
         <div className="hidden md:grid md:grid-cols-[84px_minmax(0,1.5fr)_minmax(0,1.8fr)_40px_112px_136px_84px_168px] gap-3 px-5 py-2.5 text-[11px] font-medium uppercase tracking-wider text-[#636368] border-b border-[#ECECEC]">
           <div>Time</div>
           <div>Guest</div>
@@ -2573,21 +2610,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
                 {g.items.length} {g.items.length === 1 ? 'booking' : 'bookings'} · {g.items.reduce((s, b) => s + Number(b.quantity || 0), 0)} guests
               </span>
             </div>
-            {g.items.map((b) => (
-              <BookingRow
-                key={b.id}
-                booking={b}
-                isCheckin={b.id === checkinId}
-                busy={busyKey === `cash-${b.id}`}
-                canRun={canRun && (isAdmin || offerings.some((o) => o.id === b.offeringId))}
-                operatorNames={operatorNames}
-                onCancelPaid={onCancelPaid}
-                onClearCheckin={onClearCheckin}
-                onCollect={onCollect}
-                onCancel={onCancel}
-                onOpenWaivers={onOpenWaivers}
-              />
-            ))}
+            {g.items.map((b) => bookingRow(b))}
           </div>
         ))}
 
