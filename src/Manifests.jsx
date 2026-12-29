@@ -48,9 +48,35 @@ export const statusOf = (b) =>
   : b.amountRefunded > 0 ? `Card • paid (${backLabel(moneyBack(b))})`
   : 'Card • paid';
 
+/** (860) 910-6675 for US numbers; anything else is shown as typed. */
+export const formatPhone = (v) => {
+  const raw = String(v || '').trim();
+  const d = raw.replace(/\D/g, '');
+  const ten = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+  return ten.length === 10 ? `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}` : raw;
+};
+/** Money taken on a booking, after refunds, by how it was paid. A late charge can be paid in cash on a card booking. */
+export const collectedOf = (b) => {
+  const paid = b.paidAt ? Number(b.totalAmount || 0) - Number(b.amountRefunded || 0) : 0;
+  const isCash = b.paymentMethod === 'cash';
+  return { card: (isCash ? 0 : paid) + Number(b.late?.card || 0), cash: (isCash ? paid : 0) + Number(b.late?.cash || 0) };
+};
+/** 'Card paid $74.75', 'Cash paid $40.00', or both; '' when nothing was taken. */
+export const paidLabel = (b) => {
+  const { card, cash } = collectedOf(b);
+  if (card > 0 && cash > 0) return `Card paid $${card.toFixed(2)} + cash $${cash.toFixed(2)}`;
+  return card > 0 ? `Card paid $${card.toFixed(2)}` : cash > 0 ? `Cash paid $${cash.toFixed(2)}` : '';
+};
+/** The scooters are back: the rental is over. */
+export const isCompleted = (b) => Boolean(b.returnedAt);
+
 const pill = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full';
-/** Groups the stops on one date: time → experience → bookings */
-function slotsForDay(bookings, ymd) {
+const alertPill = 'text-xs font-bold px-3 py-1 rounded-full shadow-sm';
+/**
+ * Groups the stops on one date: time → experience → bookings. Completed rentals go last.
+ * `first` (a Set of booking ids) puts those bookings on top.
+ */
+function slotsForDay(bookings, ymd, first = null) {
   const groups = new Map();
   for (const b of bookings) {
     for (const s of serviceStops(b)) {
@@ -60,7 +86,14 @@ function slotsForDay(bookings, ymd) {
       groups.get(key).rows.push(b);
     }
   }
-  return [...groups.entries()].sort(([a], [z]) => a.localeCompare(z)).map(([, g]) => ({ ...g, guests: g.rows.reduce((n, b) => n + b.quantity, 0) }));
+  const rank = (b) => (first?.has(b.id) ? 0 : isCompleted(b) ? 2 : 1);
+  return [...groups.entries()]
+    .sort(([a], [z]) => a.localeCompare(z))
+    .map(([, g]) => {
+      const rows = [...g.rows].sort((a, z) => rank(a) - rank(z));
+      return { ...g, rows, rank: rank(rows[0]), guests: rows.reduce((n, b) => n + b.quantity, 0) };
+    })
+    .sort((a, z) => a.rank - z.rank);
 }
 /** Guests expected across a day's stops, each booking counted once (a combo has two stops the same day). */
 const guestsIn = (slots) => [...new Map(slots.flatMap((g) => g.rows).map((b) => [b.id, b.quantity])).values()].reduce((n, q) => n + q, 0);
@@ -73,7 +106,7 @@ function printManifest(ymd, slots) {
       <table><tr><th>✓</th><th>Booking</th><th>Guest</th><th>Phone</th><th>Qty</th><th>Waivers</th><th>Payment</th></tr>
       ${g.rows
         .map(
-          (b) => `<tr><td class="box"></td><td>${esc(b.id)}</td><td>${esc(b.guestName)}</td><td>${esc(b.guestPhone)}</td><td>${b.quantity}${b.jumpSeats ? ` + ${b.jumpSeats} jump seat` : ''}</td>
+          (b) => `<tr><td class="box"></td><td>${esc(b.id)}</td><td>${esc(b.guestName)}</td><td>${esc(formatPhone(b.guestPhone))}</td><td>${b.quantity}${b.jumpSeats ? ` + ${b.jumpSeats} jump seat` : ''}</td>
           <td>${(b.waivers || []).length}/${b.quantity}${b.jumpSeats ? ` + ${(b.secondRiders || []).length}/${b.jumpSeats}` : ''}</td><td>${esc(b.paymentStatus === 'cash_due' ? `CASH DUE $${b.totalAmount.toFixed(2)}` : statusOf(b))}</td></tr>`
         )
         .join('')}</table>`
@@ -92,8 +125,9 @@ function printManifest(ymd, slots) {
   w.document.close();
 }
 
-export function DayManifest({ bookings, day, capacityFor, onOpenWaivers }) {
-  const slots = useMemo(() => slotsForDay(bookings, day), [bookings, day]);
+export function DayManifest({ bookings, day, capacityFor, onOpenWaivers, first = null }) {
+  const firstKey = first ? [...first].join(',') : '';
+  const slots = useMemo(() => slotsForDay(bookings, day, first), [bookings, day, firstKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const guests = guestsIn(slots);
   return (
     <div className="space-y-3">
@@ -132,27 +166,29 @@ export function DayManifest({ bookings, day, capacityFor, onOpenWaivers }) {
                 const verified = (b.waivers || []).filter((w) => w.dockVerifiedAt).length;
                 const seats = b.jumpSeats || 0;
                 const seconds = (b.secondRiders || []).length;
+                const paid = b.paymentStatus === 'cash_due' ? '' : paidLabel(b);
                 return (
                   <div key={b.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <span className="font-bold text-sm">{b.guestName}</span> <span className="text-[#636368]">× {b.quantity}{seats ? ` + ${seats} jump seat` : ''}</span>
                       <div className="text-[#636368]">
                         <span className="font-mono">{b.id}</span>
-                        {b.guestPhone ? ` • ${b.guestPhone}` : ''}
+                        {b.guestPhone ? ` • ${formatPhone(b.guestPhone)}` : ''}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {b.paymentStatus === 'cash_due' && <span className={`${pill} bg-[#FEC008] text-[#3D3D40]`}>Cash due ${b.totalAmount.toFixed(2)}</span>}
-                      <span className={`${pill} ${signed >= b.quantity && seconds >= seats ? 'bg-[#F3F8E6] text-[#3D3D40]' : 'bg-[#FDEDEB] text-[#D9251C]'}`}>
+                      {b.paymentStatus === 'cash_due' && <span className={`${alertPill} bg-[#F96015] text-white`}>Cash due ${b.totalAmount.toFixed(2)}</span>}
+                      {paid && <span className={`${pill} bg-[#F3F8E6] text-[#3D3D40] tabular-nums`}>{paid}</span>}
+                      <span className={`${pill} ${signed >= b.quantity && seconds >= seats ? 'bg-[#F3F8E6] text-[#3D3D40]' : 'bg-[#FDEDEB] text-[#D9251C] border border-[#D9251C]'}`}>
                         Waivers {signed}/{b.quantity}{seats ? ` + ${seconds}/${seats}` : ''}
                       </span>
-                      {verified >= b.quantity && <span className={`${pill} bg-[#5F7F16] text-white`}>Checked in</span>}
+                      {isCompleted(b) ? <span className={`${pill} bg-[#3D3D40] text-white`}>Completed</span> : verified >= b.quantity && <span className={`${pill} bg-[#5F7F16] text-white`}>Checked in</span>}
                       <button
                         type="button"
                         onClick={() => onOpenWaivers(b.id)}
                         className="px-3 py-1 rounded-full border border-[#D9D9DB] bg-[#F6F6F6] hover:border-[#FEC008] text-[11px] font-bold cursor-pointer"
                       >
-                        Check-in
+                        Check In & Out
                       </button>
                     </div>
                   </div>

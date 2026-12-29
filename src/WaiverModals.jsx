@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { WAIVER_COPY } from '../shared/waiver.js';
 import { AGREEMENTS, formOf, formVersion, agreementVersion } from '../shared/agreements.js';
+import { formatPhone } from './Manifests.jsx';
 import { ageOn, ADULT_AGE } from '../shared/age.js';
 import { fetchWaiverBooking, submitWaiver } from './api.js';
 
@@ -663,7 +664,7 @@ export function WaiverReviewModal({ booking, onClose, onToggleVerify, onSignAtDo
                 </div>
                 {wv.form && (
                   <div className="text-[11px] text-[#636368]">
-                    Born {born(wv.form.dob)} • Emergency: {wv.form.emergencyContact} {wv.form.emergencyPhone}
+                    Born {born(wv.form.dob)} • Emergency: {wv.form.emergencyContact} {formatPhone(wv.form.emergencyPhone)}
                     {wv.kind === 'second_rider' ? ` • Rides with ${wv.form.primaryRider}` : ''}
                     {wv.form.supervisingAdult ? ` • Supervising adult: ${wv.form.supervisingAdult}` : ''}
                     {wv.form.guardianName ? ` • Guardian: ${wv.form.guardianName}` : ''}
