@@ -2,48 +2,50 @@
 // REPORTS: pick a period → see totals → download Excel or PDF
 // ============================================================================
 import React, { useEffect, useMemo, useState } from 'react';
-import { summarize, money, splitLines, downloadExcel, printReport } from './reports.js';
+import { summarize, money, splitLines, statementLines, depositLines, activityLines, downloadExcel, printReport } from './reports.js';
 
 const prToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Puerto_Rico' }).format(new Date());
+const pad = (n) => String(n).padStart(2, '0');
+const shift = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+const ALL_TIME = '2020-01-01';
 
 function presetRange(preset) {
   const today = prToday();
   const [y, m] = today.split('-').map(Number);
-  const pad = (n) => String(n).padStart(2, '0');
-  const lastDay = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  if (preset === 'today') return { from: today, to: today };
+  if (preset === 'yesterday') return { from: shift(today, -1), to: shift(today, -1) };
+  if (preset === 'this-week') return { from: shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)), to: today }; // Monday to today
   if (preset === 'last-month') {
     const ly = m === 1 ? y - 1 : y;
     const lm = m === 1 ? 12 : m - 1;
-    return { from: `${ly}-${pad(lm)}-01`, to: `${ly}-${pad(lm)}-${pad(lastDay(ly, lm))}` };
+    return { from: `${ly}-${pad(lm)}-01`, to: `${ly}-${pad(lm)}-${pad(new Date(Date.UTC(ly, lm, 0)).getUTCDate())}` };
   }
   if (preset === 'ytd') return { from: `${y}-01-01`, to: today };
-  if (preset === 'next-30') {
-    const end = new Date(Date.parse(today) + 30 * 86400000).toISOString().slice(0, 10);
-    return { from: today, to: end };
-  }
-  return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(lastDay(y, m))}` }; // this month
+  if (preset === 'all') return { from: ALL_TIME, to: today };
+  return { from: `${y}-${pad(m)}-01`, to: today }; // this month
 }
 
 const PRESETS = [
+  ['today', 'Today'],
+  ['yesterday', 'Yesterday'],
+  ['this-week', 'This week'],
   ['this-month', 'This month'],
   ['last-month', 'Last month'],
   ['ytd', 'Year to date'],
-  ['next-30', 'Next 30 days']
+  ['all', 'All time']
 ];
 
 export default function ReportsPanel({ runReport, generatedBy, isAdmin, operatorNames = {} }) {
   const [preset, setPreset] = useState('this-month');
   const [range, setRange] = useState(() => presetRange('this-month'));
-  const [rows, setRows] = useState(null);
-  const [split, setSplit] = useState([]);
+  const [report, setReport] = useState(null); // the server reply, with the period it was run for
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState('');
 
   const load = async (r = range) => {
     setLoading(true);
     const data = await runReport(r.from, r.to);
-    setRows(data ? data.rows : null);
-    setSplit((data?.split || []).filter((p) => p.bookings));
+    setReport(data ? { ...data, from: r.from, to: r.to } : null);
     setLoading(false);
   };
 
@@ -59,22 +61,17 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, operator
     load(r);
   };
 
-  const s = useMemo(() => (rows ? summarize(rows) : null), [rows]);
-  const args = { rows: rows || [], split, from: range.from, to: range.to, generatedBy, isAdmin };
-  const moved = (rows || []).filter((r) => r.transferFrom && ['paid', 'cash_due'].includes(r.status));
+  const rows = report?.rows || null;
+  const split = useMemo(() => (report?.split || []).filter((p) => p.bookings), [report]);
+  const s = useMemo(() => (report ? summarize(report, isAdmin) : null), [report, isAdmin]);
+  const args = { report: report || { rows: [] }, from: report?.from || range.from, to: report?.to || range.to, generatedBy, isAdmin };
+  const moved = (rows || []).filter((r) => r.transferFrom && r.counted);
   const transfers = [...new Set(moved.map((r) => r.transferFrom))].map((from) => [from, moved.filter((r) => r.transferFrom === from)]);
   const line = 'flex justify-between gap-3 py-1.5 border-b border-[#ECECEC] last:border-0 text-xs';
 
-  const kpis = s && [
-    ['Money collected', money(s.collected), 'card + cash, after refunds'],
-    ['Bookings', s.bookings, `${s.guests} guests`],
-    ['Cash still due', money(s.cashDue), `${s.cashDueCount} ${s.cashDueCount === 1 ? 'booking' : 'bookings'}`],
-    ['Refunded', money(s.refunded), ''],
-    ['Experience sales', money(s.sales), 'paid bookings'],
-    ['PR State IVU', money(s.stateIvu), '10.5%'],
-    ['Municipal IVU', money(s.municipalIvu), '1%'],
-    isAdmin ? ['Partner commission', money(s.commission), 'earned'] : ['Fees & deposits', money(s.fees), '']
-  ];
+  const card = 'bg-white p-4 rounded-2xl border border-[#ECECEC]';
+  const heading = 'text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2';
+  const rowOf = { '': `${line} text-[#3D3D40]`, sub: 'flex justify-between gap-3 py-0.5 pl-4 text-[11px] text-[#636368]', total: 'flex justify-between gap-3 py-2 mb-1.5 border-t-2 border-[#3D3D40] text-sm font-semibold text-[#3D3D40]' };
 
   return (
     <div className="space-y-4">
@@ -94,7 +91,7 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, operator
         <div className="flex flex-wrap items-end gap-2">
           {['from', 'to'].map((k) => (
             <label key={k} className="text-[11px] font-semibold text-[#636368] space-y-1">
-              <span className="block">{k === 'from' ? 'Tour dates from' : 'to'}</span>
+              <span className="block">{k === 'from' ? 'Money dates from' : 'to'}</span>
               <input
                 type="date"
                 value={range[k]}
@@ -138,36 +135,56 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, operator
 
       {s && (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {kpis.map(([label, value, sub]) => (
-              <div key={label} className="bg-white p-3.5 rounded-2xl border border-[#ECECEC]">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-[#636368]">{label}</div>
-                <div className="text-xl font-semibold text-[#3D3D40] tabular-nums mt-0.5">{value}</div>
-                {sub && <div className="text-[10px] text-[#636368]">{sub}</div>}
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+            <div className={`${card} md:col-span-3`}>
+              <div className={heading}>Statement</div>
+              {statementLines(s, isAdmin).map(([label, value, kind]) => (
+                <div key={label} className={rowOf[kind]}><span>{label}</span><span className="tabular-nums">{money(value)}</span></div>
+              ))}
+              {s.pending > 0 && <div className="text-[10px] text-[#636368] mt-1.5">{s.pending} card {s.pending === 1 ? 'fee' : 'fees'} pending</div>}
+            </div>
+            <div className="md:col-span-2 space-y-3">
+              <div className={card}>
+                <div className={heading}>Security deposits</div>
+                {depositLines(s).map(([label, value]) => (
+                  <div key={label} className={line}><span>{label}</span><span className="tabular-nums">{money(value)}</span></div>
+                ))}
               </div>
-            ))}
+              <div className={card}>
+                <div className={heading}>Activity</div>
+                {activityLines(s).map(([label, value, isCount, detail]) => (
+                  <div key={label} className={line}>
+                    <span>{label}{detail && <span className="text-[10px] text-[#636368]"> • {detail}</span>}</span>
+                    <span className="tabular-nums">{isCount ? value : money(value)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[
               ['By experience', s.byExperience],
               ['By payment method', s.byMethod],
-              ['By channel', s.byChannel]
+              ['By channel', s.byChannel],
+              [s.monthly ? 'By month' : 'By day', s.byPeriod]
             ].map(([title, groups]) => (
-              <div key={title} className="bg-white p-4 rounded-2xl border border-[#ECECEC]">
-                <div className="text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2">{title}</div>
-                {groups.length === 0 && <div className="text-xs text-[#636368]">No bookings in this period.</div>}
-                {groups.map((g) => (
-                  <div key={g.key} className="flex items-start justify-between gap-2 py-1.5 border-b border-[#ECECEC] last:border-0 text-xs">
-                    <div>
-                      <div className="font-semibold text-[#3D3D40]">{g.key}</div>
-                      <div className="text-[10px] text-[#636368]">
-                        {g.bookings} {g.bookings === 1 ? 'booking' : 'bookings'} • {g.guests} guests
+              <div key={title} className={card}>
+                <div className={heading}>{title}</div>
+                {groups.length === 0 && <div className="text-xs text-[#636368]">Nothing in this period.</div>}
+                <div className="max-h-72 overflow-y-auto">
+                  {groups.map((g) => (
+                    <div key={g.key} className="flex items-start justify-between gap-2 py-1.5 border-b border-[#ECECEC] last:border-0 text-xs">
+                      <div>
+                        <div className="font-semibold text-[#3D3D40]">{g.key}</div>
+                        <div className="text-[10px] text-[#636368]">
+                          {g.bookings} {g.bookings === 1 ? 'booking' : 'bookings'} • {g.guests} guests
+                        </div>
                       </div>
+                      <div className="font-semibold tabular-nums">{money(g.revenue)}</div>
                     </div>
-                    <div className="font-semibold tabular-nums">{money(g.collected)}</div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             ))}
           </div>

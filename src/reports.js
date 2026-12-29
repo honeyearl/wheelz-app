@@ -1,30 +1,43 @@
-// Report math + exports (Excel workbook and print-ready PDF) for the Reports tab.
+// Revenue report: statement math + exports (Excel workbook and print-ready PDF) for the Reports tab.
+// The server sends one row per booking whose money moved in the period (see shared/report.js).
 // Excel files are formula-driven: the Summary sheet recalculates from the Bookings sheet.
 
 export const STATUS_LABEL = { paid: 'Paid', cash_due: 'Cash due', refunded: 'Refunded', canceled: 'Canceled' };
 export const METHOD_LABEL = { card: 'Card', cash: 'Cash' };
 const r2 = (n) => Math.round(n * 100) / 100;
 export const money = (n) => `${n < 0 ? '-' : ''}$${Math.abs(Number(n || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-/** Money actually kept for a row (cash not yet collected = 0, refunds subtracted). */
-const collected = (row) => (row.status === 'cash_due' ? 0 : r2(row.total - row.refunded));
-
-const isLive = (row) => row.status === 'paid' || row.status === 'cash_due';
+const total = (rows, k) => r2(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
+const methodOf = (r) => METHOD_LABEL[r.method] || r.method;
+const channelOf = (r) => r.partner || 'Direct';
 
 function groupBy(rows, keyFn) {
   const map = new Map();
   for (const row of rows) {
     const key = keyFn(row);
-    const g = map.get(key) || { key, bookings: 0, guests: 0, sales: 0, collected: 0 };
-    if (isLive(row)) {
+    const g = map.get(key) || { key, bookings: 0, guests: 0, revenue: 0 };
+    if (row.counted) {
       g.bookings += 1;
       g.guests += row.guests;
-      g.sales = r2(g.sales + row.price);
     }
-    g.collected = r2(g.collected + collected(row));
+    g.revenue = r2(g.revenue + row.netRevenue);
     map.set(key, g);
   }
-  return [...map.values()].sort((a, b) => b.collected - a.collected);
+  return [...map.values()].sort((a, b) => b.revenue - a.revenue);
+}
+
+/** Day by day up to a month; month by month for longer periods. */
+function byPeriod(days, from, to) {
+  const monthly = Boolean(from && to) && (Date.parse(to) - Date.parse(from)) / 86400000 >= 31;
+  const map = new Map();
+  for (const d of days) {
+    const key = monthly ? d.day.slice(0, 7) : d.day;
+    const g = map.get(key) || { key, bookings: 0, guests: 0, revenue: 0 };
+    g.bookings += d.bookings;
+    g.guests += d.guests;
+    g.revenue = r2(g.revenue + d.netRevenue);
+    map.set(key, g);
+  }
+  return { monthly, groups: [...map.values()] };
 }
 
 /** The lines of one operator's split, as [label, amount, bold]. */
@@ -38,132 +51,262 @@ export const splitLines = (p) => [
   ...(p.feesSplit || !p.fees ? [] : [['Fees, Wheelz', p.fees]])
 ];
 
-export function summarize(rows) {
-  const paid = rows.filter((r) => r.status === 'paid' || r.status === 'canceled'); // canceled rows only carry money that was kept
-  const due = rows.filter((r) => r.status === 'cash_due');
-  const sum = (list, k) => r2(list.reduce((s, r) => s + (typeof k === 'function' ? k(r) : r[k]), 0));
+/** Everything the screen and the exports show. `report` is the server reply; rows may be empty. */
+export function summarize(report, isAdmin) {
+  const rows = report.rows || [];
+  const split = report.split || [];
+  const counted = rows.filter((r) => r.counted);
+  const of = (method) => rows.filter((r) => r.method === method);
+  const netRevenue = total(rows, 'netRevenue');
+  const unearned = total(rows, 'unearned');
+  const stripeFees = total(rows, 'stripeFee');
+  const commission = total(rows, 'commission');
+  const operatorShares = total(split, 'theirs');
+  const period = byPeriod(report.days || [], report.from, report.to);
   return {
-    bookings: rows.filter(isLive).length,
-    guests: rows.filter(isLive).reduce((s, r) => s + r.guests, 0),
-    collected: sum(rows, collected),
-    cardCollected: sum(rows.filter((r) => r.method === 'card'), collected),
-    cashCollected: sum(rows.filter((r) => r.method === 'cash'), collected),
-    cashDue: sum(due, 'total'),
-    cashDueCount: due.length,
-    sales: sum(paid, 'price'),
-    stateIvu: sum(paid, 'stateIvu'),
-    municipalIvu: sum(paid, 'municipalIvu'),
-    fees: sum(paid, 'fees'),
-    refunded: sum(rows, 'refunded'),
-    commission: rows.some((r) => r.commission != null) ? sum(paid, (r) => r.commission || 0) : null,
+    receipts: total(rows, 'received'),
+    cardReceipts: total(of('card'), 'received'),
+    cashReceipts: total(of('cash'), 'received'),
+    depositCollected: total(rows, 'depositCharged'),
+    refunded: total(rows, 'refunded'),
+    depositKept: total(rows, 'depositKept'),
+    netReceipts: total(rows, 'netReceipts'),
+    stateIvu: total(rows, 'stateIvu'),
+    municipalIvu: total(rows, 'municipalIvu'),
+    netRevenue,
+    earned: r2(netRevenue - unearned),
+    unearned,
+    stripeFees, commission, operatorShares,
+    netToWheelz: isAdmin ? r2(netRevenue - stripeFees - commission - operatorShares) : null,
+    depositReturned: total(rows, 'depositReturned'),
+    depositReleased: total(rows, 'depositReleased'),
+    depositStillHeld: total(rows, 'depositStillHeld'),
+    depositOnHold: total(rows, 'depositOnHold'),
+    bookings: counted.length,
+    guests: counted.reduce((s, r) => s + r.guests, 0),
+    average: counted.length ? r2((total(counted, 'sales') + total(counted, 'fees')) / counted.length) : 0,
+    discounts: total(rows, 'discount'),
+    jumpSeat: total(rows, 'jumpSeat'),
+    cashDue: report.cashDue?.total || 0,
+    cashDueCount: report.cashDue?.count || 0,
+    unearnedBalance: report.unearnedBalance || 0,
+    asOf: report.asOf || '',
+    pending: report.pending || 0,
     byExperience: groupBy(rows, (r) => r.experience),
-    byMethod: groupBy(rows, (r) => METHOD_LABEL[r.method] || r.method),
-    byChannel: groupBy(rows, (r) => r.partner || 'Direct')
+    byMethod: groupBy(rows, methodOf),
+    byChannel: groupBy(rows, channelOf),
+    byPeriod: period.groups,
+    monthly: period.monthly
   };
 }
+
+/** The statement, top to bottom: [label, amount, kind]. kind: '' a line, 'sub' a detail of the line above, 'total' a subtotal. */
+export const statementLines = (s, isAdmin) => [
+  ['Gross receipts', s.receipts, ''],
+  ['Card', s.cardReceipts, 'sub'],
+  ['Cash', s.cashReceipts, 'sub'],
+  ['Security deposits collected', -s.depositCollected, ''],
+  ['Refunds', -s.refunded, ''],
+  ['Security deposits kept', s.depositKept, ''],
+  ['Net receipts', s.netReceipts, 'total'],
+  ['State IVU (10.5%)', -s.stateIvu, ''],
+  ['Municipal IVU (1%)', -s.municipalIvu, ''],
+  ['Net revenue', s.netRevenue, 'total'],
+  ['Earned', s.earned, 'sub'],
+  ['Unearned', s.unearned, 'sub'],
+  ...(isAdmin ? [
+    ['Stripe fees', -s.stripeFees, ''],
+    ['Partner commissions', -s.commission, ''],
+    ['Operator shares', -s.operatorShares, ''],
+    ['Net to Wheelz', s.netToWheelz, 'total']
+  ] : [])
+];
+
+export const depositLines = (s) => [
+  ['Collected', s.depositCollected],
+  ['Returned', s.depositReturned],
+  ['Released from card holds', s.depositReleased],
+  ['Kept', s.depositKept],
+  ['Still held', s.depositStillHeld],
+  ['On card hold', s.depositOnHold]
+];
+
+/** [label, value, isCount, detail] */
+export const activityLines = (s) => [
+  ['Bookings', s.bookings, true],
+  ['Guests', s.guests, true],
+  ['Average booking', s.average],
+  ['Discounts', s.discounts],
+  ['Jump seat sales', s.jumpSeat],
+  ['Cash still due', s.cashDue, false, `${s.cashDueCount} ${s.cashDueCount === 1 ? 'booking' : 'bookings'}`],
+  ['Unearned balance', s.unearnedBalance, false, s.asOf]
+];
+
+const basis = (asOf) => `Basis: money date, Puerto Rico time. Receipts count on the day paid, refunds on the day refunded. Unearned revenue is for rides after ${asOf}.`;
+const fileName = (from, to, ext) => `Wheelz-revenue-${from}-to-${to}.${ext}`;
+const stamp = (generatedBy) => `Generated ${new Date().toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })} by ${generatedBy}`;
 
 // ---------------------------------------------------------------------------
 // Excel
 // ---------------------------------------------------------------------------
 const TEAL = 'FF0F3D3E';
 
-export async function downloadExcel({ rows, split = [], from, to, generatedBy, isAdmin }) {
-  const { buildXlsx, S, colName } = await import('./xlsx.js');
+/** The workbook as sheets for src/xlsx.js. Every Summary figure that can be is a formula over the Bookings sheet. */
+export function reportSheets({ report, from, to, generatedBy, isAdmin }, { S, colName }) {
+  const rows = report.rows || [];
+  const split = (report.split || []).filter((p) => p.bookings);
+  const s = summarize(report, isAdmin);
 
-  // --- Bookings (data) ---
+  // --- Bookings (data): [header, width, value, kind]; kind '' text, 'usd', 'int', or a formula of the row number ---
   const cols = [
-    ['Booking ID', 13], ['Tour date', 11], ['Time', 10], ['Experience', 38], ['Guest', 22], ['Email', 28], ['Phone', 16],
-    ['Guests', 8], ['Payment', 9], ['Status', 10], ['Experience price', 15], ['State IVU (10.5%)', 15], ['Municipal IVU (1%)', 16],
-    ['Fees & deposits', 14], ['Total charged', 14], ['Refunded', 11], ['Net collected', 14], ['Partner', 12]
+    ['Booking ID', 13, (r) => r.id], ['Paid on', 11, (r) => r.paidOn], ['Ride date', 11, (r) => r.date], ['Ride ends', 11, (r) => r.ends],
+    ['Experience', 36, (r) => r.experience], ['Guest', 22, (r) => r.guest], ['Email', 28, (r) => r.email], ['Phone', 16, (r) => r.phone],
+    ['Guests', 8, (r) => r.guests, 'int'], ['Payment', 9, methodOf], ['Status', 10, (r) => STATUS_LABEL[r.status] || r.status],
+    ['New booking', 9, (r) => (r.counted ? 1 : 0), 'int'],
+    ['Received', 12, (r) => r.received, 'usd'], ['Deposit collected', 12, (r) => r.depositCharged, 'usd'], ['Refunds', 11, (r) => r.refunded, 'usd'],
+    ['Deposit kept', 11, (r) => r.depositKept, 'usd'],
+    ['Net receipts', 12, (r) => r.netReceipts, (n, L) => `${L.Received}${n}-${L['Deposit collected']}${n}-${L.Refunds}${n}+${L['Deposit kept']}${n}`],
+    ['State IVU (10.5%)', 12, (r) => r.stateIvu, 'usd'], ['Municipal IVU (1%)', 12, (r) => r.municipalIvu, 'usd'],
+    ['Net revenue', 12, (r) => r.netRevenue, (n, L) => `${L['Net receipts']}${n}-${L['State IVU (10.5%)']}${n}-${L['Municipal IVU (1%)']}${n}`],
+    ['Unearned', 11, (r) => r.unearned, 'usd'], ['Ride price', 11, (r) => r.sales, 'usd'], ['Fees', 10, (r) => r.fees, 'usd'],
+    ...(isAdmin ? [['Stripe fee', 10, (r) => r.stripeFee, 'usd'], ['Partner commission', 12, (r) => r.commission, 'usd']] : []),
+    ['Deposit returned', 12, (r) => r.depositReturned, 'usd'], ['Deposit released', 12, (r) => r.depositReleased, 'usd'],
+    ['Deposit still held', 12, (r) => r.depositStillHeld, 'usd'], ['Deposit on card hold', 12, (r) => r.depositOnHold, 'usd'],
+    ['Discount', 10, (r) => r.discount, 'usd'], ['Jump seat', 10, (r) => r.jumpSeat, 'usd'], ['Total charged', 12, (r) => r.total, 'usd'],
+    ['Channel', 12, channelOf], ['Promo code', 14, (r) => r.promo], ['QR code', 14, (r) => r.source], ['Operator', 14, (r) => r.operator],
+    ['Transfer', 16, (r) => r.transfer], ['Paid to operator', 12, (r) => r.paidElsewhere, 'usd']
   ];
-  if (isAdmin) cols.push(['Partner commission', 17]);
-  cols.push(['Discount (already in price)', 16], ['Promo code', 14], ['Operator', 14], ['Deposit returned', 15], ['QR code', 14]);
-  cols.push(['Transfer', 16], ['Paid to operator', 15]);
-  const lastCol = colName(cols.length - 1);
-  const usd = (v) => ({ v: Number(v) || 0, s: S.usd });
+  const L = Object.fromEntries(cols.map(([h], i) => [h, colName(i)]));
   const dataRows = [{ cells: cols.map(([h]) => h), s: S.header, height: 30 }];
   rows.forEach((row, i) => {
-    const n = i + 2;
-    const cells = [
-      row.id, row.date, row.time, row.experience, row.guest, row.email, row.phone, Number(row.guests) || 0,
-      METHOD_LABEL[row.method] || row.method, STATUS_LABEL[row.status] || row.status,
-      usd(row.price), usd(row.stateIvu), usd(row.municipalIvu), usd(row.fees), usd(row.total), usd(row.refunded),
-      { f: `IF(J${n}="Cash due",0,O${n}-P${n})`, v: collected(row), s: S.usd }, row.partner || 'Direct'
-    ];
-    if (isAdmin) cells.push(usd(row.commission));
-    cells.push(usd(row.discount), row.promo || '', row.operator || '', usd(row.depositReturned), row.source || '');
-    cells.push(row.transfer || '', usd(row.paidElsewhere));
-    dataRows.push({ cells });
+    dataRows.push({ cells: cols.map(([, , get, kind]) => {
+      const v = get(row);
+      if (typeof kind === 'function') return { f: kind(i + 2, L), v: Number(v) || 0, s: S.usd };
+      if (kind === 'usd') return { v: Number(v) || 0, s: S.usd };
+      if (kind === 'int') return { v: Number(v) || 0, s: S.int };
+      return v || '';
+    }) });
   });
-  const last = rows.length + 1;
+  const last = Math.max(rows.length + 1, 2);
+  const R = (h) => `Bookings!$${L[h]}$2:$${L[h]}$${last}`;
 
-  // --- Summary (formulas over the Bookings sheet) ---
-  const R = (col) => `Bookings!$${col}$2:$${col}$${Math.max(last, 2)}`;
-  const s = summarize(rows);
+  // --- Summary ---
   const sm = [
-    { cells: [{ v: 'Wheelz booking report', s: S.title }], height: 24 },
-    { cells: [{ v: `Tour dates ${from} to ${to}`, s: S.muted }] },
-    { cells: [{ v: `Generated ${new Date().toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })} by ${generatedBy}`, s: S.small }] },
+    { cells: [{ v: 'Wheelz revenue report', s: S.title }], height: 24 },
+    { cells: [{ v: `${from} to ${to}`, s: S.muted }] },
+    { cells: [{ v: stamp(generatedBy), s: S.small }] },
+    { cells: [{ v: basis(s.asOf), s: S.small }] },
     { cells: [] }
   ];
   const section = (title) => sm.push({ cells: [title, '', '', ''], s: S.section });
-  const metric = (label, f, v, int, note) => sm.push({ cells: [label, { f, v, s: int ? S.boldInt : S.boldUsd }, note ? { v: note, s: S.small } : ''] });
+  /** Adds a line; returns its sheet row. */
+  const put = (label, f, v, kind = '') => {
+    const style = kind === 'total' ? S.totalUsd : kind === 'int' ? S.boldInt : kind === 'sub' ? S.usd : S.boldUsd;
+    const cell = { v, s: style };
+    if (f) cell.f = f;
+    sm.push({ cells: [kind === 'total' ? { v: label, s: S.total } : kind === 'sub' ? `      ${label}` : label, cell] });
+    return sm.length;
+  };
+  const B = (n) => `B${n}`;
 
-  const kept = (col) => `SUMIFS(${R(col)},${R('J')},"Paid")+SUMIFS(${R(col)},${R('J')},"Canceled")`;
+  section('Statement');
+  const gross = put('Gross receipts', `SUM(${R('Received')})`, s.receipts);
+  put('Card', `SUMIFS(${R('Received')},${R('Payment')},"Card")`, s.cardReceipts, 'sub');
+  put('Cash', `SUMIFS(${R('Received')},${R('Payment')},"Cash")`, s.cashReceipts, 'sub');
+  const dep = put('Security deposits collected', `-SUM(${R('Deposit collected')})`, -s.depositCollected);
+  const ref = put('Refunds', `-SUM(${R('Refunds')})`, -s.refunded);
+  const kept = put('Security deposits kept', `SUM(${R('Deposit kept')})`, s.depositKept);
+  const receipts = put('Net receipts', `${B(gross)}+${B(dep)}+${B(ref)}+${B(kept)}`, s.netReceipts, 'total');
+  const ivu1 = put('State IVU (10.5%)', `-SUM(${R('State IVU (10.5%)')})`, -s.stateIvu);
+  const ivu2 = put('Municipal IVU (1%)', `-SUM(${R('Municipal IVU (1%)')})`, -s.municipalIvu);
+  const revenue = put('Net revenue', `${B(receipts)}+${B(ivu1)}+${B(ivu2)}`, s.netRevenue, 'total');
+  put('Earned', `${B(revenue)}-${B(revenue + 2)}`, s.earned, 'sub');
+  put('Unearned', `SUM(${R('Unearned')})`, s.unearned, 'sub');
+  let shares = null;
+  if (isAdmin) {
+    const fee = put('Stripe fees', `-SUM(${R('Stripe fee')})`, -s.stripeFees);
+    const com = put('Partner commissions', `-SUM(${R('Partner commission')})`, -s.commission);
+    const op = put('Operator shares', '', -s.operatorShares);
+    shares = sm[op - 1].cells[1]; // its formula points at the split sections further down
+    put('Net to Wheelz', `${B(revenue)}+${B(fee)}+${B(com)}+${B(op)}`, s.netToWheelz, 'total');
+  }
+  sm.push({ cells: [] });
 
-  section('At a glance');
-  metric('Bookings (active)', `COUNTIFS(${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, s.bookings, true);
-  metric('Guests', `SUMIFS(${R('H')},${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, s.guests, true);
-  metric('Money collected', `SUM(${R('Q')})`, s.collected, false, 'card + cash, after refunds');
-  metric('   by card', `SUMIFS(${R('Q')},${R('I')},"Card")`, s.cardCollected);
-  metric('   in cash', `SUMIFS(${R('Q')},${R('I')},"Cash")`, s.cashCollected);
-  metric('Cash still due', `SUMIFS(${R('O')},${R('J')},"Cash due")`, s.cashDue, false, 'booked, not yet paid');
-  metric('Refunded', `SUM(${R('P')})`, s.refunded);
+  section('Security deposits');
+  put('Collected', `SUM(${R('Deposit collected')})`, s.depositCollected);
+  put('Returned', `SUM(${R('Deposit returned')})`, s.depositReturned);
+  put('Released from card holds', `SUM(${R('Deposit released')})`, s.depositReleased);
+  put('Kept', `SUM(${R('Deposit kept')})`, s.depositKept);
+  put('Still held', `SUM(${R('Deposit still held')})`, s.depositStillHeld);
+  put('On card hold', `SUM(${R('Deposit on card hold')})`, s.depositOnHold);
   sm.push({ cells: [] });
-  section('Taxes & breakdown (paid, plus amounts kept on canceled)');
-  metric('Experience sales', kept('K'), s.sales);
-  metric('PR State IVU (10.5%)', kept('L'), s.stateIvu);
-  metric('Municipal IVU (1%)', kept('M'), s.municipalIvu);
-  metric('Fees & deposits', kept('N'), s.fees);
-  if (isAdmin) metric('Partner commission earned', kept('S'), s.commission);
+
+  section('Activity');
+  const count = put('Bookings', `SUM(${R('New booking')})`, s.bookings, 'int');
+  put('Guests', `SUMIFS(${R('Guests')},${R('New booking')},1)`, s.guests, 'int');
+  put('Average booking', `IF(${B(count)}=0,0,ROUND((SUMIFS(${R('Ride price')},${R('New booking')},1)+SUMIFS(${R('Fees')},${R('New booking')},1))/${B(count)},2))`, s.average);
+  put('Discounts', `SUM(${R('Discount')})`, s.discounts);
+  put('Jump seat sales', `SUM(${R('Jump seat')})`, s.jumpSeat);
+  put(`Cash still due (${s.cashDueCount})`, '', s.cashDue);
+  put(`Unearned balance on ${s.asOf}`, '', s.unearnedBalance);
   sm.push({ cells: [] });
+
+  const theirs = [];
   for (const p of split) {
     section(`${p.name} split`);
     const at = sm.length + 1; // sheet row of the first line
-    metric('Sales before tax, after refunds', '', p.sales);
-    metric('Card fees', '', p.cardFees);
-    metric('Fees in the split', '', p.feesSplit ? p.fees : 0);
-    metric('Share %', '', p.share, true);
-    metric('Net', `B${at}-B${at + 1}+B${at + 2}`, p.pool);
-    metric(p.name, `ROUND(B${at + 4}*B${at + 3}/100,2)`, p.theirs);
-    metric('Wheelz', `B${at + 4}-B${at + 5}`, r2(p.pool - p.theirs));
-    metric('Fees kept by Wheelz', '', p.feesSplit ? 0 : p.fees);
+    put('Sales before tax, after refunds', '', p.sales);
+    put('Card fees', '', p.cardFees);
+    put('Fees in the split', '', p.feesSplit ? p.fees : 0);
+    put('Share %', '', p.share, 'int');
+    put('Net', `B${at}-B${at + 1}+B${at + 2}`, p.pool);
+    theirs.push(put(p.name, `ROUND(B${at + 4}*B${at + 3}/100,2)`, p.theirs));
+    put('Wheelz', `B${at + 4}-B${at + 5}`, r2(p.pool - p.theirs));
+    put('Fees kept by Wheelz', '', p.feesSplit ? 0 : p.fees);
     sm.push({ cells: [] });
   }
+  if (shares && theirs.length) shares.f = `-(${theirs.map(B).join('+')})`;
 
-  const breakdown = (title, groups, col) => {
+  const breakdown = (title, groups, header) => {
     section(title);
-    sm.push({ cells: ['', 'Bookings', 'Guests', 'Collected'].map((v) => ({ v, s: S.bold })) });
+    sm.push({ cells: ['', 'Bookings', 'Guests', 'Net revenue'].map((v) => ({ v, s: S.bold })) });
     for (const g of groups) {
       const key = String(g.key).replace(/"/g, '""');
       sm.push({ cells: [
         String(g.key),
-        { f: `COUNTIFS(${R(col)},"${key}",${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, v: g.bookings },
-        { f: `SUMIFS(${R('H')},${R(col)},"${key}",${R('J')},"<>Refunded",${R('J')},"<>Canceled")`, v: g.guests },
-        { f: `SUMIFS(${R('Q')},${R(col)},"${key}")`, v: g.collected, s: S.usd }
+        { f: `COUNTIFS(${R(header)},"${key}",${R('New booking')},1)`, v: g.bookings, s: S.int },
+        { f: `SUMIFS(${R('Guests')},${R(header)},"${key}",${R('New booking')},1)`, v: g.guests, s: S.int },
+        { f: `SUMIFS(${R('Net revenue')},${R(header)},"${key}")`, v: g.revenue, s: S.usd }
       ] });
     }
     sm.push({ cells: [] });
   };
-  breakdown('By experience', s.byExperience, 'D');
-  breakdown('By payment method', s.byMethod, 'I');
-  breakdown('By channel (partner code or direct)', s.byChannel, 'R');
+  breakdown('By experience', s.byExperience, 'Experience');
+  breakdown('By payment method', s.byMethod, 'Payment');
+  breakdown('By channel (partner code or direct)', s.byChannel, 'Channel');
 
-  const blob = buildXlsx([
-    { name: 'Summary', widths: [34, 14, 12, 18], rows: sm, hideGrid: true, tabColor: TEAL },
-    { name: 'Bookings', widths: cols.map(([, w]) => w), rows: dataRows, freezeHeader: true, autoFilter: `A1:${lastCol}${Math.max(last, 1)}` }
-  ]);
-  saveBlob(blob, `Wheelz-report-${from}-to-${to}.xlsx`);
+  // --- Days ---
+  const days = report.days || [];
+  const dayRows = [{ cells: ['Day', 'Bookings', 'Guests', 'Received', 'Net receipts', 'Net revenue'], s: S.header, height: 30 }];
+  for (const d of days) dayRows.push({ cells: [d.day, { v: d.bookings, s: S.int }, { v: d.guests, s: S.int }, { v: d.received, s: S.usd }, { v: d.netReceipts, s: S.usd }, { v: d.netRevenue, s: S.usd }] });
+  const lastDay = Math.max(days.length + 1, 2);
+  const sumOf = (col, v, style) => ({ f: `SUM(${col}2:${col}${lastDay})`, v, s: style });
+  dayRows.push({ cells: [
+    { v: 'Total', s: S.total },
+    sumOf('B', total(days, 'bookings'), S.total), sumOf('C', total(days, 'guests'), S.total),
+    sumOf('D', total(days, 'received'), S.totalUsd), sumOf('E', total(days, 'netReceipts'), S.totalUsd), sumOf('F', total(days, 'netRevenue'), S.totalUsd)
+  ] });
+
+  return [
+    { name: 'Summary', widths: [38, 16, 12, 16], rows: sm, hideGrid: true, tabColor: TEAL },
+    { name: 'Bookings', widths: cols.map(([, w]) => w), rows: dataRows, freezeHeader: true, autoFilter: `A1:${colName(cols.length - 1)}${Math.max(rows.length + 1, 1)}` },
+    { name: 'Days', widths: [12, 10, 10, 14, 14, 14], rows: dayRows, freezeHeader: true }
+  ];
+}
+
+export async function downloadExcel(args) {
+  const x = await import('./xlsx.js');
+  saveBlob(x.buildXlsx(reportSheets(args, x)), fileName(args.from, args.to, 'xlsx'));
 }
 
 function saveBlob(blob, filename) {
@@ -182,58 +325,58 @@ function saveBlob(blob, filename) {
 // ---------------------------------------------------------------------------
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function printReport({ rows, split = [], from, to, generatedBy, isAdmin }) {
-  const s = summarize(rows);
-  const kpi = (label, value, sub = '') => `<div class="kpi"><div class="l">${label}</div><div class="v">${value}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+export function reportHtml({ report, from, to, generatedBy, isAdmin }) {
+  const rows = report.rows || [];
+  const split = (report.split || []).filter((p) => p.bookings);
+  const s = summarize(report, isAdmin);
+  const pair = (label, value, cls = '') => `<tr class="${cls}"><td>${esc(label)}</td><td class="n">${value}</td></tr>`;
   const table = (title, groups) => `
     <h2>${title}</h2>
-    <table><thead><tr><th></th><th class="n">Bookings</th><th class="n">Guests</th><th class="n">Collected</th></tr></thead><tbody>
-    ${groups.map((g) => `<tr><td>${esc(g.key)}</td><td class="n">${g.bookings}</td><td class="n">${g.guests}</td><td class="n">${money(g.collected)}</td></tr>`).join('')}
+    <table><thead><tr><th></th><th class="n">Bookings</th><th class="n">Guests</th><th class="n">Net revenue</th></tr></thead><tbody>
+    ${groups.map((g) => `<tr><td>${esc(g.key)}</td><td class="n">${g.bookings}</td><td class="n">${g.guests}</td><td class="n">${money(g.revenue)}</td></tr>`).join('')}
     </tbody></table>`;
 
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Wheelz report ${from} to ${to}</title><style>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(fileName(from, to, 'pdf').replace('.pdf', ''))}</title><style>
     @page { size: letter; margin: 14mm; }
     * { box-sizing: border-box; }
     body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #142324; font-size: 11px; margin: 0; }
     header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #0F3D3E; padding-bottom: 8px; margin-bottom: 14px; }
     h1 { font-size: 20px; margin: 0; color: #0F3D3E; } .meta { color: #6E675F; font-size: 10px; text-align: right; }
-    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #D95D39; margin: 18px 0 6px; }
-    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .kpi { border: 1px solid #E7E2D8; border-radius: 8px; padding: 8px 10px; background: #FAF8F5; break-inside: avoid; }
-    .kpi .l { font-size: 9px; text-transform: uppercase; color: #6E675F; font-weight: 700; } .kpi .v { font-size: 16px; font-weight: 700; color: #0F3D3E; } .kpi .s { font-size: 9px; color: #6E675F; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #D95D39; margin: 18px 0 6px; break-after: avoid; }
     table { width: 100%; border-collapse: collapse; } th { text-align: left; font-size: 9px; text-transform: uppercase; color: #6E675F; border-bottom: 1px solid #D8D1C5; padding: 4px; }
-    td { padding: 4px; font-size: 11px; border-bottom: 1px solid #F1EDE6; } .n { text-align: right; font-variant-numeric: tabular-nums; } tr { break-inside: avoid; }
-    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .small td { font-size: 9.5px; }
+    td { padding: 4px; font-size: 11px; border-bottom: 1px solid #F1EDE6; } .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } tr { break-inside: avoid; }
+    tr.sub td { color: #6E675F; font-size: 10px; border-bottom: 0; padding-top: 1px; padding-bottom: 1px; } tr.sub td:first-child { padding-left: 16px; }
+    tr.total td { font-weight: 700; border-top: 2px solid #0F3D3E; border-bottom: 0; color: #0F3D3E; padding-bottom: 8px; }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; } .small td { font-size: 9px; padding: 3px; } .small th { padding: 3px; }
     footer { margin-top: 16px; color: #6E675F; font-size: 9px; }
   </style></head><body>
-    <header><div><h1>Wheelz booking report</h1><div>Tour dates ${esc(from)} to ${esc(to)}</div></div>
-      <div class="meta">Generated ${esc(new Date().toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' }))}<br>by ${esc(generatedBy)}</div></header>
-    <div class="kpis">
-      ${kpi('Money collected', money(s.collected), 'after refunds')}
-      ${kpi('Bookings', s.bookings, `${s.guests} guests`)}
-      ${kpi('Cash still due', money(s.cashDue), `${s.cashDueCount} ${s.cashDueCount === 1 ? 'booking' : 'bookings'}`)}
-      ${kpi('Refunded', money(s.refunded))}
-      ${kpi('Experience sales', money(s.sales), 'paid bookings')}
-      ${kpi('PR State IVU', money(s.stateIvu), '10.5%')}
-      ${kpi('Municipal IVU', money(s.municipalIvu), '1%')}
-      ${isAdmin ? kpi('Partner commission', money(s.commission)) : kpi('Fees & deposits', money(s.fees))}
+    <header><div><h1>Wheelz revenue report</h1><div>${esc(from)} to ${esc(to)}</div></div>
+      <div class="meta">${esc(stamp(generatedBy))}</div></header>
+    <div class="cols">
+      <div><h2>Statement</h2><table><tbody>${statementLines(s, isAdmin).map(([k, v, kind]) => pair(k, money(v), kind)).join('')}</tbody></table>
+        ${s.pending ? `<div class="meta" style="text-align:left;margin-top:4px">${s.pending} card ${s.pending === 1 ? 'fee' : 'fees'} pending</div>` : ''}</div>
+      <div><h2>Security deposits</h2><table><tbody>${depositLines(s).map(([k, v]) => pair(k, money(v))).join('')}</tbody></table>
+        <h2>Activity</h2><table><tbody>${activityLines(s).map(([k, v, isCount, detail]) => pair(detail ? `${k} (${detail})` : k, isCount ? v : money(v))).join('')}</tbody></table></div>
     </div>
     ${table('By experience', s.byExperience)}
     <div class="cols"><div>${table('By payment method', s.byMethod)}</div><div>${table('By channel', s.byChannel)}</div></div>
+    ${table(s.monthly ? 'By month' : 'By day', s.byPeriod)}
     ${split.map((p) => `<h2>${esc(p.name)} split</h2><table><tbody>${splitLines(p).map(([k, v, bold]) => `<tr><td>${bold ? '<b>' : ''}${esc(k)}${bold ? '</b>' : ''}</td><td class="n">${bold ? '<b>' : ''}${money(v)}${bold ? '</b>' : ''}</td></tr>`).join('')}</tbody></table>`).join('')}
     <h2>Bookings (${rows.length})</h2>
-    <table class="small"><thead><tr><th>Date</th><th>Booking</th><th>Guest</th><th>Experience</th><th class="n">Guests</th><th>Payment</th><th class="n">Total</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.id)}</td><td>${esc(r.guest)}</td><td>${esc(r.experience)}</td><td class="n">${r.guests}</td><td>${esc(METHOD_LABEL[r.method] || r.method)} • ${esc(STATUS_LABEL[r.status] || r.status)}</td><td class="n">${money(r.total)}</td></tr>`).join('')}
+    <table class="small"><thead><tr><th>Paid on</th><th>Ride</th><th>Booking</th><th>Guest</th><th>Experience</th><th>Payment</th><th class="n">Received</th><th class="n">Deposit</th><th class="n">Refunds</th><th class="n">IVU</th><th class="n">Net revenue</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${esc(r.paidOn)}</td><td>${esc(r.date)}</td><td>${esc(r.id)}</td><td>${esc(r.guest)}</td><td>${esc(r.experience)}</td><td>${esc(methodOf(r))} • ${esc(STATUS_LABEL[r.status] || r.status)}</td><td class="n">${money(r.received)}</td><td class="n">${money(r.depositKept - r.depositCharged)}</td><td class="n">${money(-r.refunded)}</td><td class="n">${money(-(r.stateIvu + r.municipalIvu))}</td><td class="n">${money(r.netRevenue)}</td></tr>`).join('')}
     </tbody></table>
-    <footer>IVU and sales figures include paid bookings and any amount kept on canceled ones. Cash-due bookings are counted once the cash is collected.</footer>
+    <footer>${esc(basis(s.asOf))}</footer>
   </body></html>`;
+}
 
+export function printReport(args) {
   // Print from a hidden frame (no pop-up blockers). Choose "Save as PDF" in the print dialog.
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(frame);
   frame.contentDocument.open();
-  frame.contentDocument.write(html);
+  frame.contentDocument.write(reportHtml(args));
   frame.contentDocument.close();
   setTimeout(() => {
     frame.contentWindow.focus();

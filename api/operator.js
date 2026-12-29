@@ -22,7 +22,7 @@ import { loadFleet, fleetActions } from '../server/fleet.js';
 import { cancelActions } from '../server/cancellations.js';
 import { returnActions, returnsFor } from '../server/returns.js';
 import { depositHeld } from '../shared/pricing.js';
-import { amounts, splits } from '../server/split.js';
+import { runReport } from '../server/report.js';
 import { transferActions, transferRides } from '../server/transfers.js';
 import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings, keepServiceSettings } from '../shared/catalog.js';
 
@@ -322,50 +322,8 @@ Object.assign(ACTIONS, {
     return { canceled: { id: b.id, paymentStatus: 'canceled', amountRefunded: 0, canceledBy: user.email } };
   },
 
-  // Bookings whose tour starts within [from, to] (PR dates), for the Reports tab
-  async report(user, body) {
-    const DATE = /^\d{4}-\d{2}-\d{2}$/;
-    if (!runs(user)) return { status: 403, error: 'Reports are for admins and operators.' };
-    if (!DATE.test(body.from || '') || !DATE.test(body.to || '') || body.from > body.to) return { status: 400, error: 'Pick a valid date range.' };
-    // Paid bookings that were canceled count too: money may have been kept
-    const { data, error } = await onlyMine(supabase.from('bookings').select('*').or('payment_status.in.(paid,cash_due,refunded),and(payment_status.eq.canceled,paid_at.not.is.null,canceled_by.not.is.null)'), user)
-      .gte('booking_date', body.from)
-      .lte('booking_date', body.to)
-      .order('booking_date', { ascending: true })
-      .limit(5000);
-    if (error) throw error;
-    const isAdmin = user.role === 'admin';
-    const rows = data.filter((b) => b.booking_date >= body.from && b.booking_date <= body.to);
-    return {
-      split: isAdmin ? await splits(rows, (await getCatalog()).offerings) : [],
-      rows: rows.map((b) => ({
-        id: b.id,
-        date: b.booking_date,
-        time: b.booking_time || b.leg1_time || '',
-        experience: b.title,
-        guest: b.guest_name,
-        email: b.guest_email,
-        phone: b.guest_phone || '',
-        guests: b.quantity,
-        status: b.payment_status,
-        method: b.payment_method || 'card',
-        ...amounts(b),
-        total: Number(b.total_amount),
-        refunded: Number(b.amount_refunded || 0),
-        partner: user.operatorCode ? '' : b.partner_code || '',
-        commission: isAdmin ? Number(b.commission_amount || 0) : null,
-        depositReturned: Number(b.deposit_returned || 0),
-        source: b.source || '',
-        discount: Number(b.discount_amount || 0),
-        promo: b.promo_code || '',
-        operator: user.operatorCode ? user.operatorName : (b.operator_codes || []).join(', ') || 'Wheelz',
-        transfer: b.transfer_from ? [b.transfer_from, b.transfer_ref].filter(Boolean).join(' ') : '',
-        transferFrom: b.transfer_from || '',
-        paidElsewhere: Number(b.transfer_paid || 0),
-        bookedAt: b.created_at
-      }))
-    };
-  }
+  // Money that moved within [from, to] (PR dates), for the Reports tab
+  report: (user, body) => runReport(user, body)
 });
 
 // Cancellations, scooters, returns, locations, team, codes, operators, payment check
