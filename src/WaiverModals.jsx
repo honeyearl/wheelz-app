@@ -144,7 +144,7 @@ export function ModalShell({ title, subtitle, eyebrow, onClose, children }) {
 
 // ----------------------------------------------------------------------------
 // Customer forms: one person per submission.
-// 'rider' = Rental & Tour Agreement (one per scooter). 'second_rider' = Second Rider Form (one per jump seat).
+// 'rider' = Rental Agreement & Waiver (one per scooter). 'second_rider' = Second Rider Form (one per jump seat).
 // ----------------------------------------------------------------------------
 export function WaiverSignModal({ bookingId, token, lang = 'en', onClose, onSigned }) {
   const w = WAIVER_COPY[lang] || WAIVER_COPY.en;

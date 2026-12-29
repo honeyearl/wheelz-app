@@ -187,10 +187,10 @@ export const AGREEMENTS = {
     }
   },
   "second_rider": {
-    "version": "v1.1",
+    "version": "v1.2",
     "en": {
       "title": "Second Rider Form (Jumpseat)",
-      "note": "Addendum to the Electric Scooter Rental & Tour Agreement. Read and sign before practice. Required for every second rider.",
+      "note": "Addendum to the Electric Scooter Rental Agreement & Waiver. Read and sign before practice. Required for every second rider.",
       "blocks": [
         [
           "h",
@@ -226,7 +226,7 @@ export const AGREEMENTS = {
         ],
         [
           "p",
-          "To the extent permitted by law, I release WHEELZ BY EL PARKING LLC (“WHEELZ”), its owners, officers, employees, guides and agents from my claims arising solely from inherent risks. This release excludes their negligence, misconduct and any claim I cannot legally waive. The equipment damage and indemnity terms of the Rental & Tour Agreement apply to me only in proportion to my fault."
+          "To the extent permitted by law, I release WHEELZ BY EL PARKING LLC (“WHEELZ”), its owners, officers, employees, guides and agents from my claims arising solely from inherent risks. This release excludes their negligence, misconduct and any claim I cannot legally waive. The equipment damage and indemnity terms of the Rental Agreement & Waiver apply to me only in proportion to my fault."
         ],
         [
           "h",
@@ -252,9 +252,9 @@ export const AGREEMENTS = {
       "accept": "I accept this form in full"
     },
     "es": {
-      "version": "v1.2",
+      "version": "v1.3",
       "title": "Formulario de Segundo Participante (asiento auxiliar)",
-      "note": "Anejo al Acuerdo de alquiler y recorridos en scooter eléctrico. Lea y firme antes de practicar. Requerido para cada segundo participante.",
+      "note": "Anejo al Acuerdo de alquiler de scooter eléctrico y relevo de responsabilidad. Lea y firme antes de practicar. Requerido para cada segundo participante.",
       "blocks": [
         [
           "h",
@@ -290,7 +290,7 @@ export const AGREEMENTS = {
         ],
         [
           "p",
-          "En lo permitido por ley, relevo a WHEELZ BY EL PARKING LLC («WHEELZ»), sus dueños, directivos, empleados, guías y agentes solo por daños derivados exclusivamente de riesgos inherentes. Se excluyen su negligencia, su conducta indebida y toda reclamación irrenunciable. Las cláusulas de daños al equipo e indemnización del Acuerdo de alquiler y recorridos me aplican solo en proporción a mi culpa."
+          "En lo permitido por ley, relevo a WHEELZ BY EL PARKING LLC («WHEELZ»), sus dueños, directivos, empleados, guías y agentes solo por daños derivados exclusivamente de riesgos inherentes. Se excluyen su negligencia, su conducta indebida y toda reclamación irrenunciable. Las cláusulas de daños al equipo e indemnización del Acuerdo de alquiler y relevo de responsabilidad me aplican solo en proporción a mi culpa."
         ],
         [
           "h",
