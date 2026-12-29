@@ -18,19 +18,32 @@ export function amounts(b) {
   return kept + 0.009 >= ride ? { price, stateIvu, municipalIvu, fees: r2(kept - ride) } : { price: 0, stateIvu: 0, municipalIvu: 0, fees: r2(kept) };
 }
 
-/** What Stripe kept on each card payment. Looked up once, then saved on the booking. */
-async function cardFees(rows) {
-  const todo = rows.filter((b) => b.payment_intent_id && b.paid_at && b.stripe_fee == null).slice(0, 100);
+/**
+ * What Stripe really took on each card payment: the amount received and its fee. Looked up once, then saved on the booking.
+ * A deposit hold that was released shows as less received than the booking total; a hold still open is only flagged.
+ */
+export async function cardFacts(rows) {
+  const needs = (b) => b.stripe_fee == null || ('card_received' in b && b.card_received == null);
+  const todo = rows.filter((b) => b.payment_intent_id && b.paid_at && needs(b)).slice(0, 100);
   for (let i = 0; i < todo.length; i += 10) {
     await Promise.all(todo.slice(i, i + 10).map(async (b) => {
       try {
         const intent = await stripe.paymentIntents.retrieve(b.payment_intent_id, { expand: ['latest_charge.balance_transaction'] });
-        const cents = intent.latest_charge?.balance_transaction?.fee;
-        if (!Number.isFinite(cents)) return;
-        b.stripe_fee = cents / 100;
-        await supabase.from('bookings').update({ stripe_fee: b.stripe_fee }).eq('id', b.id);
+        if (intent.status === 'requires_capture') {
+          b.hold_open = true; // nothing has been taken yet
+          return;
+        }
+        const done = intent.status === 'succeeded' || intent.status === 'canceled';
+        const cents = intent.status === 'canceled' ? 0 : intent.latest_charge?.balance_transaction?.fee;
+        const patch = {};
+        if (b.stripe_fee == null && Number.isFinite(cents)) patch.stripe_fee = cents / 100;
+        if (done && 'card_received' in b && b.card_received == null) patch.card_received = intent.status === 'canceled' ? 0 : Number(intent.amount_received || 0) / 100;
+        if (!Object.keys(patch).length) return;
+        Object.assign(b, patch);
+        const { error } = await supabase.from('bookings').update(patch).eq('id', b.id);
+        if (error) console.warn(`Card facts not saved for ${b.id}:`, error.message);
       } catch (err) {
-        console.warn(`Card fee lookup failed for ${b.id}:`, err.message);
+        console.warn(`Card lookup failed for ${b.id}:`, err.message);
       }
     }));
   }
@@ -49,7 +62,7 @@ export async function splits(rows, offerings) {
     return o ? o.operatorCode : b.operator_codes?.length === 1 ? b.operator_codes[0] : null;
   };
   const mine = ops.map((op) => rows.filter((b) => b.paid_at && runBy(b) === op.code));
-  await cardFees(mine.flat());
+  await cardFacts(mine.flat());
   return ops.map((op, i) => {
     const t = { bookings: 0, sales: 0, cardFees: 0, fees: 0, unknown: 0 };
     for (const b of mine[i]) {

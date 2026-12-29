@@ -400,4 +400,11 @@ update storage.buckets set allowed_mime_types = array['image/png', 'image/jpeg',
 -- [{ "offeringId": "...", "kind": "percent" | "amount" | "hourly", "value": 5 }]; these replace the code's main discount on that experience
 alter table public.promo_codes add column if not exists offering_rules jsonb not null default '[]';
 
+-- ----------------------------------------------------------------------------
+-- Revenue report by money date
+-- ----------------------------------------------------------------------------
+alter table public.bookings add column if not exists refunded_at   timestamptz;    -- last time ride money went back, or the booking was canceled
+alter table public.bookings add column if not exists card_received numeric(10,2);  -- what Stripe really took; less than total_amount = a deposit hold was released
+create index if not exists bookings_paid_at_idx on public.bookings (paid_at);
+
 notify pgrst, 'reload schema';

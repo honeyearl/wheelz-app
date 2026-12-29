@@ -7,6 +7,7 @@ import { isAuthorized } from '../../server/holds.js';
 import { sendCancellationEmails } from '../../server/emails.js';
 import { siteOrigin } from '../../server/links.js';
 import { commissionFor, rideRefundShare } from '../../server/partners.js';
+import { stampRefund } from '../../server/report.js';
 
 export async function POST(request) {
   const signature = request.headers.get('stripe-signature');
@@ -76,6 +77,7 @@ async function handleRefund(charge) {
   // in the portal are recorded before Stripe is called (their email is sent there).
   const newlyRefunded = Math.round((refunded - previouslyRefunded) * 100) / 100;
   if (newlyRefunded > 0) {
+    await stampRefund(booking.id);
     await sendCancellationEmails({ ...booking, ...update }, {
       kind: fullRefund ? 'refunded' : 'partial_refund',
       refundAmount: newlyRefunded,

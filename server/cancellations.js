@@ -6,6 +6,7 @@ import { runs } from './operators.js';
 import { owns } from './catalog.js';
 import { refundFor } from '../shared/pricing.js';
 import { returnMoney, moneyReturned } from './holds.js';
+import { stampRefund } from './report.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const text = (v) => String(v || '').trim().slice(0, 500);
@@ -51,6 +52,7 @@ export const cancelActions = {
       .eq('id', b.id).eq('payment_status', 'paid').select().maybeSingle();
     if (error) throw error;
     if (!canceled) return { status: 409, error: 'This booking was just changed by someone else. Refresh the page.' };
+    await stampRefund(b.id); // the day this money went back, for the report
 
     // 2. Refund the card, or settle a held payment for what is kept. If Stripe says no, put the booking back exactly as it was.
     if (isCard && b.payment_intent_id) {
@@ -66,6 +68,7 @@ export const cancelActions = {
             .from('bookings')
             .update({ payment_status: 'paid', amount_refunded: before, canceled_by: null, cancel_reason: null, commission_amount: b.commission_amount ?? null })
             .eq('id', b.id);
+          await stampRefund(b.id, b.refunded_at || null);
           return { status: 502, error: `Stripe could not refund this payment, so the booking is still active. ${err.message || ''}`.trim() };
         }
       }
