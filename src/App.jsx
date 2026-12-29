@@ -2411,6 +2411,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   const focus = issue?.at === at && !q && owing[issue.key].length > 0 ? issue.key : null;
   const tiles = [
     { label: 'Bookings', value: scope.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
+    { label: 'Collected', value: money(scope.filter((b) => b.paidAt).reduce((s, b) => s + Number(b.totalAmount || 0) - Number(b.amountRefunded || 0), 0)), sub: 'card + cash, after refunds' },
     { key: 'cash', label: 'Cash due', value: money(owing.cash.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), sub: `${owing.cash.length} ${owing.cash.length === 1 ? 'booking' : 'bookings'} to collect` },
     { key: 'waivers', label: 'Waivers signed', value: `${riders - unsigned} / ${riders}`, sub: `${unsigned} ${unsigned === 1 ? 'rider' : 'riders'} still to sign` }
   ];
@@ -2444,7 +2445,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {tiles.map(({ key, label, value, sub }) => {
           const due = key && owing[key].length > 0; // something to act on: the tile opens those bookings
           const Tile = due ? 'button' : 'div';
@@ -2452,7 +2453,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
             <Tile
               key={label}
               {...(due ? { type: 'button', onClick: () => setIssue(focus === key ? null : { key, at }), 'aria-pressed': focus === key } : {})}
-              className={`text-left bg-white p-4 sm:p-5 rounded-2xl border ${key ? '' : 'col-span-2 sm:col-span-1'} ${focus === key ? 'border-[#FEC008] ring-1 ring-[#FEC008]' : 'border-[#ECECEC]'} ${due ? 'cursor-pointer hover:border-[#FEC008]' : ''}`}
+              className={`text-left bg-white p-4 sm:p-5 rounded-2xl border ${focus === key ? 'border-[#FEC008] ring-1 ring-[#FEC008]' : 'border-[#ECECEC]'} ${due ? 'cursor-pointer hover:border-[#FEC008]' : ''}`}
             >
               <div className="text-[11px] font-medium uppercase tracking-wider text-[#636368]">{label}</div>
               <div className="text-2xl font-semibold tabular-nums mt-1">{value}</div>
