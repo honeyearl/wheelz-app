@@ -14,6 +14,40 @@ export const dayEnd = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + PR_OFFS
 export const rideEnd = (b) => b.dropoff_date || b.leg2_date || b.booking_date;
 
 /**
+ * A late return charge, by how it was collected: kept from the deposit, charged to the saved card, paid in cash.
+ * Each part is split into the charge and its IVU. The deposit part counts once the deposit is settled.
+ */
+function lateParts(b, depositKept) {
+  const l = b.late_at && b.late ? b.late : null;
+  const total = N(l?.total);
+  if (!(total > 0)) return null;
+  let done = 0;
+  let t1 = 0;
+  let t2 = 0;
+  const part = (amount) => {
+    const gross = r2(Math.max(0, Math.min(N(amount), total - done)));
+    done = r2(done + gross);
+    const upTo1 = r2((N(l.tax1) * done) / total);
+    const upTo2 = r2((N(l.tax2) * done) / total);
+    const p = { gross, tax1: r2(upTo1 - t1), tax2: r2(upTo2 - t2) };
+    p.charge = r2(gross - p.tax1 - p.tax2);
+    t1 = upTo1;
+    t2 = upTo2;
+    return p;
+  };
+  let deposit = part(l.deposit);
+  if (depositKept < deposit.gross - 0.005) {
+    // Less was kept than the charge asked of the deposit
+    const ratio = deposit.gross > 0 ? Math.max(0, depositKept) / deposit.gross : 0;
+    const tax1 = r2(deposit.tax1 * ratio);
+    const tax2 = r2(deposit.tax2 * ratio);
+    deposit = { gross: r2(Math.max(0, depositKept)), tax1, tax2, charge: r2(Math.max(0, depositKept) - tax1 - tax2) };
+  }
+  const day = prDay(b.late_at);
+  return { deposit, card: part(l.card), cash: part(l.cash), day, cashDay: prDay(l.cashAt) || day };
+}
+
+/**
  * Everything that happened to a booking's money, whatever the period.
  * Money given back counts first toward the deposit, then toward ride price + IVU, then toward fees.
  * A deposit held on the card was never charged: only the part that was kept ever reaches the bank.
@@ -54,11 +88,13 @@ export function ledger(b) {
 
   const paidDay = prDay(b.paid_at);
   const backDay = prDay(b.refunded_at) || paidDay; // refunds made before refund dates were kept fall on the payment day
+  const depositKept = settled || closed ? r2(deposit - depositBack) : 0;
   return {
     total, deposit, card, held, settled, closed, depositBack, paid, refunded,
     received: r2(sum(paid) + (held ? 0 : deposit)),
     refund: sum(refunded),
-    depositKept: settled || closed ? r2(deposit - depositBack) : 0,
+    depositKept,
+    late: lateParts(b, depositKept),
     depositOpen: settled || closed ? 0 : r2(deposit - depositBack),
     paidDay, backDay,
     depositDay: settled ? prDay(b.deposit_returned_at) : backDay
@@ -83,26 +119,34 @@ export function periodAmounts(b, { from, to, asOf }) {
   const inPaid = within(L.paidDay);
   const inBack = L.refund > 0 && within(L.backDay);
   const inDeposit = (L.depositBack > 0 || L.depositKept > 0) && within(L.depositDay);
-  if (!inPaid && !inBack && !inDeposit) return null;
+  // Late charge money that moved in the period: the deposit part on the day the deposit was settled, card and cash on the day paid
+  const late = L.late ? [inDeposit && L.late.deposit, within(L.late.day) && L.late.card, within(L.late.cashDay) && L.late.cash].map((p) => (p && p.gross > 0 ? p : null)) : [null, null, null];
+  const lateOf = (k) => r2(late.reduce((s, p) => s + (p ? p[k] : 0), 0));
+  if (!inPaid && !inBack && !inDeposit && !late.some(Boolean)) return null;
 
   const paid = (n) => (inPaid ? n : 0);
   const back = (n) => (inBack ? n : 0);
   const sales = r2(paid(L.paid.sales) - back(L.refunded.sales));
-  const stateIvu = r2(paid(L.paid.tax1) - back(L.refunded.tax1));
-  const municipalIvu = r2(paid(L.paid.tax2) - back(L.refunded.tax2));
+  const stateIvu = r2(paid(L.paid.tax1) - back(L.refunded.tax1) + lateOf('tax1'));
+  const municipalIvu = r2(paid(L.paid.tax2) - back(L.refunded.tax2) + lateOf('tax2'));
   const fees = r2(paid(L.paid.fees) - back(L.refunded.fees));
   const depositKept = inDeposit ? L.depositKept : 0;
+  const lateCharge = lateOf('charge'); // before IVU
+  const lateCard = late[1]?.gross || 0;
+  const lateCash = late[2]?.gross || 0;
+  const damage = r2(depositKept - (late[0]?.gross || 0)); // deposit kept for anything but the late charge
   const ahead = rideEnd(b) > asOf && !(L.closed && L.backDay <= asOf); // the ride is still to come at the end of the period
   return {
     inPaid,
     counted: inPaid && b.payment_status === 'paid',
-    received: paid(L.received),
+    received: r2(paid(L.received) + lateCard + lateCash),
     depositCharged: paid(L.held ? 0 : L.deposit),
     refunded: back(L.refund),
     depositKept,
     sales, stateIvu, municipalIvu, fees,
-    netReceipts: r2(sales + stateIvu + municipalIvu + fees + depositKept),
-    netRevenue: r2(sales + fees + depositKept),
+    lateCharge, lateCard, lateCash,
+    netReceipts: r2(sales + stateIvu + municipalIvu + fees + damage + lateCharge),
+    netRevenue: r2(sales + fees + damage + lateCharge),
     unearned: ahead ? r2(sales + fees) : 0,
     depositReturned: inDeposit && !L.held ? L.depositBack : 0,
     depositReleased: inDeposit && L.held ? L.depositBack : 0,
@@ -111,8 +155,9 @@ export function periodAmounts(b, { from, to, asOf }) {
   };
 }
 
-/** The Puerto Rico days on which a booking's money moved: paid, refunded, deposit settled. */
+/** The Puerto Rico days on which a booking's money moved: paid, refunded, deposit settled, late charge paid. */
 export function eventDays(b) {
   const L = ledger(b);
-  return [...new Set([L.paidDay, L.refund > 0 ? L.backDay : '', L.depositBack > 0 || L.depositKept > 0 ? L.depositDay : ''].filter(Boolean))];
+  const late = [L.late?.card.gross > 0 ? L.late.day : '', L.late?.cash.gross > 0 ? L.late.cashDay : ''];
+  return [...new Set([L.paidDay, L.refund > 0 ? L.backDay : '', L.depositBack > 0 || L.depositKept > 0 ? L.depositDay : '', ...late].filter(Boolean))];
 }

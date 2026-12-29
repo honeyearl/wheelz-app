@@ -100,7 +100,7 @@ export const lateActions = {
     if (!b) return { status: 404, error: 'Booking not found' };
     const owed = lateOwed(b.late_at ? b.late : null);
     if (!(owed > 0)) return { status: 409, error: 'Nothing is owed on this late charge. Refresh the page.' };
-    const late = { ...b.late, cash: round2(N(b.late.cash) + owed), cashBy: user.email };
+    const late = { ...b.late, cash: round2(N(b.late.cash) + owed), cashBy: user.email, cashAt: new Date().toISOString() };
     const { data, error } = await supabase.from('bookings').update({ late }).eq('id', b.id).eq('late_at', b.late_at).select();
     if (error) throw error;
     if (!data?.length) return { status: 409, error: 'This booking was just changed by someone else. Refresh the page.' };

@@ -43,6 +43,7 @@ function byPeriod(days, from, to) {
 /** The lines of one operator's split, as [label, amount, bold]. */
 export const splitLines = (p) => [
   ['Sales', p.sales],
+  ...(p.late ? [['Late charges', p.late]] : []),
   ['Card fees', -p.cardFees],
   ...(p.feesSplit ? [['Fees', p.fees]] : []),
   ['Net', p.pool],
@@ -63,10 +64,11 @@ export function summarize(report, isAdmin) {
   const commission = total(rows, 'commission');
   const operatorShares = total(split, 'theirs');
   const period = byPeriod(report.days || [], report.from, report.to);
+  const lateCashOnCard = total(of('card'), 'lateCash'); // a card booking whose late charge was paid in cash
   return {
     receipts: total(rows, 'received'),
-    cardReceipts: total(of('card'), 'received'),
-    cashReceipts: total(of('cash'), 'received'),
+    cardReceipts: r2(total(of('card'), 'received') - lateCashOnCard),
+    cashReceipts: r2(total(of('cash'), 'received') + lateCashOnCard),
     depositCollected: total(rows, 'depositCharged'),
     refunded: total(rows, 'refunded'),
     depositKept: total(rows, 'depositKept'),
@@ -87,6 +89,7 @@ export function summarize(report, isAdmin) {
     average: counted.length ? r2((total(counted, 'sales') + total(counted, 'fees')) / counted.length) : 0,
     discounts: total(rows, 'discount'),
     jumpSeat: total(rows, 'jumpSeat'),
+    lateCharges: total(rows, 'lateCharge'),
     cashDue: report.cashDue?.total || 0,
     cashDueCount: report.cashDue?.count || 0,
     unearnedBalance: report.unearnedBalance || 0,
@@ -138,6 +141,7 @@ export const activityLines = (s) => [
   ['Average booking', s.average],
   ['Discounts', s.discounts],
   ['Jump seat sales', s.jumpSeat],
+  ['Late charges', s.lateCharges],
   ['Cash still due', s.cashDue, false, `${s.cashDueCount} ${s.cashDueCount === 1 ? 'booking' : 'bookings'}`],
   ['Unearned balance', s.unearnedBalance, false, s.asOf]
 ];
@@ -154,7 +158,7 @@ const TEAL = 'FF0F3D3E';
 /** The workbook as sheets for src/xlsx.js. Every Summary figure that can be is a formula over the Bookings sheet. */
 export function reportSheets({ report, from, to, generatedBy, isAdmin }, { S, colName }) {
   const rows = report.rows || [];
-  const split = (report.split || []).filter((p) => p.bookings);
+  const split = (report.split || []).filter((p) => p.bookings || p.late);
   const s = summarize(report, isAdmin);
 
   // --- Bookings (data): [header, width, value, kind]; kind '' text, 'usd', 'int', or a formula of the row number ---
@@ -169,6 +173,7 @@ export function reportSheets({ report, from, to, generatedBy, isAdmin }, { S, co
     ['State IVU (10.5%)', 12, (r) => r.stateIvu, 'usd'], ['Municipal IVU (1%)', 12, (r) => r.municipalIvu, 'usd'],
     ['Net revenue', 12, (r) => r.netRevenue, (n, L) => `${L['Net receipts']}${n}-${L['State IVU (10.5%)']}${n}-${L['Municipal IVU (1%)']}${n}`],
     ['Unearned', 11, (r) => r.unearned, 'usd'], ['Ride price', 11, (r) => r.sales, 'usd'], ['Fees', 10, (r) => r.fees, 'usd'],
+    ['Late charge', 11, (r) => r.lateCharge, 'usd'], ['Late charge cash', 11, (r) => r.lateCash, 'usd'],
     ...(isAdmin ? [['Stripe fee', 10, (r) => r.stripeFee, 'usd'], ['Partner commission', 12, (r) => r.commission, 'usd']] : []),
     ['Deposit returned', 12, (r) => r.depositReturned, 'usd'], ['Deposit released', 12, (r) => r.depositReleased, 'usd'],
     ['Deposit still held', 12, (r) => r.depositStillHeld, 'usd'], ['Deposit on card hold', 12, (r) => r.depositOnHold, 'usd'],
@@ -211,8 +216,8 @@ export function reportSheets({ report, from, to, generatedBy, isAdmin }, { S, co
 
   section('Statement');
   const gross = put('Gross receipts', `SUM(${R('Received')})`, s.receipts);
-  put('Card', `SUMIFS(${R('Received')},${R('Payment')},"Card")`, s.cardReceipts, 'sub');
-  put('Cash', `SUMIFS(${R('Received')},${R('Payment')},"Cash")`, s.cashReceipts, 'sub');
+  put('Card', `SUMIFS(${R('Received')},${R('Payment')},"Card")-SUMIFS(${R('Late charge cash')},${R('Payment')},"Card")`, s.cardReceipts, 'sub');
+  put('Cash', `SUMIFS(${R('Received')},${R('Payment')},"Cash")+SUMIFS(${R('Late charge cash')},${R('Payment')},"Card")`, s.cashReceipts, 'sub');
   const dep = put('Security deposits collected', `-SUM(${R('Deposit collected')})`, -s.depositCollected);
   const ref = put('Refunds', `-SUM(${R('Refunds')})`, -s.refunded);
   const kept = put('Security deposits kept', `SUM(${R('Deposit kept')})`, s.depositKept);
@@ -247,6 +252,7 @@ export function reportSheets({ report, from, to, generatedBy, isAdmin }, { S, co
   put('Average booking', `IF(${B(count)}=0,0,ROUND((SUMIFS(${R('Ride price')},${R('New booking')},1)+SUMIFS(${R('Fees')},${R('New booking')},1))/${B(count)},2))`, s.average);
   put('Discounts', `SUM(${R('Discount')})`, s.discounts);
   put('Jump seat sales', `SUM(${R('Jump seat')})`, s.jumpSeat);
+  put('Late charges', `SUM(${R('Late charge')})`, s.lateCharges);
   put(`Cash still due (${s.cashDueCount})`, '', s.cashDue);
   put(`Unearned balance on ${s.asOf}`, '', s.unearnedBalance);
   sm.push({ cells: [] });
@@ -256,12 +262,13 @@ export function reportSheets({ report, from, to, generatedBy, isAdmin }, { S, co
     section(`${p.name} split`);
     const at = sm.length + 1; // sheet row of the first line
     put('Sales before tax, after refunds', '', p.sales);
+    put('Late charges before tax', '', p.late || 0);
     put('Card fees', '', p.cardFees);
     put('Fees in the split', '', p.feesSplit ? p.fees : 0);
     put('Share %', '', p.share, 'int');
-    put('Net', `B${at}-B${at + 1}+B${at + 2}`, p.pool);
-    theirs.push(put(p.name, `ROUND(B${at + 4}*B${at + 3}/100,2)`, p.theirs));
-    put('Wheelz', `B${at + 4}-B${at + 5}`, r2(p.pool - p.theirs));
+    put('Net', `B${at}+B${at + 1}-B${at + 2}+B${at + 3}`, p.pool);
+    theirs.push(put(p.name, `ROUND(B${at + 5}*B${at + 4}/100,2)`, p.theirs));
+    put('Wheelz', `B${at + 5}-B${at + 6}`, r2(p.pool - p.theirs));
     put('Fees kept by Wheelz', '', p.feesSplit ? 0 : p.fees);
     sm.push({ cells: [] });
   }
@@ -327,7 +334,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 export function reportHtml({ report, from, to, generatedBy, isAdmin }) {
   const rows = report.rows || [];
-  const split = (report.split || []).filter((p) => p.bookings);
+  const split = (report.split || []).filter((p) => p.bookings || p.late);
   const s = summarize(report, isAdmin);
   const pair = (label, value, cls = '') => `<tr class="${cls}"><td>${esc(label)}</td><td class="n">${value}</td></tr>`;
   const table = (title, groups) => `
