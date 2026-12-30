@@ -462,6 +462,7 @@ function DraftBar({ draft, canRun }) {
 // ---------------------------------------------------------------------------
 export default function OfferingsBoard({ offerings, live, open, onOpen, lang: appLang = 'en', isAdmin, canRun, operators, locations, typeLabels, onChange, onDelete, onUpload, Fees, newForm, banner, draft, scoped = false }) {
   const [filter, setFilter] = useState('all');
+  const [byOperator, setByOperator] = useState(false);
   const [tab, setTab] = useState('basics');
   const [lang, setLang] = useState(appLang); // the language being edited and previewed
   const idx = offerings.findIndex((o) => o.id === open);
@@ -483,6 +484,11 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
     next.forEach((o, n) => (o.sortOrder || 0) !== (n + 1) * 10 && onChange(offerings.indexOf(o), { sortOrder: (n + 1) * 10 }));
   };
   if (canMarket) chips.push(['market', 'Marketplace', marketRows.filter((o) => !o.marketHidden).length]);
+  // By operator (admins): the same rows, grouped under each operator's name, names A to Z
+  const operatorOf = (o) => (operators || []).find((x) => x.code === o.operatorCode)?.name || 'Descubre Cataño';
+  const groups = canMarket && byOperator
+    ? [...new Set(rows.map(operatorOf))].sort((a, b) => a.localeCompare(b)).map((name) => [name, rows.filter((o) => operatorOf(o) === name)])
+    : [['', rows]];
   const itemChanges = item ? changedKeys(item, liveOf(item)) : new Set();
   // A company sees only its own offerings here, so the homepage's other cards come from the public list
   const [elsewhere, setElsewhere] = useState(null);
@@ -515,12 +521,19 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status filter">
-        {chips.map(([k, text, n]) => (
-          <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} className={`px-3 py-1 rounded-full border text-xs font-semibold cursor-pointer ${filter === k ? 'border-[#3D3D40] bg-white text-[#3D3D40]' : 'border-[#D9D9DB] bg-white text-[#636368]'}`}>
-            {text} {n}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status filter">
+          {chips.map(([k, text, n]) => (
+            <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} className={`px-3 py-1 rounded-full border text-xs font-semibold cursor-pointer ${filter === k ? 'border-[#3D3D40] bg-white text-[#3D3D40]' : 'border-[#D9D9DB] bg-white text-[#636368]'}`}>
+              {text} {n}
+            </button>
+          ))}
+        </div>
+        {canMarket && !market && (
+          <button type="button" aria-pressed={byOperator} onClick={() => setByOperator(!byOperator)} className={`ml-auto px-3 py-1 rounded-full border text-xs font-semibold cursor-pointer ${byOperator ? 'border-[#3D3D40] bg-[#3D3D40] text-white' : 'border-[#D9D9DB] bg-white text-[#636368]'}`}>
+            By operator
           </button>
-        ))}
+        )}
       </div>
 
       {market && (
@@ -531,7 +544,7 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
               {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className={`w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC] ${o.marketHidden ? 'opacity-40' : ''}`} /> : <span className="w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}
               <button type="button" onClick={() => onOpen(o.id)} className={`min-w-0 flex-1 text-left cursor-pointer ${o.marketHidden ? 'opacity-50' : ''}`}>
                 <span className="font-display font-semibold text-sm text-[#3D3D40] leading-snug line-clamp-2">{o.titleEn}</span>
-                <span className="block text-[11px] text-[#636368] truncate">{(operators || []).find((x) => x.code === o.operatorCode)?.name || 'Descubre Cataño'} · {STATUS_NAMES[statusOf(o)]}</span>
+                <span className="block text-[11px] text-[#636368] truncate">{operatorOf(o)} · {STATUS_NAMES[statusOf(o)]}</span>
               </button>
               <span className="shrink-0 flex items-center gap-1">
                 <button type="button" aria-label={`Move ${o.titleEn} up`} disabled={i === 0} onClick={() => move(i, -1)} className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-sm text-[#3D3D40] cursor-pointer hover:border-[#3D3D40] disabled:opacity-30 disabled:cursor-default">↑</button>
@@ -546,7 +559,9 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
       )}
 
       <div className={market ? 'hidden' : 'space-y-2'}>
-        {rows.map((o) => (
+        {groups.map(([group, list]) => [
+          group && <h4 key={`by-${group}`} className="pt-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#636368]">{group} <span className="font-normal tabular-nums">{list.length}</span></h4>,
+          ...list.map((o) => (
           <button key={o.id} type="button" aria-expanded={open === o.id} onClick={() => onOpen(open === o.id ? null : o.id)} className={`w-full p-3 flex items-center gap-3 text-left bg-white rounded-2xl border cursor-pointer ${open === o.id ? 'border-[#3D3D40] ring-1 ring-[#3D3D40]' : 'border-[#ECECEC] hover:border-[#D9D9DB]'}`}>
             {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className="w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC]" /> : <span className="w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}
             <span className="min-w-0 flex-1">
@@ -561,7 +576,8 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
               <span className="min-w-12 text-right text-xs font-semibold tabular-nums">{priceOf(o)}</span>
             </span>
           </button>
-        ))}
+          ))
+        ])}
       </div>
 
       {shown && (
