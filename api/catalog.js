@@ -32,10 +32,13 @@ export async function GET(request) {
   const forCustomers = offerings.filter((o) => o.mode !== 'track_only' && isBookable(o)).map(({ operatorCode, mode, ...o }) => o);
   const places = locations.map(({ operatorCode, ...l }) => l);
   // The storefront: the same cards the homepage shows, each with the operator that runs it, plus those operators' names and logos
-  const runs = Object.fromEntries(offerings.map((o) => [slugOf(o), o.operatorCode || '']));
-  const cards = publicCards(offerings).map((c) => ({ ...c, operator: operators.some((op) => op.code === runs[c.slug]) ? runs[c.slug] : '' }));
-  const shown = operators.filter((op) => cards.some((c) => c.operator === op.code));
-  return Response.json({ ok: true, offerings: forCustomers, locations: places, busy: publicBusy(busy), cards, operators: shown, updatedAt, cashEnabled: cashEnabled() }, { headers: { 'Cache-Control': 'no-store' } });
+  // `market`: false when an admin keeps the card off the marketplace
+  const by = Object.fromEntries(offerings.map((o) => [slugOf(o), o]));
+  const cards = publicCards(offerings).map((c) => {
+    const code = by[c.slug]?.operatorCode || '';
+    return { ...c, operator: operators.some((op) => op.code === code) ? code : '', market: !by[c.slug]?.marketHidden };
+  });
+  return Response.json({ ok: true, offerings: forCustomers, locations: places, busy: publicBusy(busy), cards, operators, updatedAt, cashEnabled: cashEnabled() }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export const OPTIONS = (request) => preflight(request, 'GET, OPTIONS');

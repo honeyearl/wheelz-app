@@ -2744,10 +2744,13 @@ export default function WheelzApp() {
     const p = new URLSearchParams(window.location.search);
     return !BY_CODE && !['waiver', 'resume', 'booking', 'redirect_status', 'plan', 'checkin'].some((k) => p.has(k));
   });
-  const storeOperator = useMemo(() => (ownPage && !linked && storeFront.operators.find((o) => o.code === pageSlug)) || null, [ownPage, linked, storeFront.operators, pageSlug]);
+  const storeOperator = useMemo(() => (ownPage && !linked && storeFront.operators.find((o) => o.page === pageSlug)) || null, [ownPage, linked, storeFront.operators, pageSlug]);
   const showStore = frontDoor && !resumeCart && (pageSlug === '' || (ownPage && pageSlug !== 'plan' && storeLoaded && !linked));
-  // Whose page this is: the operator of the storefront, or of the one experience shown
-  const brand = useMemo(() => storeOperator || (linked && storeFront.operators.find((o) => o.code === storeFront.cards.find((c) => c.slug === slugOf(linked))?.operator)) || null, [storeOperator, linked, storeFront]);
+  // Whose page this is: the operator of the storefront, of a locations page (/srpr), or of the one experience shown
+  const brand = useMemo(
+    () => storeOperator || (pageSlug && pagePlaces && storeFront.operators.find((o) => o.page === pageSlug)) || (linked && storeFront.operators.find((o) => o.code === storeFront.cards.find((c) => c.slug === slugOf(linked))?.operator)) || null,
+    [storeOperator, pageSlug, pagePlaces, linked, storeFront]
+  );
 
   const [operatorScope, setOperatorScope] = useState(null); // the operator company's name, or null for the Descubre (platform) team
   const [operatorLogo, setOperatorLogo] = useState(null); // that company's logo, shown next to Descubre's

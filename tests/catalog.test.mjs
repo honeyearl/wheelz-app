@@ -1,7 +1,7 @@
 // Offerings as data: listing fields, statuses and the public view the homepage reads.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_OFFERINGS, sanitizeOfferings, publicCards, statusOf, isBookable, kindOf, slugOf } from '../shared/catalog.js';
+import { DEFAULT_OFFERINGS, sanitizeOfferings, publicCards, statusOf, isBookable, kindOf, slugOf, mergeOperatorOfferings, keepServiceSettings } from '../shared/catalog.js';
 
 const rental = { id: 'dummy-rental', type: 'duration_rental', titleEn: 'Dummy Kayak Rental', hourlyRate: 20, firstDayRate: 90, additionalDayRate: 50, maxFleetCount: 4 };
 const session = { id: 'dummy-session', type: 'fixed_slot_activity', titleEn: 'Dummy Art Session', pricePerGuest: 30, maxCapacityPerSlot: 6, times: ['10:00 AM', '2:00 PM'] };
@@ -93,4 +93,23 @@ test('the homepage view carries nothing internal', () => {
 test('cards come out in sort order, then by name', () => {
   const cards = publicCards(withExtra({ ...rental, sortOrder: 2 }, { ...session, sortOrder: 1 })).filter((c) => c.slug.startsWith('dummy'));
   assert.deepEqual(cards.map((c) => c.slug), ['dummy-art-session', 'dummy-kayak-rental']);
+});
+
+test('off the marketplace: stored only when switched off, and only an admin can change it', () => {
+  const clean = withExtra({ ...rental, marketHidden: true }, { ...session, marketHidden: false });
+  assert.equal(clean.find((o) => o.id === 'dummy-rental').marketHidden, true);
+  assert.ok(!('marketHidden' in clean.find((o) => o.id === 'dummy-session')), 'nothing is stored for a card that is shown');
+  assert.ok(!('marketHidden' in publicCards(clean).find((c) => c.slug === 'dummy-kayak-rental')), 'the homepage list does not carry it');
+
+  // A company operator publishes its own offering: the switch stays as the admin left it
+  const live = sanitizeOfferings([...DEFAULT_OFFERINGS, { ...rental, operatorCode: 'acme', marketHidden: true }, { ...session, operatorCode: 'acme' }]);
+  const merged = sanitizeOfferings(mergeOperatorOfferings(live, [{ ...rental, marketHidden: false, titleEn: 'Dummy Kayak Rental 2' }, { ...session, marketHidden: true }, { ...session, id: 'dummy-new', titleEn: 'Dummy New', marketHidden: true }], 'acme'));
+  assert.equal(merged.find((o) => o.id === 'dummy-rental').marketHidden, true);
+  assert.equal(merged.find((o) => o.id === 'dummy-rental').titleEn, 'Dummy Kayak Rental 2');
+  assert.ok(!merged.find((o) => o.id === 'dummy-session').marketHidden);
+  assert.ok(!merged.find((o) => o.id === 'dummy-new').marketHidden);
+
+  // A platform operator who is not an admin: the same
+  const kept = sanitizeOfferings(keepServiceSettings(live, live.map((o) => ({ ...o, marketHidden: !o.marketHidden }))));
+  assert.deepEqual(kept.map((o) => Boolean(o.marketHidden)), live.map((o) => Boolean(o.marketHidden)));
 });

@@ -7,13 +7,13 @@ const WORDS = {
   en: {
     title: 'Things to do in Cataño', sub: 'Book tours, rentals and experiences from local operators.',
     all: 'All', tours: 'Tours', rentals: 'Rentals', exp: 'Experiences', book: 'Book', wait: 'Join waitlist', soon: 'Opening soon',
-    email: 'Email', join: 'Join', joined: 'You are on the list.', failed: 'Something went wrong. Please try again.', none: 'Nothing to book here yet.',
+    email: 'Email', join: 'Join', joined: 'You are on the list.', failed: 'Something went wrong. Please try again.',
     unit: { person: 'guest', group: 'group', hour: 'hr', day: 'day' }
   },
   es: {
     title: 'Qué hacer en Cataño', sub: 'Reserva tours, alquileres y experiencias de operadores locales.',
     all: 'Todo', tours: 'Tours', rentals: 'Alquileres', exp: 'Experiencias', book: 'Reservar', wait: 'Unirme a la lista', soon: 'Próximamente',
-    email: 'Correo electrónico', join: 'Unirme', joined: 'Ya estás en la lista.', failed: 'Algo salió mal. Inténtalo de nuevo.', none: 'Aún no hay nada para reservar aquí.',
+    email: 'Correo electrónico', join: 'Unirme', joined: 'Ya estás en la lista.', failed: 'Algo salió mal. Inténtalo de nuevo.',
     unit: { person: 'persona', group: 'grupo', hour: 'hr', day: 'día' }
   }
 };
@@ -49,11 +49,12 @@ function Waitlist({ card, lang, w }) {
 export default function Storefront({ cards = [], operators = [], operator = null, lang = 'en' }) {
   const w = WORDS[lang] || WORDS.en;
   const [filter, setFilter] = useState('all');
-  const mine = useMemo(() => (operator ? cards.filter((c) => c.operator === operator.code) : cards), [cards, operator]);
+  // The marketplace leaves out what an admin switched off; an operator's page shows everything of theirs
+  const mine = useMemo(() => (operator ? cards.filter((c) => c.operator === operator.code) : cards.filter((c) => c.market !== false)), [cards, operator]);
   const kinds = ['tours', 'rentals', 'exp'].filter((k) => mine.some((c) => kindOf(c) === k));
   const active = kinds.includes(filter) ? filter : 'all';
   const shown = active === 'all' ? mine : mine.filter((c) => kindOf(c) === active);
-  const names = Object.fromEntries(operators.map((o) => [o.code, o.name]));
+  const by = Object.fromEntries(operators.map((o) => [o.code, o]));
   const unit = (u) => w.unit[u] || u;
   const chip = (k, label) => (
     <button key={k} type="button" aria-pressed={active === k} onClick={() => setFilter(k)} className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer border ${active === k ? 'bg-[#3D3D40] border-[#3D3D40] text-white' : 'bg-white border-[#D9D9DB] text-[#3D3D40] hover:border-[#3D3D40]'}`}>{label}</button>
@@ -69,7 +70,7 @@ export default function Storefront({ cards = [], operators = [], operator = null
       )}
       {operator && <h1 className="sr-only">{operator.name}</h1>}
       {kinds.length > 1 && <div role="group" aria-label={w.all} className="flex flex-wrap gap-2">{chip('all', w.all)}{kinds.map((k) => chip(k, w[k]))}</div>}
-      {shown.length === 0 && <p className="text-sm text-[#636368]">{w.none}</p>}
+      {shown.length === 0 && <p className="text-sm text-[#636368]">{w.soon}</p>}
       <ul className={`grid grid-cols-1 sm:grid-cols-2 ${shown.length > 2 ? 'lg:grid-cols-3' : ''} gap-4`}>
         {shown.map((c) => {
           const name = c.name[lang] || c.name.en;
@@ -78,8 +79,8 @@ export default function Storefront({ cards = [], operators = [], operator = null
             <li key={c.slug} className="flex flex-col bg-white rounded-2xl border border-[#ECECEC] overflow-hidden">
               {c.heroImage ? <img src={c.heroImage} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} className="w-full aspect-[16/9] object-cover bg-[#ECECEC]" /> : <div className="w-full aspect-[16/9] bg-[#ECECEC]" />}
               <div className="flex flex-1 flex-col gap-1 p-4">
-                {!operator && (names[c.operator]
-                  ? <a href={`/${c.operator}`} className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#0F766E] hover:underline">{names[c.operator]}</a>
+                {!operator && (by[c.operator]
+                  ? <a href={`/${by[c.operator].page}`} className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#0F766E] hover:underline">{by[c.operator].name}</a>
                   : <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#0F766E]">Descubre Cataño</span>)}
                 <h2 className="font-display text-base font-semibold text-[#3D3D40] leading-snug">{name}</h2>
                 <div className="text-xs text-[#636368]">{onSale ? c.duration[lang] || c.duration.en : w.soon}</div>
