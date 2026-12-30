@@ -172,8 +172,8 @@ function CodeRow({ code: c, origin, titles, busy, onEdit, onToggle, onPayout, on
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={onEdit} className={darkBtn}>Edit</button>
         <button type="button" onClick={copy} className={plainBtn}>{copied ? 'Copied' : 'Copy link'}</button>
-        <button type="button" onClick={() => download(link, c.code, 'png')} className={plainBtn}>PNG</button>
-        <button type="button" onClick={() => download(link, c.code, 'svg')} className={plainBtn}>SVG</button>
+        <button type="button" onClick={() => download(link, c.code, 'png')} className={plainBtn}>QR PNG</button>
+        <button type="button" onClick={() => download(link, c.code, 'svg')} className={plainBtn}>QR SVG</button>
         {c.owed > 0 && !paying && <button type="button" onClick={() => setPaying(true)} className={primaryBtn}>Pay {money(c.owed)}</button>}
         {canDelete && !deleting && <button type="button" onClick={() => setDeleting(true)} className="ml-auto px-3 py-2 rounded-full text-xs font-semibold text-[#D9251C] cursor-pointer hover:bg-[#FDEDEB]">Delete</button>}
       </div>
