@@ -16,7 +16,7 @@ import {
 import { normalizeCode, isPayable } from '../server/partners.js';
 import { siteOrigin, portalLink } from '../server/links.js';
 import { openCarts, sendOffer } from '../server/carts.js';
-import { saveCode, loadCodes } from '../server/codes.js';
+import { saveCode, deleteCode, loadCodes } from '../server/codes.js';
 import { catchMissedPayments } from '../server/payments.js';
 import { loadFleet, fleetActions } from '../server/fleet.js';
 import { cancelActions } from '../server/cancellations.js';
@@ -357,6 +357,12 @@ Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, lateActions, 
   async saveCode(user, body) {
     if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage codes.' };
     const result = await saveCode(user, body.code);
+    return result.error ? result : loadCodes();
+  },
+
+  async deleteCode(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can manage codes.' };
+    const result = await deleteCode(body.code);
     return result.error ? result : loadCodes();
   },
 

@@ -9,6 +9,8 @@ export const PAGES = [['/', 'Home'], ['/srpr', 'SRPR'], ['/all', 'All']];
 const EMPTY = { isNew: true, code: '', name: '', path: '/', active: true, discount: null, commission: '', email: '', payoutMethod: '' };
 const DISCOUNT = { kind: 'percent', value: '', expiresOn: '', maxUses: '', offeringIds: [], rules: [] };
 const KINDS = [['', 'None'], ['percent', '% off'], ['amount', '$ off'], ['hourly', '$ off per hour']];
+const darkBtn = 'px-4 py-2 rounded-full bg-[#3D3D40] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 hover:opacity-90';
+const SORTS = [['new', 'Newest'], ['name', 'Name'], ['bookings', 'Most bookings'], ['sales', 'Most sales'], ['scans', 'Most scans'], ['on', 'On first']];
 const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const clean = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 40);
 
@@ -118,9 +120,10 @@ function CodeForm({ initial, offerings, busy, onSave, onCancel }) {
   );
 }
 
-function CodeRow({ code: c, origin, titles, busy, onEdit, onToggle, onPayout }) {
+function CodeRow({ code: c, origin, titles, busy, onEdit, onToggle, onPayout, onDelete }) {
   const [copied, setCopied] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [reference, setReference] = useState('');
   const link = `${origin}/q/${c.code.toLowerCase()}`;
   const d = c.discount;
@@ -138,15 +141,25 @@ function CodeRow({ code: c, origin, titles, busy, onEdit, onToggle, onPayout }) 
   };
   const stats = [['Scans', c.scans], ['Bookings', c.bookings], ['Sales', money(c.sales)], ...(c.commission > 0 || c.owed > 0 || c.paidOut > 0 ? [['Owed', money(c.owed)], ['Paid', money(c.paidOut)]] : [])];
 
+  const canDelete = !c.bookings && !c.owed && !c.upcoming && !c.paidOut; // history stays: a code that sold something can only be turned off
+
   return (
     <div className={`${card} space-y-3`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm min-w-0">
+          <span className={`font-semibold ${c.active ? '' : 'text-[#636368]'}`}>{c.name}</span>
+          {c.name !== c.code && <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-[#F2F2F2]">{c.code}</span>}
+          {c.active && ended ? <Chip tone="bad">Ended</Chip> : null}
+        </div>
+        <button type="button" role="switch" aria-checked={c.active} aria-label={`${c.code} ${c.active ? 'on' : 'off'}`} disabled={busy} onClick={onToggle} className="flex items-center gap-2 text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0">
+          <span className={c.active ? 'text-[#4D6A10]' : 'text-[#636368]'}>{c.active ? 'On' : 'Off'}</span>
+          <span className={`relative w-10 h-6 rounded-full transition-colors ${c.active ? 'bg-[#4D6A10]' : 'bg-[#D9D9DB]'}`}>
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${c.active ? 'translate-x-4' : ''}`} />
+          </span>
+        </button>
+      </div>
+      <div className={`flex flex-wrap items-start justify-between gap-3 ${c.active ? '' : 'opacity-50'}`}>
         <div className="text-xs space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold">{c.name}</span>
-            {c.name !== c.code && <span className="font-mono">{c.code}</span>}
-            {!c.active ? <Chip>Off</Chip> : ended ? <Chip tone="bad">Ended</Chip> : null}
-          </div>
           <div>{does}</div>
           <div className="font-mono text-[#636368] break-all">{link}</div>
         </div>
@@ -156,13 +169,13 @@ function CodeRow({ code: c, origin, titles, busy, onEdit, onToggle, onPayout }) 
           ))}
         </dl>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={onEdit} className={darkBtn}>Edit</button>
         <button type="button" onClick={copy} className={plainBtn}>{copied ? 'Copied' : 'Copy link'}</button>
         <button type="button" onClick={() => download(link, c.code, 'png')} className={plainBtn}>PNG</button>
         <button type="button" onClick={() => download(link, c.code, 'svg')} className={plainBtn}>SVG</button>
-        <button type="button" onClick={onEdit} className={plainBtn}>Edit</button>
-        <button type="button" disabled={busy} onClick={onToggle} className={plainBtn}>{c.active ? 'Turn off' : 'Turn on'}</button>
         {c.owed > 0 && !paying && <button type="button" onClick={() => setPaying(true)} className={primaryBtn}>Pay {money(c.owed)}</button>}
+        {canDelete && !deleting && <button type="button" onClick={() => setDeleting(true)} className="ml-auto px-3 py-2 rounded-full text-xs font-semibold text-[#D9251C] cursor-pointer hover:bg-[#FDEDEB]">Delete</button>}
       </div>
       {paying && (
         <div className="flex flex-wrap items-center gap-2">
@@ -171,23 +184,45 @@ function CodeRow({ code: c, origin, titles, busy, onEdit, onToggle, onPayout }) 
           <button type="button" disabled={busy} onClick={async () => (await onPayout(c, reference)) && setPaying(false)} className={primaryBtn}>{busy ? 'Saving…' : `Mark ${money(c.owed)} paid`}</button>
         </div>
       )}
+      {deleting && (
+        <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+          <span className="font-semibold">Delete {c.code}?</span>
+          <button type="button" onClick={() => setDeleting(false)} className={plainBtn}>Cancel</button>
+          <button type="button" disabled={busy} onClick={async () => (await onDelete(c)) || setDeleting(false)} className="px-4 py-2 rounded-full bg-[#D9251C] text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Delete</button>
+        </div>
+      )}
     </div>
   );
 }
 
-export default function CodesPanel({ codes, payouts, offerings, origin, busy, onSave, onPayout }) {
+export default function CodesPanel({ codes, payouts, offerings, origin, busy, onSave, onPayout, onDelete }) {
   const [editing, setEditing] = useState(null);
+  const [sort, setSort] = useState('new');
+  const by = { name: (a, b) => a.name.localeCompare(b.name), bookings: (a, b) => b.bookings - a.bookings, sales: (a, b) => b.sales - a.sales, scans: (a, b) => b.scans - a.scans, on: (a, b) => b.active - a.active }[sort];
+  const sorted = by ? [...codes].sort(by) : codes; // the list arrives newest first
   const titles = Object.fromEntries(offerings.map((o) => [o.id, o.titleEn]));
   const names = Object.fromEntries(codes.map((c) => [c.code, c.name]));
   const forForm = (c) => ({ ...c, isNew: false, commission: c.commission || '', discount: c.discount && { ...c.discount, expiresOn: c.discount.expiresOn || '', maxUses: c.discount.maxUses ?? '' } });
 
   return (
     <div className="space-y-4">
-      {!editing && <div className="flex justify-end"><button type="button" onClick={() => setEditing(EMPTY)} className={primaryBtn}>+ New code</button></div>}
+      {!editing && (
+        <div className="flex items-center justify-between gap-3">
+          {codes.length > 1 ? (
+            <label className="flex items-center gap-2 text-xs font-semibold">
+              Sort
+              <select className={`${inputCls} !w-auto !py-1.5 !text-xs`} value={sort} onChange={(e) => setSort(e.target.value)}>
+                {SORTS.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+              </select>
+            </label>
+          ) : <span />}
+          <button type="button" onClick={() => setEditing(EMPTY)} className={primaryBtn}>+ New code</button>
+        </div>
+      )}
       {editing && <CodeForm key={editing.code || 'new'} initial={editing} offerings={offerings} busy={busy} onCancel={() => setEditing(null)} onSave={async (c) => (await onSave(c)) && setEditing(null)} />}
       {!codes.length && !editing && <Empty>No codes yet.</Empty>}
-      {codes.map((c) => (
-        <CodeRow key={c.code} code={c} origin={origin} titles={titles} busy={busy} onEdit={() => setEditing(forForm(c))} onToggle={() => onSave({ ...forForm(c), active: !c.active })} onPayout={onPayout} />
+      {sorted.map((c) => (
+        <CodeRow key={c.code} code={c} origin={origin} titles={titles} busy={busy} onEdit={() => setEditing(forForm(c))} onToggle={() => onSave({ ...forForm(c), active: !c.active })} onPayout={onPayout} onDelete={onDelete} />
       ))}
       {payouts.length > 0 && (
         <details className={card}>

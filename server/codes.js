@@ -95,6 +95,20 @@ export async function saveCode(user, input = {}) {
   return {};
 }
 
+/** Admin: remove a code for good. One that brought in bookings or was paid out stays, so history keeps its name. */
+export async function deleteCode(raw) {
+  const code = normalizeCode(raw);
+  const { codes, payouts } = await loadCodes();
+  const c = codes.find((x) => x.code === code);
+  if (!c) return { status: 404, error: 'Code not found.' };
+  if (c.bookings || c.owed || c.upcoming || payouts.some((x) => x.partnerCode === code)) return { status: 409, error: `${code} has bookings. Turn it off instead.` };
+  for (const [table, id] of [['partners', code], ['promo_codes', code], ['qr_codes', code.toLowerCase()]]) { // scans go with the qr row
+    const { error } = await supabase.from(table).delete().eq('code', id);
+    if (error) throw error;
+  }
+  return {};
+}
+
 const sum = (rows, field) => round2(rows.reduce((s, b) => s + Number(b[field] || 0), 0));
 
 /** Admin list: every code with what it does and what it brought in, plus payouts made. */
