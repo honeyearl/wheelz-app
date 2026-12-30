@@ -2245,7 +2245,7 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
     signed >= b.quantity && seconds >= seats
       ? { tone: 'ok', label: (verified >= b.quantity && !manifest ? `${signed} / ${b.quantity} · dock ✓` : `${signed} / ${b.quantity} signed`) + seatNote }
       : { tone: manifest ? 'warn' : 'muted', label: `${signed} / ${b.quantity} signed${seatNote}` };
-  const openLabel = manifest ? 'Check In & Out' : depositDue && signed > 0 && !b.returnedAt ? 'Return' : signed > 0 ? 'View IDs' : 'Check In & Out';
+  const openLabel = manifest ? 'Check In & Out' : 'View reservation';
   const openButton = (
     <button type="button" onClick={() => onOpenWaivers(b.id)} className="px-3.5 py-1.5 rounded-full border border-[#D9D9DB] bg-white text-xs font-medium cursor-pointer hover:border-[#3D3D40]">
       {openLabel}
@@ -3386,6 +3386,7 @@ export default function WheelzApp() {
 
                 <OfferingsBoard
                   offerings={config.offerings}
+                  scoped={Boolean(operatorScope)}
                   live={liveOfferings}
                   open={openOffering}
                   onOpen={setOpenOffering}

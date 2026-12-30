@@ -48,6 +48,8 @@ Everything deferred, simplified or assumed in the booking app while adding offer
   - The tab last used stays selected when another row is clicked. A new offering always opens on Basics.
   - The list shows a status pill on every row; a price of 0 shows as a dash.
   - No setting or stored data changed: the panel edits the same draft, with the same publish, discard and approval calls as the old form.
+  - The portal of a company operator holds only that company's offerings, so its preview reads the other homepage cards from the public list (`/api/catalog`, up to a minute old). If that list cannot be read the preview says "On homepage" with no card number.
+  - A company operator's portal holds only that company's offerings, so its preview reads the other homepage cards from the public list (`/api/catalog`, up to a minute old). If that list cannot be read the preview says "On homepage" with no card number.
 - **Public catalog on a database failure** answers 503 with no cached copy; the homepage must fall back to its bundled snapshot.
 - **Operator screens still in the public bundle:** the parts inside `src/App.jsx`, plus `Manifests.jsx` and the waiver review window. The separately loaded parts cut the main file from 731 kB to 448 kB (gzip 204 kB to 134 kB), both measured from builds with the same stand-in settings.
 - **Analytics.** Custom events (`booking_start`, `booking_completed`) need Vercel Pro; on Hobby only page views are recorded. A booking finished after a bank verification redirect is not counted by the browser event. A page view loses `?src=` when the app strips a waiver or resume link from the address.
