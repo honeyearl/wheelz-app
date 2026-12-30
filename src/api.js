@@ -43,3 +43,6 @@ export const portalAction = (accessToken, action, payload = {}) => call('/api/op
 export const checkCode = (code) => call(`/api/codes?code=${encodeURIComponent(code)}`);
 
 export const fetchCart = (id, token) => call(`/api/carts?id=${encodeURIComponent(id)}&t=${encodeURIComponent(token)}`);
+
+// "Tell me when this opens": the waitlist for an offering that is not on sale yet
+export const joinWaitlist = (offering, email, locale) => call('/api/interest', json({ offering, email, locale, src: 'book' }));

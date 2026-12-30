@@ -473,6 +473,16 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
   const counts = Object.fromEntries(OFFERING_STATUSES.map((k) => [k, offerings.filter((o) => statusOf(o) === k).length]));
   const chips = [['all', 'All', offerings.length], ...['bookable', 'waitlist', 'draft', 'archived'].filter((k) => counts[k] > 0).map((k) => [k, STATUS_NAMES[k], counts[k]])];
   const rows = offerings.filter((o) => filter === 'all' || statusOf(o) === filter);
+  // Marketplace (admins): what the storefront at "/" lists, in its order, with a switch per card. The order is the homepage's too.
+  const canMarket = isAdmin && !scoped;
+  const market = canMarket && filter === 'market';
+  const marketRows = offerings.filter((o) => o.mode !== 'track_only' && ['bookable', 'waitlist'].includes(statusOf(o))).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.titleEn.localeCompare(b.titleEn));
+  const move = (i, by) => {
+    const next = [...marketRows];
+    next.splice(i + by, 0, next.splice(i, 1)[0]);
+    next.forEach((o, n) => (o.sortOrder || 0) !== (n + 1) * 10 && onChange(offerings.indexOf(o), { sortOrder: (n + 1) * 10 }));
+  };
+  if (canMarket) chips.push(['market', 'Marketplace', marketRows.filter((o) => !o.marketHidden).length]);
   const itemChanges = item ? changedKeys(item, liveOf(item)) : new Set();
   // A company sees only its own offerings here, so the homepage's other cards come from the public list
   const [elsewhere, setElsewhere] = useState(null);
@@ -513,7 +523,29 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
         ))}
       </div>
 
-      <div className="space-y-2">
+      {market && (
+        <div className="space-y-2">
+          {marketRows.map((o, i) => (
+            <div key={o.id} className="w-full p-3 flex items-center gap-2 sm:gap-3 bg-white rounded-2xl border border-[#ECECEC]">
+              <span className="w-4 sm:w-5 shrink-0 text-center text-xs font-semibold tabular-nums text-[#636368]">{i + 1}</span>
+              {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className={`w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC] ${o.marketHidden ? 'opacity-40' : ''}`} /> : <span className="w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}
+              <button type="button" onClick={() => onOpen(o.id)} className={`min-w-0 flex-1 text-left cursor-pointer ${o.marketHidden ? 'opacity-50' : ''}`}>
+                <span className="font-display font-semibold text-sm text-[#3D3D40] leading-snug line-clamp-2">{o.titleEn}</span>
+                <span className="block text-[11px] text-[#636368] truncate">{(operators || []).find((x) => x.code === o.operatorCode)?.name || 'Descubre Cataño'} · {STATUS_NAMES[statusOf(o)]}</span>
+              </button>
+              <span className="shrink-0 flex items-center gap-1">
+                <button type="button" aria-label={`Move ${o.titleEn} up`} disabled={i === 0} onClick={() => move(i, -1)} className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-sm text-[#3D3D40] cursor-pointer hover:border-[#3D3D40] disabled:opacity-30 disabled:cursor-default">↑</button>
+                <button type="button" aria-label={`Move ${o.titleEn} down`} disabled={i === marketRows.length - 1} onClick={() => move(i, 1)} className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-sm text-[#3D3D40] cursor-pointer hover:border-[#3D3D40] disabled:opacity-30 disabled:cursor-default">↓</button>
+              </span>
+              <button type="button" role="switch" aria-checked={!o.marketHidden} aria-label={`${o.titleEn} on the marketplace`} onClick={() => onChange(offerings.indexOf(o), { marketHidden: !o.marketHidden })} className={`shrink-0 w-10 h-6 p-0.5 rounded-full cursor-pointer transition-colors ${o.marketHidden ? 'bg-[#D9D9DB]' : 'bg-[#5F7F16]'}`}>
+                <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${o.marketHidden ? '' : 'translate-x-4'}`} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className={market ? 'hidden' : 'space-y-2'}>
         {rows.map((o) => (
           <button key={o.id} type="button" aria-expanded={open === o.id} onClick={() => onOpen(open === o.id ? null : o.id)} className={`w-full p-3 flex items-center gap-3 text-left bg-white rounded-2xl border cursor-pointer ${open === o.id ? 'border-[#3D3D40] ring-1 ring-[#3D3D40]' : 'border-[#ECECEC] hover:border-[#D9D9DB]'}`}>
             {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className="w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC]" /> : <span className="w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}

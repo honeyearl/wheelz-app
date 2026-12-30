@@ -13,6 +13,7 @@ import { captureSource, savedSource } from './source.js';
 import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
+import Storefront from './Storefront.jsx';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
 
@@ -26,6 +27,8 @@ const NO_PANELS = Object.fromEntries(
 
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
 
+// A partner link or a printed sign was made for the booking page, so it keeps opening it rather than the storefront
+const BY_CODE = /[?&](ref|qr)=/.test(window.location.search);
 // ?ref=CODE partner links and ?qr=CODE printed signs, before anything reads the URL
 captureReferral();
 captureSource();
@@ -2718,8 +2721,10 @@ export default function WheelzApp() {
     const here = pagePlaces ? storeOfferings.filter((o) => o.type !== 'multi_leg_bundle' && placesOf(o).some((p) => pagePlaces.includes(p))) : [];
     return { ...config, offerings: here.length ? here : storeOfferings };
   }, [config, storeOfferings, pagePlaces]);
+  const [storeFront, setStoreFront] = useState({ cards: [], operators: [] }); // the storefront's cards and the operators behind them
   const applyStore = (d) => {
     setStoreOfferings(d.offerings);
+    setStoreFront({ cards: d.cards || [], operators: d.operators || [] });
     setStoreStock({ locations: d.locations || DEFAULT_LOCATIONS, busy: d.busy || [] });
   };
   // /<slug> is one experience on sale; /plan is the visitor's saved ones. Any other address shows the list, as before.
@@ -2732,6 +2737,20 @@ export default function WheelzApp() {
     const planned = pageSlug === 'plan' ? plan.map((slug) => storeOfferings.find((o) => slugOf(o) === slug)).filter(Boolean) : [];
     return planned.length ? planned : null;
   }, [linked, pageSlug, plan, storeOfferings]);
+
+  // "/" is the marketplace and "/<operator code>" that operator's storefront. A link from an email, a payment return,
+  // a saved plan, a partner or a printed sign keeps opening the booking page it was made for.
+  const [frontDoor] = useState(() => {
+    const p = new URLSearchParams(window.location.search);
+    return !BY_CODE && !['waiver', 'resume', 'booking', 'redirect_status', 'plan', 'checkin'].some((k) => p.has(k));
+  });
+  const storeOperator = useMemo(() => (ownPage && !linked && storeFront.operators.find((o) => o.page === pageSlug)) || null, [ownPage, linked, storeFront.operators, pageSlug]);
+  const showStore = frontDoor && !resumeCart && (pageSlug === '' || (ownPage && pageSlug !== 'plan' && storeLoaded && !linked));
+  // Whose page this is: the operator of the storefront, of a locations page (/srpr), or of the one experience shown
+  const brand = useMemo(
+    () => storeOperator || (pageSlug && pagePlaces && storeFront.operators.find((o) => o.page === pageSlug)) || (linked && storeFront.operators.find((o) => o.code === storeFront.cards.find((c) => c.slug === slugOf(linked))?.operator)) || null,
+    [storeOperator, pageSlug, pagePlaces, linked, storeFront]
+  );
 
   const [operatorScope, setOperatorScope] = useState(null); // the operator company's name, or null for the Descubre (platform) team
   const [operatorLogo, setOperatorLogo] = useState(null); // that company's logo, shown next to Descubre's
@@ -3171,19 +3190,21 @@ export default function WheelzApp() {
 
   return (
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
-      <header className="bg-[#FEC008] sticky top-0 z-30">
+      <header className={`${!operatorMode && showStore && !storeOperator ? 'bg-white border-b border-[#ECECEC]' : 'bg-[#FEC008]'} sticky top-0 z-30`}>
         <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between`}>
-          <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer`}>
-            {operatorMode ? <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} /> : <img src="/wheelz-logo.svg" alt="wheelz" className="h-9 w-auto" />}
+          <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer ${!operatorMode && ownPage && !storeLoaded ? 'invisible' : ''}`}>
+            {operatorMode || (showStore && !storeOperator) ? <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorMode && operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} />
+              : brand && brand.code !== 'wheelz' ? (brand.logo ? <img src={brand.logo} alt={brand.name} className="h-9 w-auto max-w-[10rem] object-contain" /> : <span className="font-display text-xl font-semibold text-[#3D3D40] leading-none">{brand.name}</span>)
+              : <img src="/wheelz-logo.svg" alt="wheelz" className="h-9 w-auto" />}
             {operatorMode && operatorScope && (
               <>
                 <span aria-hidden="true" className="text-lg font-light text-[#3D3D40]/60">×</span>
                 {operatorLogo ? <img src={operatorLogo} alt={operatorScope} className="h-5 sm:h-8 w-auto max-w-[5rem] sm:max-w-[7.5rem] object-contain" /> : <span className="font-display text-base sm:text-lg font-semibold text-[#3D3D40] leading-none truncate max-w-[6rem] sm:max-w-[12rem]">{operatorScope}</span>}
               </>
             )}
-            <div className={operatorMode ? 'hidden' : 'hidden sm:block'}>
+            <div className={operatorMode || (showStore && !storeOperator) ? 'hidden' : 'hidden sm:block'}>
               <span className="text-[12px] font-medium text-[#3D3D40] block leading-none">by descubre cataño</span>
-              <span className="text-[11px] text-[#3D3D40]/75 block mt-0.5">{t.locationSub}</span>
+              {!(brand && brand.code !== 'wheelz') && <span className="text-[11px] text-[#3D3D40]/75 block mt-0.5">{t.locationSub}</span>}
             </div>
           </button>
 
@@ -3227,7 +3248,11 @@ export default function WheelzApp() {
       </header>
 
       <main className={`flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
-        {!operatorMode ? (
+        {!operatorMode && showStore ? (
+          <div className={storeLoaded ? '' : 'invisible'}>
+            <Storefront cards={storeFront.cards} operators={storeFront.operators} operator={storeOperator} lang={lang} />
+          </div>
+        ) : !operatorMode ? (
           <div className={`space-y-6 ${ownPage && !shown && !storeLoaded ? 'invisible' : ''}`}>
             {linked ? <OfferingIntro offering={linked} lang={lang} /> : (
             <div className="max-w-2xl space-y-2">
@@ -3592,7 +3617,7 @@ export default function WheelzApp() {
 
       <footer className="border-t border-[#ECECEC] bg-[#F6F6F6] py-6 mt-10">
         <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636368]`}>
-          <div>© {new Date().getFullYear()} {operatorMode ? (operatorScope ? `${operatorScope} • powered by descubre cataño` : 'descubre cataño') : `wheelz by descubre cataño • ${t.locationSub}`}</div>
+          <div>© {new Date().getFullYear()} {operatorMode ? (operatorScope ? `${operatorScope} • powered by descubre cataño` : 'descubre cataño') : showStore && !storeOperator ? 'descubre cataño' : brand && brand.code !== 'wheelz' ? `${brand.name} • bookings by descubre cataño` : `wheelz by descubre cataño • ${t.locationSub}`}</div>
           <button
             type="button"
             onClick={() => setOperatorMode((prev) => !prev)}

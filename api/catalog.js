@@ -2,10 +2,10 @@
 //                    Kept for a minute by browsers and the CDN; readable from the homepage's addresses (server/cors.js).
 // GET /api/catalog?live=1 — the booking page: offerings on sale with their prices, places and what is already taken
 //                    (the same ones the server charges and checks). Never cached.
-import { getCatalog, getLocations, cashEnabled } from '../server/catalog.js';
+import { getCatalog, getLocations, cashEnabled, publicOperators } from '../server/catalog.js';
 import { activeBookings, publicBusy } from '../server/capacity.js';
 import { corsHeaders, preflight } from '../server/cors.js';
-import { publicCards, isBookable } from '../shared/catalog.js';
+import { publicCards, isBookable, slugOf } from '../shared/catalog.js';
 
 const CARDS_SECONDS = 60;
 
@@ -19,9 +19,10 @@ export async function GET(request) {
       { headers: { ...corsHeaders(request), 'Cache-Control': `public, max-age=${CARDS_SECONDS}, s-maxage=${CARDS_SECONDS}` } }
     );
   }
-  const [{ offerings, updatedAt }, locations, busy] = await Promise.all([
+  const [{ offerings, updatedAt }, locations, operators, busy] = await Promise.all([
     getCatalog(),
     getLocations(),
+    publicOperators(),
     activeBookings().catch((err) => {
       console.error(err); // the server checks availability again at checkout
       return [];
@@ -30,7 +31,14 @@ export async function GET(request) {
   // Who runs each ride is internal; rides booked elsewhere and offerings that are not on sale are not sold here
   const forCustomers = offerings.filter((o) => o.mode !== 'track_only' && isBookable(o)).map(({ operatorCode, mode, ...o }) => o);
   const places = locations.map(({ operatorCode, ...l }) => l);
-  return Response.json({ ok: true, offerings: forCustomers, locations: places, busy: publicBusy(busy), updatedAt, cashEnabled: cashEnabled() }, { headers: { 'Cache-Control': 'no-store' } });
+  // The storefront: the same cards the homepage shows, each with the operator that runs it, plus those operators' names and logos
+  // `market`: false when an admin keeps the card off the marketplace
+  const by = Object.fromEntries(offerings.map((o) => [slugOf(o), o]));
+  const cards = publicCards(offerings).map((c) => {
+    const code = by[c.slug]?.operatorCode || '';
+    return { ...c, operator: operators.some((op) => op.code === code) ? code : '', market: !by[c.slug]?.marketHidden };
+  });
+  return Response.json({ ok: true, offerings: forCustomers, locations: places, busy: publicBusy(busy), cards, operators, updatedAt, cashEnabled: cashEnabled() }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export const OPTIONS = (request) => preflight(request, 'GET, OPTIONS');
