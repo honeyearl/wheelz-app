@@ -10,7 +10,7 @@ const total = (rows, k) => r2(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0))
 const methodOf = (r) => METHOD_LABEL[r.method] || r.method;
 const channelOf = (r) => r.partner || 'Direct';
 
-function groupBy(rows, keyFn) {
+function groupBy(rows, keyFn, field = 'netRevenue') {
   const map = new Map();
   for (const row of rows) {
     const key = keyFn(row);
@@ -19,10 +19,20 @@ function groupBy(rows, keyFn) {
       g.bookings += 1;
       g.guests += row.guests;
     }
-    g.revenue = r2(g.revenue + row.netRevenue);
+    g.revenue = r2(g.revenue + row[field]);
     map.set(key, g);
   }
   return [...map.values()].sort((a, b) => b.revenue - a.revenue);
+}
+
+/** By payment method is money in, the statement's Card and Cash lines; the other breakdowns are net revenue. */
+function byMethod(rows, lateCashOnCard) {
+  const groups = groupBy(rows, methodOf, 'received');
+  if (!lateCashOnCard) return groups;
+  const of = (key) => groups.find((g) => g.key === key) || groups[groups.push({ key, bookings: 0, guests: 0, revenue: 0 }) - 1];
+  of(METHOD_LABEL.card).revenue = r2(of(METHOD_LABEL.card).revenue - lateCashOnCard); // that late charge was handed over in cash
+  of(METHOD_LABEL.cash).revenue = r2(of(METHOD_LABEL.cash).revenue + lateCashOnCard);
+  return groups.sort((a, b) => b.revenue - a.revenue);
 }
 
 /** Day by day up to a month; month by month for longer periods. */
@@ -96,7 +106,7 @@ export function summarize(report, isAdmin) {
     asOf: report.asOf || '',
     pending: report.pending || 0,
     byExperience: groupBy(rows, (r) => r.experience),
-    byMethod: groupBy(rows, methodOf),
+    byMethod: byMethod(rows, lateCashOnCard),
     byChannel: groupBy(rows, channelOf),
     byPeriod: period.groups,
     monthly: period.monthly
@@ -274,22 +284,26 @@ export function reportSheets({ report, from, to, generatedBy, isAdmin }, { S, co
   }
   if (shares && theirs.length) shares.f = `-(${theirs.map(B).join('+')})`;
 
-  const breakdown = (title, groups, header) => {
+  const received = { // the same formulas as the statement's Card and Cash lines
+    Card: `SUMIFS(${R('Received')},${R('Payment')},"Card")-SUMIFS(${R('Late charge cash')},${R('Payment')},"Card")`,
+    Cash: `SUMIFS(${R('Received')},${R('Payment')},"Cash")+SUMIFS(${R('Late charge cash')},${R('Payment')},"Card")`
+  };
+  const breakdown = (title, groups, header, measure = 'Net revenue') => {
     section(title);
-    sm.push({ cells: ['', 'Bookings', 'Guests', 'Net revenue'].map((v) => ({ v, s: S.bold })) });
+    sm.push({ cells: ['', 'Bookings', 'Guests', measure].map((v) => ({ v, s: S.bold })) });
     for (const g of groups) {
       const key = String(g.key).replace(/"/g, '""');
       sm.push({ cells: [
         String(g.key),
         { f: `COUNTIFS(${R(header)},"${key}",${R('New booking')},1)`, v: g.bookings, s: S.int },
         { f: `SUMIFS(${R('Guests')},${R(header)},"${key}",${R('New booking')},1)`, v: g.guests, s: S.int },
-        { f: `SUMIFS(${R('Net revenue')},${R(header)},"${key}")`, v: g.revenue, s: S.usd }
+        { f: measure === 'Net revenue' ? `SUMIFS(${R('Net revenue')},${R(header)},"${key}")` : received[g.key] || `SUMIFS(${R('Received')},${R(header)},"${key}")`, v: g.revenue, s: S.usd }
       ] });
     }
     sm.push({ cells: [] });
   };
   breakdown('By experience', s.byExperience, 'Experience');
-  breakdown('By payment method', s.byMethod, 'Payment');
+  breakdown('By payment method', s.byMethod, 'Payment', 'Gross receipts');
   breakdown('By channel (partner code or direct)', s.byChannel, 'Channel');
 
   // --- Days ---
@@ -337,9 +351,9 @@ export function reportHtml({ report, from, to, generatedBy, isAdmin }) {
   const split = (report.split || []).filter((p) => p.bookings || p.late);
   const s = summarize(report, isAdmin);
   const pair = (label, value, cls = '') => `<tr class="${cls}"><td>${esc(label)}</td><td class="n">${value}</td></tr>`;
-  const table = (title, groups) => `
+  const table = (title, groups, measure = 'Net revenue') => `
     <h2>${title}</h2>
-    <table><thead><tr><th></th><th class="n">Bookings</th><th class="n">Guests</th><th class="n">Net revenue</th></tr></thead><tbody>
+    <table><thead><tr><th></th><th class="n">Bookings</th><th class="n">Guests</th><th class="n">${measure}</th></tr></thead><tbody>
     ${groups.map((g) => `<tr><td>${esc(g.key)}</td><td class="n">${g.bookings}</td><td class="n">${g.guests}</td><td class="n">${money(g.revenue)}</td></tr>`).join('')}
     </tbody></table>`;
 
@@ -366,7 +380,7 @@ export function reportHtml({ report, from, to, generatedBy, isAdmin }) {
         <h2>Activity</h2><table><tbody>${activityLines(s).map(([k, v, isCount, detail]) => pair(detail ? `${k} (${detail})` : k, isCount ? v : money(v))).join('')}</tbody></table></div>
     </div>
     ${table('By experience', s.byExperience)}
-    <div class="cols"><div>${table('By payment method', s.byMethod)}</div><div>${table('By channel', s.byChannel)}</div></div>
+    <div class="cols"><div>${table('By payment method', s.byMethod, 'Gross receipts')}</div><div>${table('By channel', s.byChannel)}</div></div>
     ${table(s.monthly ? 'By month' : 'By day', s.byPeriod)}
     ${split.map((p) => `<h2>${esc(p.name)} split</h2><table><tbody>${splitLines(p).map(([k, v, bold]) => `<tr><td>${bold ? '<b>' : ''}${esc(k)}${bold ? '</b>' : ''}</td><td class="n">${bold ? '<b>' : ''}${money(v)}${bold ? '</b>' : ''}</td></tr>`).join('')}</tbody></table>`).join('')}
     <h2>Bookings (${rows.length})</h2>
