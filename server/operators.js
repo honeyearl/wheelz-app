@@ -4,8 +4,9 @@ import { gets, cleanEmailSettings } from '../shared/emails.js';
 // Who can sign in to the portal, and what they can do:
 //   admin     everything, everywhere
 //   operator  everything for their own company: offerings, bookings, refunds, scooters, reports and staff.
-//             A Wheelz operator does the same across Wheelz; codes, payouts, locations, shares, taxes and who runs a ride stay with admins.
-//   staff     check-in, cash, returns and suggestions. Wheelz staff see every booking; an operator's staff see that operator's.
+//             Codes, payouts, locations, shares, taxes and who runs a ride stay with admins.
+//   staff     check-in, cash, returns and suggestions for their own company.
+// Descubre is the platform: people with no company (operatorCode null) see every company. Wheelz is one of the companies.
 // People live in the `team` table (Team tab). ADMIN_EMAILS in Vercel is the owner's backup key and always works.
 const list = (name) =>
   (process.env[name] || '')
@@ -25,7 +26,7 @@ export const isMissingTable = (error) => ['42P01', 'PGRST205', '42703', 'PGRST20
 /** Admins and operators run things; staff help. */
 export const runs = (user) => user.role !== 'staff';
 
-/** { email, role: 'admin' | 'operator' | 'staff', operatorCode, operatorName } or null. operatorCode null = Wheelz, sees everything. */
+/** { email, role: 'admin' | 'operator' | 'staff', operatorCode, operatorName } or null. operatorCode null = Descubre (the platform), sees everything. */
 export async function accessFor(rawEmail) {
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!email) return null;

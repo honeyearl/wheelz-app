@@ -25,9 +25,9 @@ const box = 'accent-[#3D3D40] w-4 h-4 cursor-pointer disabled:cursor-default';
 export default function EmailsPanel({ emails, team, operators = [], locations = [], busy, onSave, onSaveAlerts, onSavePlaces }) {
   if (!emails) return null;
   const people = team?.people || [];
-  // Same groups as the Team list: Wheelz people hear about every booking, an operator's people about their own
+  // Same groups as the Team list: Descubre (platform) people hear about every booking, an operator's people about their own
   const groups = [
-    { name: 'Wheelz', rows: people.filter((p) => p.wheelz) },
+    { name: 'Descubre', rows: people.filter((p) => p.wheelz) },
     ...operators.map((o) => ({ name: o.name, paused: !o.active, rows: people.filter((p) => !p.wheelz && p.operatorCode === o.code) }))
   ].filter((g) => g.rows.length);
   const setGuest = (event, on) => onSave({ ...emails, guest: { ...emails.guest, [event]: on } });

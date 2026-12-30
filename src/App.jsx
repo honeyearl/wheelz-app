@@ -2733,7 +2733,7 @@ export default function WheelzApp() {
     return planned.length ? planned : null;
   }, [linked, pageSlug, plan, storeOfferings]);
 
-  const [operatorScope, setOperatorScope] = useState(null); // partner operator's name, or null for the Wheelz team
+  const [operatorScope, setOperatorScope] = useState(null); // the operator company's name, or null for the Descubre (platform) team
   const [closedBookings, setClosedBookings] = useState([]);
   const [portal, setPortal] = useState(EMPTY_PORTAL);
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -3552,7 +3552,7 @@ export default function WheelzApp() {
               <TeamPanel
                 team={portal.team}
                 operators={portal.operators}
-                scope={operatorScope || (isAdmin ? null : 'Wheelz')}
+                scope={operatorScope || (isAdmin ? null : 'Descubre')}
                 busy={Boolean(portalBusy)}
                 onSave={(member) => savePortal('saveMember', { member }, `${member.email} saved.`)}
                 onRemove={(email) => savePortal('removeMember', { email }, `${email} removed.`)}

@@ -12,7 +12,7 @@ function LocationForm({ initial, operators, busy, onSave, onCancel }) {
       <Field label="Location *"><input required className={inputCls} {...bind('name')} /></Field>
       <Field label="Address *" className="sm:col-span-2"><input required className={inputCls} {...bind('address')} /></Field>
       <Field label="Operated by">
-        <select className={inputCls} {...bind('operatorCode')}><option value="">Wheelz</option>{operators.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}</select>
+        <select className={inputCls} {...bind('operatorCode')}><option value="">Descubre</option>{operators.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}</select>
       </Field>
       <Field label="Scooters to rent"><input type="number" min="0" max="500" step="1" className={inputCls} {...bind('scooters')} /></Field>
       <Field label="With jump seat"><input type="number" min="0" max="500" step="1" className={inputCls} {...bind('jumpSeats')} /></Field>
@@ -40,7 +40,7 @@ export default function LocationsPanel({ locations, operators, available, busy, 
             <div className="space-y-1">
               <div className="text-sm font-semibold">{l.name}</div>
               <div className="text-[#636368]">{l.address}</div>
-              <div className="text-[#636368]">{names[l.operatorCode] || 'Wheelz'}</div>
+              <div className="text-[#636368]">{names[l.operatorCode] || 'Descubre'}</div>
             </div>
             <div className="flex items-end justify-between gap-2">
               <div>
