@@ -2215,7 +2215,7 @@ function StatusChip({ tone = 'muted', children }) {
 }
 
 // `manifest`: the row sits under a departure heading (day and week views), which already gives the time and the experience
-function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
+function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
   const closed = b.paymentStatus === 'refunded' || b.paymentStatus === 'canceled';
   const back = moneyBack(b); // deposit returned vs. revenue refunded
   const canCancelPaid = b.paymentStatus === 'paid' && (canRun || !b.cancelRequestedBy);
@@ -2270,7 +2270,7 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
   );
   // The ⋯ menu only holds what no button on the row already does
   const menuView = cashDueNow && !manifest;
-  const hasMenu = menuView || cashDueNow || canCancelPaid;
+  const hasMenu = menuView || cashDueNow || canCancelPaid || Boolean(onMarkTest); // admins can mark any booking, canceled ones too
 
   return (
     <div
@@ -2289,6 +2289,7 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
           {b.promoCode ? ` · promo ${b.promoCode}` : ''}
           {b.transfer ? ` · ${operatorNames[b.transfer.from] ? `from ${operatorNames[b.transfer.from]}` : 'transfer'} #${b.transfer.ref}` : ''}
         </div>
+        {b.isTest && <span className="mt-1 mr-1 inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#3D3D40] text-white">Test</span>}
         {b.cancelRequestedBy && !closed && (
           <span title={b.cancelRequestNote || ''} className="mt-1 inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#FDEDEB] text-[#D9251C]">Cancellation requested</span>
         )}
@@ -2337,9 +2338,9 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
             </button>
             <button type="button" onClick={() => setConfirming('')} className="px-2.5 py-1.5 rounded-full border border-[#D9D9DB] text-[11px] font-medium cursor-pointer">Back</button>
           </div>
-        ) : closed ? null : (
+        ) : (
           <>
-            {cashDueNow ? (
+            {closed ? null : cashDueNow ? (
               <button type="button" onClick={() => setConfirming('collect')} className="px-4 py-1.5 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer hover:opacity-95">
                 Collect
               </button>
@@ -2374,6 +2375,11 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
                       {canRun ? 'Cancel & refund' : 'Request cancellation'}
                     </button>
                   )}
+                  {onMarkTest && (
+                    <button type="button" onClick={() => { setMenuOpen(false); onMarkTest(b.id, !b.isTest); }} className="block w-full text-left px-3.5 py-2 text-xs hover:bg-[#F6F6F6] cursor-pointer">
+                      {b.isTest ? 'Remove test mark' : 'Mark as test'}
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -2384,7 +2390,7 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
   );
 }
 
-function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, canRun, checkinId, liveStatus, busyKey, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers }) {
+function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, canRun, checkinId, liveStatus, busyKey, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
   const todayKey = prDate();
   const [view, setView] = useState(checkinId ? 'list' : 'day'); // list | day | week. Opens on today's departures; a check-in link opens the list at that booking
   const [day, setDay] = useState(todayKey);
@@ -2429,17 +2435,18 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   // The tiles count what is on screen: the list as filtered, or the day or week picked
   const week = weekStart(day);
   const scope = view === 'list' || q ? listed : view === 'week' ? bookingsBetween(bookings, week, addDays(week, 6)) : bookingsBetween(bookings, day, day);
-  const open = scope.filter((b) => !['canceled', 'refunded'].includes(b.paymentStatus));
+  const open = scope.filter((b) => !['canceled', 'refunded'].includes(b.paymentStatus) && !b.isTest); // test bookings owe no cash and no waivers
   const qty = (b) => Number(b.quantity || 0);
   const signedOf = (b) => Math.min((b.waivers || []).length, qty(b));
   const owing = { cash: open.filter((b) => b.paymentStatus === 'cash_due'), waivers: open.filter((b) => signedOf(b) < qty(b)) };
-  const guests = scope.reduce((s, b) => s + qty(b), 0);
+  const real = scope.filter((b) => !b.isTest); // test bookings stay on the list and out of every tile
+  const guests = real.reduce((s, b) => s + qty(b), 0);
   const riders = open.reduce((s, b) => s + qty(b), 0);
   const unsigned = riders - open.reduce((s, b) => s + signedOf(b), 0);
   const focus = issue?.at === at && !q && owing[issue.key].length > 0 ? issue.key : null;
-  const collected = scope.reduce((s, b) => { const c = collectedOf(b); return { card: s.card + c.card, cash: s.cash + c.cash }; }, { card: 0, cash: 0 });
+  const collected = real.reduce((s, b) => { const c = collectedOf(b); return { card: s.card + c.card, cash: s.cash + c.cash }; }, { card: 0, cash: 0 });
   const tiles = [
-    { label: 'Bookings', value: scope.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
+    { label: 'Bookings', value: real.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
     { label: 'Collected', value: money(collected.card + collected.cash), sub: `Card ${money(collected.card)} • Cash ${money(collected.cash)}` },
     { key: 'cash', label: 'Cash due', value: money(owing.cash.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), sub: `${owing.cash.length} ${owing.cash.length === 1 ? 'booking' : 'bookings'} to collect` },
     { key: 'waivers', label: 'Waivers signed', value: `${riders - unsigned} / ${riders}`, sub: `${unsigned} ${unsigned === 1 ? 'rider' : 'riders'} still to sign` }
@@ -2483,6 +2490,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
       onCollect={onCollect}
       onCancel={onCancel}
       onOpenWaivers={onOpenWaivers}
+      onMarkTest={isAdmin ? onMarkTest : null}
     />
   );
   const manifestRow = (b) => bookingRow(b, true);
@@ -2885,6 +2893,17 @@ export default function WheelzApp() {
     if (!data) return;
     setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...data.cancelRequest } : b)));
     notify('ok', 'Request declined. The booking stays active.');
+  };
+
+  // Admin: a test booking stays on the list and is left out of reports, the Collected tile, commissions and operator shares
+  const handleMarkTest = async (bookingId, test) => {
+    const data = await runPortalAction(`test-${bookingId}`, 'markTest', { bookingId, test });
+    if (!data) return;
+    const patch = (list) => list.map((b) => (b.id === bookingId ? { ...b, ...data.booking } : b));
+    setBookings(patch);
+    setClosedBookings(patch);
+    setPortal((prev) => ({ ...prev, codes: data.codes, payouts: data.payouts }));
+    notify('ok', test ? `${bookingId} marked as test.` : `${bookingId} is no longer a test.`);
   };
 
   const handleCheckStripe = async () => {
@@ -3299,6 +3318,7 @@ export default function WheelzApp() {
                 offerings={liveOfferings || []}
                 operatorNames={operatorNames}
                 onCheckStripe={handleCheckStripe}
+                onMarkTest={handleMarkTest}
                 onCancelPaid={setCancelTarget}
                 bookings={bookings}
                 checkinId={checkinId}
