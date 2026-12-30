@@ -3569,8 +3569,9 @@ export default function WheelzApp() {
                 payouts={portal.payouts}
                 offerings={liveOfferings || []}
                 origin={window.location.origin}
-                busy={portalBusy === 'saveCode'}
+                busy={portalBusy === 'saveCode' || portalBusy === 'deleteCode'}
                 onSave={(code) => savePortal('saveCode', { code }, `${code.code} saved.`)}
+                onDelete={(code) => savePortal('deleteCode', { code: code.code }, `${code.code} deleted.`)}
                 onPayout={handleRecordPayout}
               />
             )}
