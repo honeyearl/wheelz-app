@@ -3386,6 +3386,7 @@ export default function WheelzApp() {
 
                 <OfferingsBoard
                   offerings={config.offerings}
+                  scoped={Boolean(operatorScope)}
                   live={liveOfferings}
                   open={openOffering}
                   onOpen={setOpenOffering}

@@ -22,6 +22,7 @@ const json = (body, token) => ({
 });
 
 export const fetchCatalog = () => call('/api/catalog?live=1'); // the booking page's view; plain /api/catalog is the homepage's
+export const fetchCards = () => call('/api/catalog'); // the homepage's view: public cards only
 
 export const fetchWaiverBooking = (id, token) =>
   call(`/api/waivers?booking=${encodeURIComponent(id)}&t=${encodeURIComponent(token)}`);
