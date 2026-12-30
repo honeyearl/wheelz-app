@@ -37,10 +37,7 @@ create table if not exists public.bookings (
   payment_status             text not null default 'pending_payment'
                              check (payment_status in ('pending_payment','paid','cash_due','payment_failed','canceled','refunded')),
   paid_at                    timestamptz,
-  confirmation_email_sent_at timestamptz,
-
-  waiver_status              text not null default 'pending',
-  id_status                  text not null default 'pending'
+  confirmation_email_sent_at timestamptz
 );
 
 -- If a bookings table already existed (e.g. from an earlier guide), add any missing columns.
@@ -68,8 +65,6 @@ alter table public.bookings add column if not exists payment_intent_id          
 alter table public.bookings add column if not exists payment_status             text default 'pending_payment';
 alter table public.bookings add column if not exists paid_at                    timestamptz;
 alter table public.bookings add column if not exists confirmation_email_sent_at timestamptz;
-alter table public.bookings add column if not exists waiver_status              text default 'pending';
-alter table public.bookings add column if not exists id_status                  text default 'pending';
 alter table public.bookings add column if not exists created_at                 timestamptz default now();
 alter table public.bookings alter column payment_status set default 'pending_payment';
 
