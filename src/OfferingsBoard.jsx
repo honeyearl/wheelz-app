@@ -6,6 +6,7 @@ import { OFFERING_STATUSES, PRICING_MODELS, statusOf, slugOf, slugify, pricingMo
 import { rentalHeadline } from '../shared/pricing.js';
 import OfferingIntro from './OfferingIntro.jsx';
 import { toJpegDataUrl } from './WaiverModals.jsx';
+import { fetchCards } from './api.js';
 import { RentalRatesEditor, TimesEditor, ServiceSettings, HomeCard, label } from './OfferingSettings.jsx';
 
 const STATUS_NAMES = { draft: 'Draft', waitlist: 'Waitlist', bookable: 'Bookable', archived: 'Archived' };
@@ -74,7 +75,7 @@ const priceOf = (o) => (o.type === 'duration_rental' ? rentalHeadline(o) : Numbe
 // ---------------------------------------------------------------------------
 const CARD_WIDTH = 260; // HomeCard is drawn at the homepage's size, then shrunk to fit its slot
 
-function Preview({ offering: o, offerings, lang }) {
+function Preview({ offering: o, offerings, counted = true, lang }) {
   const [view, setView] = useState('home');
   const [zoom, setZoom] = useState(0.4);
   const slot = useRef(null);
@@ -132,7 +133,7 @@ function Preview({ offering: o, offerings, lang }) {
             </div>
           </div>
           <div className="text-[11px] text-[#636368]" data-preview-place>
-            {listed ? `Card ${at + 1} of ${cards.length} · ${categoryName(o)}` : 'Not on homepage'}
+            {listed ? `${counted ? `Card ${at + 1} of ${cards.length}` : 'On homepage'} · ${categoryName(o)}` : 'Not on homepage'}
           </div>
         </>
       ) : (
@@ -147,7 +148,7 @@ function Preview({ offering: o, offerings, lang }) {
 // ---------------------------------------------------------------------------
 // The editor
 // ---------------------------------------------------------------------------
-function Editor({ offering: o, live, offerings, tab, isAdmin, operators, locations, canDelete, lang, onLang, onChange, onDelete, onUpload, Fees }) {
+function Editor({ offering: o, live, offerings, counted, tab, isAdmin, operators, locations, canDelete, lang, onLang, onChange, onDelete, onUpload, Fees }) {
   const [busy, setBusy] = useState(''); // 'hero' | 'gallery' while photos upload
   const [problem, setProblem] = useState('');
   const [closedDay, setClosedDay] = useState('');
@@ -389,7 +390,7 @@ function Editor({ offering: o, live, offerings, tab, isAdmin, operators, locatio
           </div>
           {problem && <div className="text-[11px] font-semibold text-[#D9251C]">{problem}</div>}
         </div>
-        <div className="xl:hidden pt-1 max-w-sm"><Preview offering={o} offerings={offerings} lang={lang} /></div>
+        <div className="xl:hidden pt-1 max-w-sm"><Preview offering={o} offerings={offerings} counted={counted} lang={lang} /></div>
       </>
     );
   }
@@ -459,7 +460,7 @@ function DraftBar({ draft, canRun }) {
 // ---------------------------------------------------------------------------
 // The list and the side panel
 // ---------------------------------------------------------------------------
-export default function OfferingsBoard({ offerings, live, open, onOpen, lang: appLang = 'en', isAdmin, canRun, operators, locations, typeLabels, onChange, onDelete, onUpload, Fees, newForm, banner, draft }) {
+export default function OfferingsBoard({ offerings, live, open, onOpen, lang: appLang = 'en', isAdmin, canRun, operators, locations, typeLabels, onChange, onDelete, onUpload, Fees, newForm, banner, draft, scoped = false }) {
   const [filter, setFilter] = useState('all');
   const [tab, setTab] = useState('basics');
   const [lang, setLang] = useState(appLang); // the language being edited and previewed
@@ -473,6 +474,17 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
   const chips = [['all', 'All', offerings.length], ...['bookable', 'waitlist', 'draft', 'archived'].filter((k) => counts[k] > 0).map((k) => [k, STATUS_NAMES[k], counts[k]])];
   const rows = offerings.filter((o) => filter === 'all' || statusOf(o) === filter);
   const itemChanges = item ? changedKeys(item, liveOf(item)) : new Set();
+  // A company sees only its own offerings here, so the homepage's other cards come from the public list
+  const [elsewhere, setElsewhere] = useState(null);
+  useEffect(() => {
+    if (!scoped) return undefined;
+    let on = true;
+    fetchCards().then((d) => on && setElsewhere(d.offerings || [])).catch(() => {});
+    return () => { on = false; };
+  }, [scoped]);
+  const own = new Set([...(live || []), ...offerings].map(slugOf));
+  const homeList = scoped ? [...offerings, ...(elsewhere || []).filter((c) => !own.has(c.slug)).map((c) => ({ id: `public-${c.slug}`, category: c.category, sortOrder: c.sortOrder, status: c.status }))] : offerings;
+  const counted = !scoped || Boolean(elsewhere);
 
   useEffect(() => {
     if (!shown) return undefined;
@@ -547,7 +559,8 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
                   <Editor
                     offering={item}
                     live={liveOf(item)}
-                    offerings={offerings}
+                    offerings={homeList}
+                    counted={counted}
                     tab={tab}
                     isAdmin={isAdmin}
                     operators={operators}
@@ -562,7 +575,7 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
                   />
                 </div>
                 <div className="hidden xl:block w-[300px] shrink-0 overflow-y-auto overscroll-contain p-4 border-l border-[#ECECEC] bg-[#FAFAFA]">
-                  <Preview offering={item} offerings={offerings} lang={lang} />
+                  <Preview offering={item} offerings={homeList} counted={counted} lang={lang} />
                 </div>
               </div>
             </>
