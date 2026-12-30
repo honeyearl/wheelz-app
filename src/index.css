@@ -7,3 +7,16 @@
   --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Poppins', ui-sans-serif, system-ui, sans-serif;
 }
+
+/* Operator Portal, Offerings: the page narrows to sit beside the open side panel, which slides in */
+@media (min-width: 1024px) {
+  .beside-panel {
+    width: calc(100vw - min(720px, 56vw) - max(1.5rem, 50vw - 34.5rem) - 1.5rem);
+  }
+}
+@keyframes panel-in {
+  from {
+    transform: translateX(1.5rem);
+    opacity: 0;
+  }
+}

@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import QRCode from 'qrcode';
-import { DEFAULT_OFFERINGS, describeCatalogChanges, slugOf, statusOf } from '../shared/catalog.js';
+import { DEFAULT_OFFERINGS, describeCatalogChanges, slugOf } from '../shared/catalog.js';
 import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, promoFor, describePromo, feesFor, feeLabel, moneyBack, jumpSeatTotal } from '../shared/pricing.js';
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
 import { scootersAt, unitsLeft, jumpSeatsLeft, usesOf } from '../shared/capacity.js';
@@ -20,9 +20,8 @@ import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDa
 // Until it arrives, each of them draws nothing.
 const loadOperatorPanels = onDemand(() => import('./operatorPanels.js'));
 const Nothing = () => null;
-const STATUS_LABELS = { draft: 'Draft', waitlist: 'Waitlist', archived: 'Archived' };
 const NO_PANELS = Object.fromEntries(
-  ['CodesPanel', 'ReportsPanel', 'CartsPanel', 'FleetPanel', 'LocationsPanel', 'ReturnPanel', 'ScannerModal', 'TeamPanel', 'EmailsPanel', 'TransferModal', 'CancelBookingModal', 'PlaceSettings', 'RentalRatesEditor', 'ServiceSettings', 'TimesEditor', 'ListingSettings'].map((name) => [name, Nothing])
+  ['CodesPanel', 'ReportsPanel', 'CartsPanel', 'FleetPanel', 'LocationsPanel', 'ReturnPanel', 'ScannerModal', 'TeamPanel', 'EmailsPanel', 'TransferModal', 'CancelBookingModal', 'RentalRatesEditor', 'TimesEditor', 'OfferingsBoard'].map((name) => [name, Nothing])
 );
 
 import { WaiverSignModal, WaiverReviewModal } from './WaiverModals.jsx';
@@ -2667,7 +2666,7 @@ export default function WheelzApp() {
   useEffect(() => {
     if (operatorMode && !panels) loadOperatorPanels().then(setPanels, (err) => console.error('The Operator Portal could not load:', err));
   }, [operatorMode, panels]);
-  const { CodesPanel, ReportsPanel, CartsPanel, FleetPanel, LocationsPanel, ReturnPanel, ScannerModal, TeamPanel, EmailsPanel, TransferModal, CancelBookingModal, PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor, ListingSettings } = panels || NO_PANELS;
+  const { CodesPanel, ReportsPanel, CartsPanel, FleetPanel, LocationsPanel, ReturnPanel, ScannerModal, TeamPanel, EmailsPanel, TransferModal, CancelBookingModal, RentalRatesEditor, TimesEditor, OfferingsBoard } = panels || NO_PANELS;
   const [liveStatus, setLiveStatus] = useState({ loading: false, error: '', loadedAt: null });
   const [signInNotice, setSignInNotice] = useState('');
   // Links from emails: ?waiver=ID&t=TOKEN (rider form), ?checkin=ID (QR scan), ?tab=requests (approvals), ?resume=ID&t=TOKEN (saved cart)
@@ -3156,6 +3155,7 @@ export default function WheelzApp() {
   const canRun = role === 'admin' || role === 'operator'; // staff ask, these two decide
   const pendingRequests = changeRequests.filter((r) => r.status === 'pending').length + (canRun ? cancelRequests.length : 0);
   const count = (n) => (n > 0 ? ` (${n})` : '');
+  const panelOpen = operatorTab === 'params' && (openOffering === 'new' || config.offerings.some((o) => o.id === openOffering)); // the Offerings side panel
   const portalTabs = [
     ['manifest', 'Bookings'],
     ...(canRun ? [['carts', `Carts${count(portal.carts.length)}`]] : []),
@@ -3256,7 +3256,7 @@ export default function WheelzApp() {
         ) : !operatorSession ? (
           <OperatorSignIn key={signInNotice || linkError} notice={signInNotice || linkError} available={signInAvailable} />
         ) : (
-          <div className="space-y-6">
+          <div className={`space-y-6 ${panelOpen ? 'beside-panel' : ''}`}>
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#636368]">wheelz back-office</span>
@@ -3333,8 +3333,8 @@ export default function WheelzApp() {
             )}
 
             {operatorTab === 'params' && (
-              <div className="bg-white p-6 rounded-2xl border border-[#ECECEC] space-y-6">
-                {draftChanges.length > 0 && (
+              <div className="space-y-4">
+                {draftChanges.length > 0 && !panelOpen && (
                   <div className="p-4 rounded-2xl border space-y-3 bg-[#FDEDEB] border-[#F96015]">
                     <div className="text-xs font-semibold text-[#D9251C]">
                       Unpublished changes ({draftChanges.length}).
@@ -3384,211 +3384,97 @@ export default function WheelzApp() {
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button type="button" aria-expanded={openOffering === 'new'} onClick={() => setOpenOffering(openOffering === 'new' ? null : 'new')} className="px-4 py-2 rounded-full bg-[#FEC008] text-[#3D3D40] text-xs font-semibold cursor-pointer">
-                    {openOffering === 'new' ? 'Close' : '+ New offering'}
-                  </button>
-                  {templateAddedBanner && <span className="text-xs font-semibold text-[#5F7F16]">{templateAddedBanner}</span>}
-                </div>
-
-                {openOffering === 'new' && (
-                <form onSubmit={handleCreateOfferingFromTemplate} className="p-5 rounded-2xl bg-white border border-[#ECECEC] space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                    {TEMPLATE_PRESETS.map((preset) => {
-                      const active = newTemplateType === preset.type;
-                      return (
-                        <button
-                          key={preset.type}
-                          type="button"
-                          onClick={() => setNewTemplateType(preset.type)}
-                          className={`p-3 rounded-xl border text-left cursor-pointer ${
-                            active ? 'border-[#FEC008] bg-[#FEC008] text-[#3D3D40]' : 'border-[#D9D9DB] bg-white text-[#3D3D40]'
-                          }`}
-                        >
-                          <div className="text-xs font-semibold">{preset.label}</div>
-                          <div className={`text-[10px] mt-0.5 ${active ? 'text-[#3D3D40]/75' : 'text-[#636368]'}`}>{preset.examples}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                    <div className="sm:col-span-6">
-                      <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Offering Title (EN) *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g., Guided Jet Ski Bay Tour or Museum Pass"
-                        value={newTitleEn}
-                        onChange={(e) => setNewTitleEn(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium"
-                      />
-                    </div>
-                    <div className="sm:col-span-6">
-                      <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Description / Highlight</label>
-                      <input
-                        type="text"
-                        placeholder="What is included"
-                        value={newHighlightEn}
-                        onChange={(e) => setNewHighlightEn(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs"
-                      />
-                    </div>
-                    {newTemplateType !== 'duration_rental' ? (
-                      <>
-                        <div className="sm:col-span-4">
-                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Price / Guest ($)</label>
-                          <input type="number" step="0.5" min="0" value={newBasePrice} onChange={(e) => setNewBasePrice(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
-                        </div>
-                        <div className="sm:col-span-4">
-                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Capacity / Cap</label>
-                          <input type="number" min="1" value={newCapacity} onChange={(e) => setNewCapacity(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
-                        </div>
-                      </>
-                    ) : (
-                      <div className="sm:col-span-8"><RentalRatesEditor offering={newRates} onChange={(patch) => setNewRates((r) => ({ ...r, ...patch }))} /></div>
-                    )}
-                    <div className="sm:col-span-4 flex items-end">
-                      <button type="submit" className="w-full py-2.5 px-4 rounded-xl bg-[#FEC008] text-[#3D3D40] font-semibold text-xs cursor-pointer">
-                        + Add to Draft
-                      </button>
-                    </div>
-                  </div>
-
-                  {newTemplateType === 'fixed_slot_activity' && <TimesEditor times={newTimes} onChange={setNewTimes} />}
-                  <div>
-                    <label htmlFor="new-place" className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">{newTemplateType === 'duration_rental' ? 'Pickup address' : 'Meeting point'}</label>
-                    <input id="new-place" required value={newPlace} onChange={(e) => setNewPlace(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs" />
-                  </div>
-
-                  <MultiFeeEditor fees={newFees} onChangeFees={setNewFees} />
-                </form>
-                )}
-
-                <div className="divide-y divide-[#ECECEC] border-y border-[#ECECEC]">
-                  {config.offerings.map((item, idx) => (
-                    <div key={item.id}>
-                      <button type="button" aria-expanded={openOffering === item.id} onClick={() => setOpenOffering(openOffering === item.id ? null : item.id)} className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer">
-                        <span className="min-w-0">
-                          <span className="block font-display font-semibold text-sm text-[#3D3D40] truncate">{item.titleEn}</span>
-                          <span className="block text-[11px] text-[#636368]">{OFFERING_TYPE_LABELS[item.type] || item.type}{statusOf(item) !== 'bookable' && ` • ${STATUS_LABELS[statusOf(item)]}`}</span>
-                        </span>
-                        <span className="flex items-center gap-3 shrink-0 text-xs tabular-nums">
-                          {item.type === 'duration_rental' ? rentalHeadline(item) : `$${item.pricePerGuest}`}
-                          <span aria-hidden="true" className="text-[#636368]">{openOffering === item.id ? '−' : '+'}</span>
-                        </span>
-                      </button>
-                      {openOffering === item.id && (
-                    <div className="pb-5 space-y-3.5">
-                      <div className="space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
-                            {[['titleEn', 'Title (EN)'], ['titleEs', 'Título (ES)']].map(([k, name]) => (
-                              <label key={k} className="block text-[11px] font-medium uppercase tracking-wide text-[#636368]">
-                                {name}
-                                <input value={item[k] || ''} onChange={(e) => updateOffering(idx, { [k]: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs text-[#3D3D40] normal-case tracking-normal" />
-                              </label>
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {config.offerings.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteOffering(item.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FDEDEB] text-[#D9251C] border border-[#F5C2BE] text-[11px] font-medium transition-colors cursor-pointer"
-                                aria-label={`Delete ${item.titleEn}`}
-                              >
-                                <IconTrash />
-                                <span>Delete</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Description (EN)</label>
-                          <textarea
-                            rows={2}
-                            value={item.highlightEn || ''}
-                            onChange={(e) => {
-                              const updated = [...config.offerings];
-                              updated[idx] = { ...item, highlightEn: e.target.value };
-                              setConfig({ ...config, offerings: updated });
-                            }}
-                            className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs text-[#3D3D40]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Descripción (ES)</label>
-                          <textarea
-                            rows={2}
-                            value={item.highlightEs || ''}
-                            onChange={(e) => {
-                              const updated = [...config.offerings];
-                              updated[idx] = { ...item, highlightEs: e.target.value };
-                              setConfig({ ...config, offerings: updated });
-                            }}
-                            className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs text-[#3D3D40]"
-                          />
-                        </div>
-
-                        {item.type !== 'duration_rental' ? (
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <div>
-                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Price / Guest ($)</label>
-                              <input
-                                type="number"
-                                step="0.5"
-                                min="0"
-                                value={item.pricePerGuest}
-                                onChange={(e) => {
-                                  const updated = [...config.offerings];
-                                  updated[idx] = { ...item, pricePerGuest: Math.max(0, Number(e.target.value)) };
-                                  setConfig({ ...config, offerings: updated });
-                                }}
-                                className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">
-                                {item.type === 'open_day_pass' ? 'Daily Cap' : 'Spots / Slot'}
-                              </label>
-                              <input
-                                type="number"
-                                min="1"
-                                value={item.maxCapacityPerSlot}
-                                onChange={(e) => {
-                                  const updated = [...config.offerings];
-                                  updated[idx] = { ...item, maxCapacityPerSlot: Math.max(1, Number(e.target.value)) };
-                                  setConfig({ ...config, offerings: updated });
-                                }}
-                                className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums"
-                              />
-                            </div>
-                          </div>
-                        ) : (
-                          <RentalRatesEditor offering={item} onChange={(patch) => updateOffering(idx, patch)} />
-                        )}
+                <OfferingsBoard
+                  offerings={config.offerings}
+                  live={liveOfferings}
+                  open={openOffering}
+                  onOpen={setOpenOffering}
+                  lang={lang}
+                  isAdmin={isAdmin}
+                  canRun={canRun}
+                  operators={portal.operators}
+                  locations={portal.locations}
+                  typeLabels={OFFERING_TYPE_LABELS}
+                  onChange={updateOffering}
+                  onDelete={handleDeleteOffering}
+                  onUpload={canRun ? async (image) => (await runPortalAction('photo', 'uploadOfferingImage', { image }))?.url || '' : null}
+                  Fees={MultiFeeEditor}
+                  banner={templateAddedBanner}
+                  draft={{ changes: draftChanges, note: draftNote, onNote: setDraftNote, busy: portalBusy, onDiscard: handleDiscardDraft, onPublish: handlePublishDraft, onSubmit: handleSubmitDraft }}
+                  newForm={
+                    <form onSubmit={handleCreateOfferingFromTemplate} className="space-y-4">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {TEMPLATE_PRESETS.map((preset) => {
+                          const active = newTemplateType === preset.type;
+                          return (
+                            <button
+                              key={preset.type}
+                              type="button"
+                              onClick={() => setNewTemplateType(preset.type)}
+                              className={`p-3 rounded-xl border text-left cursor-pointer ${
+                                active ? 'border-[#FEC008] bg-[#FEC008] text-[#3D3D40]' : 'border-[#D9D9DB] bg-white text-[#3D3D40]'
+                              }`}
+                            >
+                              <div className="text-xs font-semibold">{preset.label}</div>
+                              <div className={`text-[10px] mt-0.5 ${active ? 'text-[#3D3D40]/75' : 'text-[#636368]'}`}>{preset.examples}</div>
+                            </button>
+                          );
+                        })}
                       </div>
 
-                      <PlaceSettings offering={item} onChange={(patch) => updateOffering(idx, patch)} />
-                      {isAdmin && <ServiceSettings offering={item} operators={portal.operators} locations={portal.locations} onChange={(patch) => updateOffering(idx, patch)} />}
-                      <ListingSettings offering={item} lang={lang} onChange={(patch) => updateOffering(idx, patch)} onUpload={canRun ? async (image) => (await runPortalAction('photo', 'uploadOfferingImage', { image }))?.url || '' : null} />
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                        <div className="sm:col-span-6">
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Offering Title (EN) *</label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g., Guided Jet Ski Bay Tour or Museum Pass"
+                            value={newTitleEn}
+                            onChange={(e) => setNewTitleEn(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium"
+                          />
+                        </div>
+                        <div className="sm:col-span-6">
+                          <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Description / Highlight</label>
+                          <input
+                            type="text"
+                            placeholder="What is included"
+                            value={newHighlightEn}
+                            onChange={(e) => setNewHighlightEn(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs"
+                          />
+                        </div>
+                        {newTemplateType !== 'duration_rental' ? (
+                          <>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Price / Guest ($)</label>
+                              <input type="number" step="0.5" min="0" value={newBasePrice} onChange={(e) => setNewBasePrice(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">Capacity / Cap</label>
+                              <input type="number" min="1" value={newCapacity} onChange={(e) => setNewCapacity(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs font-medium tabular-nums" />
+                            </div>
+                          </>
+                        ) : (
+                          <div className="sm:col-span-8"><RentalRatesEditor offering={newRates} onChange={(patch) => setNewRates((r) => ({ ...r, ...patch }))} /></div>
+                        )}
+                        <div className="sm:col-span-4 flex items-end">
+                          <button type="submit" className="w-full py-2.5 px-4 rounded-xl bg-[#FEC008] text-[#3D3D40] font-semibold text-xs cursor-pointer">
+                            + Add to Draft
+                          </button>
+                        </div>
+                      </div>
 
-                      <MultiFeeEditor
-                        fees={item.fees || []}
-                        onChangeFees={(nextFees) => {
-                          const updated = [...config.offerings];
-                          updated[idx] = { ...item, fees: nextFees };
-                          setConfig({ ...config, offerings: updated });
-                        }}
-                      />
-                    </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                      {newTemplateType === 'fixed_slot_activity' && <TimesEditor times={newTimes} onChange={setNewTimes} />}
+                      <div>
+                        <label htmlFor="new-place" className="block text-[11px] font-medium uppercase tracking-wide text-[#636368] mb-1">{newTemplateType === 'duration_rental' ? 'Pickup address' : 'Meeting point'}</label>
+                        <input id="new-place" required value={newPlace} onChange={(e) => setNewPlace(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#D9D9DB] bg-white text-xs" />
+                      </div>
+
+                      <MultiFeeEditor fees={newFees} onChangeFees={setNewFees} />
+                    </form>
+                  }
+                />
               </div>
             )}
 
