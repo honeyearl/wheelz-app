@@ -2436,7 +2436,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   // The tiles count what is on screen: the list as filtered, or the day or week picked
   const week = weekStart(day);
   const scope = view === 'list' || q ? listed : view === 'week' ? bookingsBetween(bookings, week, addDays(week, 6)) : bookingsBetween(bookings, day, day);
-  const open = scope.filter((b) => !['canceled', 'refunded'].includes(b.paymentStatus));
+  const open = scope.filter((b) => !['canceled', 'refunded'].includes(b.paymentStatus) && !b.isTest); // test bookings owe no cash and no waivers
   const qty = (b) => Number(b.quantity || 0);
   const signedOf = (b) => Math.min((b.waivers || []).length, qty(b));
   const owing = { cash: open.filter((b) => b.paymentStatus === 'cash_due'), waivers: open.filter((b) => signedOf(b) < qty(b)) };
