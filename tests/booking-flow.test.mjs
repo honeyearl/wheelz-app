@@ -215,7 +215,7 @@ test('the report counts the money of both', async () => {
   const report = await act('report', { from: day(0), to: day(0) });
   assert.equal(report.status, 200, report.error);
   const row = (id) => report.rows.find((x) => x.id === id);
-  assert.deepEqual([row(session.bookingId).experience, row(session.bookingId).method, row(session.bookingId).total, row(session.bookingId).guests, row(session.bookingId).operator], ['Dummy Art Session', 'card', 66.9, 2, 'Wheelz']);
+  assert.deepEqual([row(session.bookingId).experience, row(session.bookingId).method, row(session.bookingId).total, row(session.bookingId).guests, row(session.bookingId).operator], ['Dummy Art Session', 'card', 66.9, 2, 'Descubre']);
   assert.deepEqual([row(rental.bookingId).experience, row(rental.bookingId).method, row(rental.bookingId).total, row(rental.bookingId).operator], ['Dummy Kayak Rental', 'cash', 169.2, 'kayaks']);
   assert.equal(report.days.length, 1);
   assert.deepEqual([report.days[0].bookings, report.days[0].guests, report.days[0].received], [2, 4, 236.1]);

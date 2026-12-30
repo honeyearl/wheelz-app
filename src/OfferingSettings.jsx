@@ -141,7 +141,7 @@ export function ServiceSettings({ offering: o, operators, locations, onChange, p
       {inTab('basics') && <div>
         <label className={label} htmlFor={`op-${o.id}`}>Operated by</label>
         <select id={`op-${o.id}`} className={select} value={o.operatorCode || ''} onChange={(e) => pickOperator(e.target.value)}>
-          <option value="">Wheelz</option>
+          <option value="">Descubre</option>
           {operators.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}
         </select>
       </div>}

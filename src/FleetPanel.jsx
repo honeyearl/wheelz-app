@@ -22,7 +22,7 @@ function ScooterForm({ initial, operators, locations, busy, onSave, onCancel }) 
         {operators.length > 0 && (
           <Field label="Who has it">
             <select className={inputCls} {...bind('operatorCode')}>
-              <option value="">Wheelz</option>
+              <option value="">Descubre</option>
               {operators.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
             </select>
           </Field>
@@ -87,7 +87,7 @@ async function downloadFleet(fleet, names) {
   const head = (cells) => ({ cells, s: S.header, height: 30 });
   const scooterRow = (s, i) => ({
     cells: [
-      s.id, s.model, s.color || '', s.rearSeat ? 'Yes' : 'No', s.location || '', names[s.operatorCode] || 'Wheelz', STATUS[s.status][1], s.plate || '', s.nextServiceOn || '',
+      s.id, s.model, s.color || '', s.rearSeat ? 'Yes' : 'No', s.location || '', names[s.operatorCode] || 'Descubre', STATUS[s.status][1], s.plate || '', s.nextServiceOn || '',
       { f: `COUNTIFS(Maintenance!$A$2:$A$${last},A${i + 2})`, v: s.log.length },
       { f: `SUMIFS(Maintenance!$E$2:$E$${last},Maintenance!$A$2:$A$${last},A${i + 2})`, v: spent(s), s: S.usd },
       s.notes || ''
@@ -167,7 +167,7 @@ export default function FleetPanel({ fleet, operators, locations, isAdmin, canEd
         const overdue = s.nextServiceOn && s.nextServiceOn <= today && s.status !== 'retired';
         const details = [
           s.location,
-          isAdmin && `with ${names[s.operatorCode] || 'Wheelz'}`,
+          isAdmin && `with ${names[s.operatorCode] || 'Descubre'}`,
           !overdue && s.nextServiceOn && `next service ${s.nextServiceOn}`,
           spent(s) > 0 && `$${spent(s).toFixed(2)} spent`,
           s.notes

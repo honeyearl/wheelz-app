@@ -118,7 +118,7 @@ export async function runReport(user, body) {
       partner: user.operatorCode ? '' : b.partner_code || '',
       promo: b.promo_code || '',
       source: b.source || '',
-      operator: user.operatorCode ? user.operatorName : (b.operator_codes || []).join(', ') || 'Wheelz',
+      operator: user.operatorCode ? user.operatorName : (b.operator_codes || []).join(', ') || 'Descubre',
       transfer: b.transfer_from ? [b.transfer_from, b.transfer_ref].filter(Boolean).join(' ') : '',
       transferFrom: b.transfer_from || '',
       paidElsewhere: Number(b.transfer_paid || 0),

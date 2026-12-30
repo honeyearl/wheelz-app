@@ -344,7 +344,7 @@ export function describeCatalogChanges(before = [], after = []) {
     if (o.type === 'fixed_slot_activity' && timesFor(old).join() !== timesFor(o).join()) lines.push(`${o.titleEn}: departures ${timesFor(old).join(', ')} → ${timesFor(o).join(', ')}`);
     if ((old.pickups || []).join() !== (o.pickups || []).join()) lines.push(`${o.titleEn}: pickup at ${(o.pickups || []).join(', ') || scootersFrom(o) || 'none'}`);
     else if (scootersFrom(old) !== scootersFrom(o)) lines.push(`${o.titleEn}: scooters from ${scootersFrom(old) || 'none'} → ${scootersFrom(o) || 'none'}`);
-    if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Wheelz'} → ${o.operatorCode || 'Wheelz'}`);
+    if ((old.operatorCode || '') !== (o.operatorCode || '')) lines.push(`${o.titleEn}: operator ${old.operatorCode || 'Descubre'} → ${o.operatorCode || 'Descubre'}`);
     if ((old.mode || 'own') !== (o.mode || 'own')) lines.push(`${o.titleEn}: ${OFFERING_MODES[old.mode || 'own']} → ${OFFERING_MODES[o.mode || 'own']}`);
     if ((old.rideNow || 0) !== (o.rideNow || 0)) lines.push(`${o.titleEn}: Ride now ${o.rideNow ? `${o.rideNow}h` : 'off'}`);
     if (statusOf(old) !== statusOf(o)) lines.push(`${o.titleEn}: status ${statusOf(old)} → ${statusOf(o)}`);

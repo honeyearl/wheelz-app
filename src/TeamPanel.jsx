@@ -85,7 +85,7 @@ export default function TeamPanel({ team, operators, scope, busy, onSave, onRemo
 
   return (
     <div className="space-y-4">
-      <Group title="Wheelz" roles={['admin', 'operator', 'staff']} members={members.filter((m) => !m.operatorCode)} extra={team?.vercel?.staff} locked={team?.vercel?.alerts} busy={busy} onSave={onSave} onRemove={onRemove} />
+      <Group title="Descubre" roles={['admin', 'operator', 'staff']} members={members.filter((m) => !m.operatorCode)} extra={team?.vercel?.staff} locked={team?.vercel?.alerts} busy={busy} onSave={onSave} onRemove={onRemove} />
       {operators.map((o) => (
         <Group key={o.code} title={o.name} paused={!o.active} roles={['operator', 'staff']} members={members.filter((m) => m.operatorCode === o.code)} busy={busy} onSave={(m) => onSave({ ...m, operatorCode: o.code })} onRemove={onRemove}>
           <span className="flex flex-wrap items-center gap-3">
