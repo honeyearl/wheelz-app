@@ -2440,13 +2440,14 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
   const qty = (b) => Number(b.quantity || 0);
   const signedOf = (b) => Math.min((b.waivers || []).length, qty(b));
   const owing = { cash: open.filter((b) => b.paymentStatus === 'cash_due'), waivers: open.filter((b) => signedOf(b) < qty(b)) };
-  const guests = scope.reduce((s, b) => s + qty(b), 0);
+  const real = scope.filter((b) => !b.isTest); // test bookings stay on the list and out of every tile
+  const guests = real.reduce((s, b) => s + qty(b), 0);
   const riders = open.reduce((s, b) => s + qty(b), 0);
   const unsigned = riders - open.reduce((s, b) => s + signedOf(b), 0);
   const focus = issue?.at === at && !q && owing[issue.key].length > 0 ? issue.key : null;
-  const collected = scope.filter((b) => !b.isTest).reduce((s, b) => { const c = collectedOf(b); return { card: s.card + c.card, cash: s.cash + c.cash }; }, { card: 0, cash: 0 }); // test bookings are not money collected
+  const collected = real.reduce((s, b) => { const c = collectedOf(b); return { card: s.card + c.card, cash: s.cash + c.cash }; }, { card: 0, cash: 0 });
   const tiles = [
-    { label: 'Bookings', value: scope.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
+    { label: 'Bookings', value: real.length, sub: `${guests} ${guests === 1 ? 'guest' : 'guests'}` },
     { label: 'Collected', value: money(collected.card + collected.cash), sub: `Card ${money(collected.card)} • Cash ${money(collected.cash)}` },
     { key: 'cash', label: 'Cash due', value: money(owing.cash.reduce((s, b) => s + Number(b.totalAmount || 0), 0)), sub: `${owing.cash.length} ${owing.cash.length === 1 ? 'booking' : 'bookings'} to collect` },
     { key: 'waivers', label: 'Waivers signed', value: `${riders - unsigned} / ${riders}`, sub: `${unsigned} ${unsigned === 1 ? 'rider' : 'riders'} still to sign` }
