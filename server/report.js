@@ -12,13 +12,13 @@ const PAGE = 1000; // the database hands back at most this many rows per request
 const r2 = (n) => Math.round(n * 100) / 100;
 const isMissingColumn = (e) => e?.code === '42703' || e?.code === 'PGRST204' || /column .* does not exist|could not find the .* column/i.test(e?.message || '');
 
-/** All rows of a query, page by page. */
+/** All rows of a query, page by page. Test bookings are left out. */
 async function every(build) {
   const rows = [];
   for (let at = 0; at < 50 * PAGE; at += PAGE) {
     const { data, error } = await build().order('id', { ascending: true }).range(at, at + PAGE - 1);
     if (error) throw error;
-    rows.push(...data);
+    rows.push(...data.filter((b) => !b.is_test));
     if (data.length < PAGE) break;
   }
   return rows;
@@ -55,7 +55,7 @@ export async function runReport(user, body) {
       console.warn('Late charges paid in cash on a later day were not looked up:', e.message);
       return [];
     }),
-    every(() => mine(supabase.from('bookings').select('id, total_amount')).eq('payment_status', 'cash_due').gte('created_at', dayStart(from)).lte('created_at', dayEnd(to))),
+    every(() => mine(supabase.from('bookings').select('*')).eq('payment_status', 'cash_due').gte('created_at', dayStart(from)).lte('created_at', dayEnd(to))),
     every(() => mine(supabase.from('bookings').select('*')).not('paid_at', 'is', null).lte('paid_at', dayEnd(asOf)).or(`booking_date.gt.${asOf},dropoff_date.gt.${asOf},leg2_date.gt.${asOf}`))
   ]);
   const all = [...new Map([...paid, ...settled, ...(refunded || []), ...late, ...lateCash].map((b) => [b.id, b])).values()];

@@ -35,6 +35,6 @@ export const bookingEndDate = (b) => b.dropoff_date || b.leg2_date || b.booking_
 
 export const todayInPR = (at = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Puerto_Rico' }).format(at);
 
-/** Paid, not yet paid out, and the tour is over. */
+/** Paid, not yet paid out, and the tour is over. Test bookings earn nothing. */
 export const isPayable = (b, today = todayInPR()) =>
-  b.payment_status === 'paid' && !b.payout_id && Number(b.commission_amount) > 0 && bookingEndDate(b) < today;
+  !b.is_test && b.payment_status === 'paid' && !b.payout_id && Number(b.commission_amount) > 0 && bookingEndDate(b) < today;
