@@ -2734,6 +2734,7 @@ export default function WheelzApp() {
   }, [linked, pageSlug, plan, storeOfferings]);
 
   const [operatorScope, setOperatorScope] = useState(null); // the operator company's name, or null for the Descubre (platform) team
+  const [operatorLogo, setOperatorLogo] = useState(null); // that company's logo, shown next to Descubre's
   const [closedBookings, setClosedBookings] = useState([]);
   const [portal, setPortal] = useState(EMPTY_PORTAL);
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -3095,6 +3096,7 @@ export default function WheelzApp() {
       setBookings(data.bookings);
       setClosedBookings(data.closedBookings || []);
       setOperatorScope(data.operatorCode ? data.operatorName : null);
+      setOperatorLogo(data.operatorCode ? data.operatorLogo || null : null);
       setRides(data.rides || []);
       setPortal({ ...EMPTY_PORTAL, ...Object.fromEntries(Object.keys(EMPTY_PORTAL).filter((k) => data[k] != null).map((k) => [k, data[k]])) });
       setChangeRequests(data.requests);
@@ -3144,6 +3146,7 @@ export default function WheelzApp() {
     setClosedBookings([]);
     setPortal(EMPTY_PORTAL);
     setOperatorScope(null);
+    setOperatorLogo(null);
     setLiveOfferings(null);
     setRole(null);
     setChangeRequests([]);
@@ -3170,8 +3173,14 @@ export default function WheelzApp() {
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
       <header className="bg-[#FEC008] sticky top-0 z-30">
         <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between`}>
-          <button type="button" onClick={() => setOperatorMode(false)} className="flex items-center gap-3 text-left cursor-pointer">
-            {operatorMode ? <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className="h-10 w-auto" /> : <img src="/wheelz-logo.svg" alt="wheelz" className="h-9 w-auto" />}
+          <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer`}>
+            {operatorMode ? <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} /> : <img src="/wheelz-logo.svg" alt="wheelz" className="h-9 w-auto" />}
+            {operatorMode && operatorScope && (
+              <>
+                <span aria-hidden="true" className="text-lg font-light text-[#3D3D40]/60">×</span>
+                {operatorLogo ? <img src={operatorLogo} alt={operatorScope} className="h-5 sm:h-8 w-auto max-w-[5rem] sm:max-w-[7.5rem] object-contain" /> : <span className="font-display text-base sm:text-lg font-semibold text-[#3D3D40] leading-none truncate max-w-[6rem] sm:max-w-[12rem]">{operatorScope}</span>}
+              </>
+            )}
             <div className={operatorMode ? 'hidden' : 'hidden sm:block'}>
               <span className="text-[12px] font-medium text-[#3D3D40] block leading-none">by descubre cataño</span>
               <span className="text-[11px] text-[#3D3D40]/75 block mt-0.5">{t.locationSub}</span>
@@ -3259,7 +3268,7 @@ export default function WheelzApp() {
           <div className={`space-y-6 ${panelOpen ? 'beside-panel' : ''}`}>
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div>
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#636368]">descubre back-office</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#636368]">{operatorScope ? `${operatorScope} back-office` : 'descubre back-office'}{operatorScope && <span className="font-medium normal-case tracking-normal"> · powered by Descubre</span>}</span>
                 <h2 className="font-display text-2xl sm:text-[26px] font-semibold text-[#3D3D40] mt-0.5">Operator Portal</h2>
                 <div className="text-xs text-[#636368] mt-1 flex flex-wrap items-center gap-2">
                   <span>{operatorSession.user?.email}</span>
@@ -3558,6 +3567,7 @@ export default function WheelzApp() {
                 onSave={(member) => savePortal('saveMember', { member }, `${member.email} saved.`)}
                 onRemove={(email) => savePortal('removeMember', { email }, `${email} removed.`)}
                 onSaveOperator={(operator) => savePortal('saveOperator', { operator }, `${operator.name} saved.`)}
+                onUploadLogo={isAdmin ? async (image) => (await runPortalAction('photo', 'uploadOfferingImage', { image }))?.url || '' : null}
               />
             )}
             {operatorTab === 'team' && isAdmin && (
@@ -3582,7 +3592,7 @@ export default function WheelzApp() {
 
       <footer className="border-t border-[#ECECEC] bg-[#F6F6F6] py-6 mt-10">
         <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636368]`}>
-          <div>© {new Date().getFullYear()} {operatorMode ? 'descubre cataño' : `wheelz by descubre cataño • ${t.locationSub}`}</div>
+          <div>© {new Date().getFullYear()} {operatorMode ? (operatorScope ? `${operatorScope} • powered by descubre cataño` : 'descubre cataño') : `wheelz by descubre cataño • ${t.locationSub}`}</div>
           <button
             type="button"
             onClick={() => setOperatorMode((prev) => !prev)}

@@ -26,7 +26,7 @@ export const isMissingTable = (error) => ['42P01', 'PGRST205', '42703', 'PGRST20
 /** Admins and operators run things; staff help. */
 export const runs = (user) => user.role !== 'staff';
 
-/** { email, role: 'admin' | 'operator' | 'staff', operatorCode, operatorName } or null. operatorCode null = Descubre (the platform), sees everything. */
+/** { email, role: 'admin' | 'operator' | 'staff', operatorCode, operatorName, operatorLogo } or null. operatorCode null = Descubre (the platform), sees everything. */
 export async function accessFor(rawEmail) {
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!email) return null;
@@ -38,10 +38,10 @@ export async function accessFor(rawEmail) {
   if (member && !member.operator_code) return wheelz(['admin', 'operator'].includes(member.role) ? member.role : 'staff');
 
   // An operator's people: from the Team tab, or the operator's old email list until the database is updated
-  const query = supabase.from('operators').select('code, name, active');
+  const query = supabase.from('operators').select('*'); // every column, so a database without logo_url still signs people in
   const { data: op, error: opError } = await (member ? query.eq('code', member.operator_code) : query.contains('emails', [email])).limit(1).maybeSingle();
   if (opError && !isMissingTable(opError)) throw new Error(`Operator lookup failed: ${opError.message}`);
-  if (op) return op.active ? { email, role: member?.role || 'operator', operatorCode: op.code, operatorName: op.name } : null;
+  if (op) return op.active ? { email, role: member?.role || 'operator', operatorCode: op.code, operatorName: op.name, operatorLogo: op.logo_url || null } : null;
   if (member) return null;
   return list('OPERATOR_ALLOWED_EMAILS').includes(email) ? wheelz('staff') : null;
 }
