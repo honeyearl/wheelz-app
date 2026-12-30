@@ -164,13 +164,13 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, operator
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[
-              ['By experience', s.byExperience],
+              ['By experience', s.byExperience, 'Net revenue'],
               ['By payment method', s.byMethod],
-              ['By channel', s.byChannel],
-              [s.monthly ? 'By month' : 'By day', s.byPeriod]
-            ].map(([title, groups]) => (
+              ['By channel', s.byChannel, 'Net revenue'],
+              [s.monthly ? 'By month' : 'By day', s.byPeriod, 'Net revenue']
+            ].map(([title, groups, measure]) => (
               <div key={title} className={card}>
-                <div className={heading}>{title}</div>
+                <div className={`${heading} flex justify-between gap-2`}><span>{title}</span><span>{measure}</span></div>
                 {groups.length === 0 && <div className="text-xs text-[#636368]">Nothing in this period.</div>}
                 <div className="max-h-72 overflow-y-auto">
                   {groups.map((g) => (
