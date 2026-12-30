@@ -5,21 +5,29 @@ No code, no deploy. Everything below happens in the back office of the booking a
 ## Steps
 
 1. Open https://book.descubrecatano.com, scroll to the bottom, click **Operator Portal**, enter your email, click **Email me a sign-in link**, then open the link in that email.
-2. Click the **Offerings** tab, then **+ New offering**.
+2. Click the **Offerings** tab, then **+ New**. A panel opens on the right (full screen on a phone).
 3. Pick the kind. It cannot be changed later.
    - **Fixed-Slot Activity**: a session with set start times (tour, class, timed entry).
    - **Duration Rental**: a rental priced by the hour, by package or by the day.
    - **Open Day Pass**: one price per guest for a date, with no start time.
    - Leave **Multi-Leg Bundle** alone. It is wired to the two existing scooter tours.
-4. Fill in the title, the short description, the price with the places per start time (rentals: the rates), the start times, the meeting point. Click **+ Add to Draft**. The offering opens with **Status** on **Draft**.
-5. Fill in the rest of the form (see the table below). Replace the Spanish title plus description, which start as copies of the English.
-6. Check the two previews at the bottom of the form: **Homepage card**, **Booking page**. A greyed-out preview means the public cannot see that surface in the current status.
-7. Pick the **Status** (see the second table).
-8. In the red **Unpublished changes** box, read the list, then click **Publish live**. Staff see **Send for approval** instead; an admin or operator approves it in the **Requests** tab.
+4. Fill in the title, the short description, the price with the places per start time (rentals: the rates), the start times, the meeting point. Click **+ Add to Draft**. The offering opens in the panel on the **Basics** tab with **Status** on **Draft**.
+5. Go through the five tabs: **Basics**, **Price**, **Schedule**, **Homepage**, **Rules** (see the table below). Fields with two languages show one at a time; click **es** above a field to replace the Spanish text, which starts as a copy of the English. A red dot on a tab, a red outline on a field, both mean an edit that is not published yet.
+6. Check the preview: **Homepage** shows the card in its place among the homepage cards ("Card 2 of 8"), **Booking page** shows the top of the offering's own page. On a wide screen it sits beside the form; otherwise it is at the bottom of the **Homepage** tab. A greyed-out preview means the public cannot see that surface in the current status.
+7. On **Basics**, pick the **Status** (see the second table).
+8. At the bottom of the panel, click **N unpublished changes** to read the list, then click **Publish live**. Staff see **Send for approval** instead; an admin or operator approves it in the **Requests** tab. With the panel closed, the same list plus buttons sit in the **Unpublished changes** box above the offerings.
 
-To change an offering later: **Offerings** tab, click its row, edit, **Publish live**. To retire one: set **Status** to **Archived**, then **Publish live**.
+To change an offering later: **Offerings** tab, click its row, edit, **Publish live**. To retire one: set **Status** to **Archived**, then **Publish live**. Close the panel with **✕** or the Esc key; unpublished edits stay in the draft.
 
 ## The form
+
+| Tab | Fields |
+| --- | --- |
+| Basics | Status, Title, Short description, Long description, Meeting point, Map link, Duration, Partner name |
+| Price | Price with places per start time (rentals: the rates), Price is per, Units |
+| Schedule | Departure times, Days it runs, Closed dates, Back to your ship |
+| Homepage | Category, Sort order, Featured, Address, Photos |
+| Rules | Minimum age, Maximum weight, Restrictions, Waiver template |
 
 | Field | What it does |
 | --- | --- |
@@ -38,7 +46,7 @@ To change an offering later: **Offerings** tab, click its row, edit, **Publish l
 | Waiver template | A reference only. Every booking uses the current rider agreement. |
 | Back to your ship, minutes | Shows the cruise-guest line on the offering's page. Not enforced. |
 
-Admins also see **Operated by**, **Booking**, **Scooters from**, **Charge taxes**, **Jump seat add-on**, **Fees & Deposits**. An offering appears on a location page (for example the Cataño page) only when an admin picks that location under **Scooters from**; without it, guests find it at its own address or at `/all`.
+Admins also see **Operated by**, **Booking**, **Scooters from** (Basics), **Charge taxes**, **Jump seat add-on**, **Fees & Deposits** (Price), **Ride now** (Schedule). An offering appears on a location page (for example the Cataño page) only when an admin picks that location under **Scooters from**; without it, guests find it at its own address or at `/all`.
 
 ## Status
 

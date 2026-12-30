@@ -10,4 +10,5 @@ export { default as TeamPanel } from './TeamPanel.jsx';
 export { default as EmailsPanel } from './EmailsPanel.jsx';
 export { default as TransferModal } from './TransferModal.jsx';
 export { default as CancelBookingModal } from './CancelBookingModal.jsx';
-export { PlaceSettings, RentalRatesEditor, ServiceSettings, TimesEditor, ListingSettings } from './OfferingSettings.jsx';
+export { RentalRatesEditor, TimesEditor } from './OfferingSettings.jsx';
+export { default as OfferingsBoard } from './OfferingsBoard.jsx';

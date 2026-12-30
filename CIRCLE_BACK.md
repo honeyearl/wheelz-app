@@ -33,6 +33,16 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - **Multi-Leg Bundle** is wired to the two existing scooter tours. It is not a generic bundle.
 - **Changing an address breaks old links.** There is no redirect from a previous address.
 - **Homepage card preview** in the offering form is an approximation of the homepage card, not the homepage's own code.
+- **Offerings side panel (2026-12-30).** Differences from the approved mock-up:
+  - Four statuses (Draft, Waitlist, Bookable, Archived). The mock-up's "Paused" does not exist in the app; adding it would change booking behavior.
+  - The preview sits beside the form only on windows 1280px or wider. Below that it is at the bottom of the Homepage tab.
+  - On a desktop the whole portal column narrows while the panel is open, so the list stays visible beside it. On a phone the panel covers the screen.
+  - The mini homepage shows this offering's real card in its place; its neighbours are grey placeholders, at most four slots. The place ("Card 2 of 8") uses the homepage's rule: a category, status Bookable or Waitlist, ascending sort order.
+  - The red outline marks simple fields. Grouped editors (rental rates, start times, fees, admin service settings) show only the red dot on their tab.
+  - One EN/ES switch state is shared by every two-language field and the preview.
+  - The tab last used stays selected when another row is clicked. A new offering always opens on Basics.
+  - The list shows a status pill on every row; a price of 0 shows as a dash.
+  - No setting or stored data changed: the panel edits the same draft, with the same publish, discard and approval calls as the old form.
 - **Public catalog on a database failure** answers 503 with no cached copy; the homepage must fall back to its bundled snapshot.
 - **Operator screens still in the public bundle:** the parts inside `src/App.jsx`, plus `Manifests.jsx` and the waiver review window. The separately loaded parts cut the main file from 731 kB to 448 kB (gzip 204 kB to 134 kB), both measured from builds with the same stand-in settings.
 - **Analytics.** Custom events (`booking_start`, `booking_completed`) need Vercel Pro; on Hobby only page views are recorded. A booking finished after a bank verification redirect is not counted by the browser event. A page view loses `?src=` when the app strips a waiver or resume link from the address.
