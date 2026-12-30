@@ -85,6 +85,7 @@ const mapBooking = (b, waivers, user, returnInfo = null, offerings = []) => ({
   bookedDevice: b.booked_device || null,
   bookedLocation: b.booked_location || null,
   canceledBy: b.canceled_by || null,
+  isTest: Boolean(b.is_test),
   amountRefunded: Number(b.amount_refunded || 0),
   guestName: b.guest_name,
   guestEmail: b.guest_email,
@@ -339,7 +340,16 @@ Object.assign(ACTIONS, {
   },
 
   // Money that moved within [from, to] (PR dates), for the Reports tab
-  report: (user, body) => runReport(user, body)
+  report: (user, body) => runReport(user, body),
+
+  // Admin: a test booking stays on the list and is left out of reports, the Collected tile, partner commissions and operator shares
+  async markTest(user, body) {
+    if (user.role !== 'admin') return { status: 403, error: 'Only admins can mark test bookings.' };
+    const { data: b, error } = await supabase.from('bookings').update({ is_test: body.test === true }).eq('id', String(body.bookingId || '')).select('id, is_test').maybeSingle();
+    if (error) throw error;
+    if (!b) return { status: 404, error: 'Booking not found.' };
+    return { booking: { id: b.id, isTest: Boolean(b.is_test) }, ...(await loadCodes()) };
+  }
 });
 
 // Cancellations, scooters, returns, locations, team, codes, operators, payment check

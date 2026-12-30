@@ -453,4 +453,8 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('offerings', 'offerings', true, 3145728, array['image/png', 'image/jpeg', 'image/webp'])
 on conflict (id) do update set public = true;
 
+-- Test bookings (marked by an admin in the portal): they stay on the list and are left out of reports,
+-- the Collected tile, partner commissions and operator shares
+alter table public.bookings add column if not exists is_test boolean not null default false;
+
 notify pgrst, 'reload schema';

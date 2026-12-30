@@ -105,7 +105,7 @@ export async function loadCodes() {
     supabase.from('partners').select('*').limit(500),
     supabase
       .from('bookings')
-      .select('id, source, promo_code, partner_code, base_subtotal, commission_amount, payment_status, payout_id, booking_date, leg2_date, dropoff_date')
+      .select('id, source, promo_code, partner_code, base_subtotal, commission_amount, payment_status, payout_id, booking_date, leg2_date, dropoff_date, is_test')
       .in('payment_status', ['paid', 'cash_due', 'refunded'])
       .or('source.not.is.null,promo_code.not.is.null,partner_code.not.is.null')
       .order('booking_date', { ascending: false })
@@ -114,6 +114,7 @@ export async function loadCodes() {
     supabase.from('qr_scans').select('code').limit(20000)
   ]);
   for (const r of [qr, promos, partners, bookings, payouts, scans]) if (r.error) throw r.error;
+  const counted = bookings.data.filter((b) => !b.is_test); // test bookings bring nothing in and earn no commission
 
   const today = todayInPR();
   const keys = [...new Set([...qr.data.map((q) => q.code.toUpperCase()), ...promos.data.map((p) => p.code), ...partners.data.map((p) => p.code)])];
@@ -121,8 +122,8 @@ export async function loadCodes() {
     const q = qr.data.find((x) => x.code.toUpperCase() === code);
     const promo = promos.data.find((x) => x.code === code);
     const partner = partners.data.find((x) => x.code === code);
-    const live = bookings.data.filter((b) => b.payment_status !== 'refunded' && (b.source?.toUpperCase() === code || b.promo_code === code || b.partner_code === code));
-    const credited = bookings.data.filter((b) => b.partner_code === code);
+    const live = counted.filter((b) => b.payment_status !== 'refunded' && (b.source?.toUpperCase() === code || b.promo_code === code || b.partner_code === code));
+    const credited = counted.filter((b) => b.partner_code === code);
     const owed = credited.filter((b) => isPayable(b, today));
     const upcoming = credited.filter((b) => b.payment_status === 'paid' && !b.payout_id && bookingEndDate(b) >= today);
     return {
