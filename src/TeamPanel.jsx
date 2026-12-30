@@ -78,7 +78,36 @@ function Terms({ o, busy, onSave }) {
   );
 }
 
-export default function TeamPanel({ team, operators, scope, busy, onSave, onRemove, onSaveOperator }) {
+/** The operator's logo: shown next to Descubre's in their back office. PNG keeps a see-through background. */
+function Logo({ o, busy, onUpload, onSave }) {
+  const [problem, setProblem] = useState('');
+  const pick = async (file) => {
+    setProblem('');
+    if (!file) return;
+    const image = await new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result || ''));
+      reader.onerror = () => done('');
+      reader.readAsDataURL(file);
+    });
+    const url = image && (await onUpload(image));
+    if (url) onSave({ code: o.code, name: o.name, active: o.active, logo: url });
+    else if (!image) setProblem('That file could not be read.');
+  };
+  return (
+    <span className="flex items-center gap-2">
+      {o.logo && <span className="inline-flex px-2 py-1 rounded-lg bg-[#FEC008]"><img src={o.logo} alt={`${o.name} logo`} className="h-6 w-auto max-w-[6rem] object-contain" /></span>}
+      <label className={`${plainBtn} ${busy ? 'opacity-50' : ''}`}>
+        Logo
+        <input type="file" accept="image/png,image/webp,image/jpeg" aria-label={`${o.name} logo`} disabled={busy} className="sr-only" onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
+      </label>
+      {o.logo && <button type="button" disabled={busy} aria-label={`Remove ${o.name} logo`} onClick={() => onSave({ code: o.code, name: o.name, active: o.active, logo: '' })} className={plainBtn}>Remove</button>}
+      {problem && <span role="alert" className="text-xs text-[#D9251C]">{problem}</span>}
+    </span>
+  );
+}
+
+export default function TeamPanel({ team, operators, scope, busy, onSave, onRemove, onSaveOperator, onUploadLogo }) {
   const [name, setName] = useState('');
   const members = team?.members || [];
   if (scope) return <Group title={scope} roles={['staff']} members={members.filter((m) => m.role === 'staff')} busy={busy} onSave={onSave} onRemove={onRemove} />;
@@ -90,6 +119,7 @@ export default function TeamPanel({ team, operators, scope, busy, onSave, onRemo
         <Group key={o.code} title={o.name} paused={!o.active} roles={['operator', 'staff']} members={members.filter((m) => m.operatorCode === o.code)} busy={busy} onSave={(m) => onSave({ ...m, operatorCode: o.code })} onRemove={onRemove}>
           <span className="flex flex-wrap items-center gap-3">
             <Terms key={`${o.share}-${o.feesSplit}`} o={o} busy={busy} onSave={onSaveOperator} />
+            {onUploadLogo && <Logo o={o} busy={busy} onUpload={onUploadLogo} onSave={onSaveOperator} />}
             <button type="button" disabled={busy} onClick={() => onSaveOperator({ code: o.code, name: o.name, active: !o.active })} className={plainBtn}>{o.active ? 'Pause' : 'Restore'}</button>
           </span>
         </Group>
