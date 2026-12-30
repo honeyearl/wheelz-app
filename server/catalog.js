@@ -29,6 +29,16 @@ export async function getCatalog() {
   return { offerings, updatedAt: data.updated_at, updatedBy: data.updated_by };
 }
 
+/** Operators as customers may see them on the storefront: code, name, logo. An empty list when they cannot be read. */
+export async function publicOperators() {
+  const { data, error } = await supabase.from('operators').select('*');
+  if (error) {
+    console.error('Operator lookup failed, storefront shows no operator names:', error.message);
+    return [];
+  }
+  return (data || []).filter((o) => o.active !== false).map((o) => ({ code: o.code, name: o.name, logo: o.logo_url || '' }));
+}
+
 /** Operators decide on bookings of their own offerings. A combo shared with another company stays with the admins. */
 export async function owns(user, booking) {
   if (!user.operatorCode) return true;
