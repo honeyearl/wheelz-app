@@ -117,3 +117,15 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - The words "by descubre cataño" and the Wheelz address line left the header; both remain in the footer.
 - The marketplace home page and the back office keep their headers.
 - Checked as screenshots at 1300 and 390 wide in one browser. Not checked in Safari or Firefox.
+
+## Storefront redesign: marketplace and operator pages (2026-12-31)
+
+- The marketplace home page, each operator's page, plus an operator's locations page (/srpr) open on a full-screen photograph with the name set as large as the page allows, one sentence, one button. They close on the name again over a wave field drawn from that name.
+- The photographs are Descubre's own, loaded from descubrecatano.com/img. A page that sells in Old San Juan or Loíza gets the San Juan set; every other page gets the Cataño set. An operator's page leads with its own offering pictures.
+- Offerings read as a list (picture, name, description, details, button, price) in place of the card grid.
+- On /srpr the headline "Ride the bayfront & cobblestone streets on a Segway C80 e-moped." and the line above it no longer show; the operator's name is the headline. The sentence under it is unchanged.
+- The booking steps (experience, date, time, guests, checkout) were not restyled.
+- Operators have no tagline field, so an operator's page shows its name with the button only.
+- Single-offering pages, /all, /plan, checkout, resume links, the back office: unchanged (compared as screenshots at 1300 and 390 wide).
+- No video. Motion is a slow crossfade between photographs, the name rising on arrival, parts arriving on scroll, the wave field; all of it stops under the reduced-motion setting.
+- Checked in one browser (Brave) on a local build against a saved copy of the live catalog. Not checked in Safari or Firefox, on a real phone, or on production.

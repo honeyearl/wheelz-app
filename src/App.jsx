@@ -13,6 +13,8 @@ import { captureSource, savedSource } from './source.js';
 import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
+import { LandingHero, LandingClose } from './Landing.jsx';
+import { heroPictures, useReveal } from './landingKit.js';
 import Storefront from './Storefront.jsx';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
@@ -2752,6 +2754,10 @@ export default function WheelzApp() {
     [storeOperator, pageSlug, pagePlaces, linked, storeFront]
   );
 
+  // An operator's locations page (/srpr) opens like a storefront: the name over a picture, then the booking steps
+  const placesLanding = frontDoor && !resumeCart && !showStore && !linked && Boolean(pageSlug) && Boolean(pagePlaces);
+  const bookPart = useReveal([placesLanding, storeLoaded]);
+
   const [operatorScope, setOperatorScope] = useState(null); // the operator company's name, or null for the Descubre (platform) team
   const [operatorLogo, setOperatorLogo] = useState(null); // that company's logo, shown next to Descubre's
   const [closedBookings, setClosedBookings] = useState([]);
@@ -3188,10 +3194,12 @@ export default function WheelzApp() {
     ...(isAdmin ? [['codes', 'Codes']] : [])
   ];
 
+  const landing = !operatorMode && (showStore || placesLanding); // a storefront page: full width, edge to edge
+
   return (
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
-      <header className={`${!operatorMode && showStore && !storeOperator ? 'bg-white border-b border-[#ECECEC]' : 'bg-[#FEC008]'} sticky top-0 z-30`}>
-        <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between`}>
+      <header className={`${!operatorMode && showStore && !storeOperator ? 'bg-white' : 'bg-[#FEC008]'} sticky top-0 z-30`}>
+        <div className={`${operatorMode ? 'max-w-6xl mx-auto px-4 sm:px-6' : landing ? 'px-5 md:px-8' : 'max-w-4xl mx-auto px-4 sm:px-6'} h-16 flex items-center justify-between`}>
           {operatorMode || (showStore && !storeOperator) ? (
           <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer`}>
             <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorMode && operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} />
@@ -3253,14 +3261,16 @@ export default function WheelzApp() {
         </div>
       </header>
 
-      <main className={`flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
+      <main className={landing ? 'flex-1 w-full' : `flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
         {!operatorMode && showStore ? (
           <div className={storeLoaded ? '' : 'invisible'}>
             <Storefront cards={storeFront.cards} operators={storeFront.operators} operator={storeOperator} lang={lang} />
           </div>
         ) : !operatorMode ? (
-          <div className={`space-y-6 ${ownPage && !shown && !storeLoaded ? 'invisible' : ''}`}>
-            {linked ? <OfferingIntro offering={linked} lang={lang} /> : (
+          <>
+          {placesLanding && (!storeLoaded ? <div className="lp-hero" /> : brand ? <LandingHero name={brand.name} sentence={t.heroSubtitle} action={t.bookNow} target="#book" pictures={heroPictures(pagePlaces)} lang={lang} /> : null)}
+          <div id="book" ref={bookPart} className={`space-y-6 ${placesLanding ? 'max-w-4xl mx-auto px-5 sm:px-6 py-12 sm:py-20 scroll-mt-16' : ''} ${ownPage && !shown && !storeLoaded ? 'invisible' : ''}`}>
+            {linked ? <OfferingIntro offering={linked} lang={lang} /> : placesLanding && (brand || !storeLoaded) ? null : (
             <div className="max-w-2xl space-y-2">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#F96015]">
                 <IconCompass className="w-3.5 h-3.5" />
@@ -3273,6 +3283,7 @@ export default function WheelzApp() {
 
             {storeNotice && <div className="p-3 rounded-xl bg-[#FFF6D6] border border-[#FEC008] text-xs font-semibold">{storeNotice}</div>}
 
+            <div data-ui={placesLanding ? '' : undefined} data-reveal={placesLanding ? '' : undefined}>
             <WheelzBookingWidget
               key={resumeCart?.id || 'new'}
               resume={resumeCart}
@@ -3292,7 +3303,10 @@ export default function WheelzApp() {
               accentColor="#FEC008"
               lang={lang}
             />
+            </div>
           </div>
+          {placesLanding && storeLoaded && brand && <LandingClose name={brand.name} action={t.bookNow} target="#book" />}
+          </>
         ) : !operatorSession ? (
           <OperatorSignIn key={signInNotice || linkError} notice={signInNotice || linkError} available={signInAvailable} />
         ) : (
@@ -3621,8 +3635,8 @@ export default function WheelzApp() {
         )}
       </main>
 
-      <footer className="border-t border-[#ECECEC] bg-[#F6F6F6] py-6 mt-10">
-        <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636368]`}>
+      <footer className={landing ? 'bg-[#F6F6F6] py-6' : 'border-t border-[#ECECEC] bg-[#F6F6F6] py-6 mt-10'}>
+        <div className={`${operatorMode ? 'max-w-6xl mx-auto px-4 sm:px-6 text-xs' : landing ? 'px-5 md:px-8 text-sm' : 'max-w-4xl mx-auto px-4 sm:px-6 text-xs'} flex flex-col sm:flex-row items-center justify-between gap-3 text-[#636368]`}>
           <div>© {new Date().getFullYear()} {operatorMode ? (operatorScope ? `${operatorScope} • powered by descubre cataño` : 'descubre cataño') : showStore && !storeOperator ? 'descubre cataño' : brand && brand.code !== 'wheelz' ? `${brand.name} • bookings by descubre cataño` : `wheelz by descubre cataño • ${t.locationSub}`}</div>
           <button
             type="button"
