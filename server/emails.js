@@ -9,7 +9,7 @@ import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from
 import { feeLabel } from '../shared/pricing.js';
 import { locationNames, locationIds } from '../shared/capacity.js';
 import { getCatalog, getLocations } from './catalog.js';
-import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT } from './logo.js';
+import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT, DESCUBRE_PNG_BASE64, DESCUBRE_WIDTH, DESCUBRE_HEIGHT } from './logo.js';
 
 const escapeHtml = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -20,19 +20,25 @@ export const BRAND = { yellow: '#FEC008', charcoal: '#3D3D40', orange: '#F96015'
 export const button = (href, label, color = BRAND.charcoal, text = '#FFFFFF') =>
   `<a href="${escapeHtml(href)}" style="display:inline-block;background:${color};color:${text};padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">${escapeHtml(label)}</a>`;
 
-// Every email: yellow header with the wheelz logo, white card, small footer.
-// The logo is attached inline by send() whenever an email uses cid:wheelz-logo.
+// Every email: yellow header with the wheelz logo and the Descubre logo beside it, white card, small footer.
+// The logos are attached inline by send() whenever an email uses cid:wheelz-logo or cid:descubre-logo.
 export const wrap = (inner) => `<div style="background:${BRAND.light};padding:24px 12px;font-family:Poppins,Arial,Helvetica,sans-serif;color:${BRAND.charcoal}">
   <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid ${BRAND.line}">
     <div style="background:${BRAND.yellow};padding:18px 24px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>
+        <td align="left" valign="middle">
       <img src="cid:wheelz-logo" width="${Math.round(LOGO_WIDTH / 2)}" height="${Math.round(LOGO_HEIGHT / 2)}" alt="wheelz" style="display:block;border:0"/>
       <div style="font-size:12px;color:${BRAND.charcoal};margin-top:4px">by descubre cataño</div>
+        </td>
+        <td align="right" valign="middle"><img src="cid:descubre-logo" width="${Math.round(DESCUBRE_WIDTH / 2)}" height="${Math.round(DESCUBRE_HEIGHT / 2)}" alt="Descubre Cataño" style="display:block;border:0;margin-left:auto"/></td>
+      </tr></table>
     </div>
     <div style="padding:8px 24px 20px;font-size:14px;line-height:1.5">${inner}</div>
   </div>
   <div style="max-width:560px;margin:12px auto 0;text-align:center;font-size:11px;color:${BRAND.grey}">wheelz by descubre cataño • Cataño, Puerto Rico</div>
 </div>`;
 const LOGO_ATTACHMENT = { filename: 'wheelz-logo.png', content: Buffer.from(LOGO_PNG_BASE64, 'base64'), contentType: 'image/png', contentId: 'wheelz-logo' };
+const DESCUBRE_ATTACHMENT = { filename: 'descubre-logo.png', content: Buffer.from(DESCUBRE_PNG_BASE64, 'base64'), contentType: 'image/png', contentId: 'descubre-logo' };
 
 const alertReplyTo = () => replyEmails()[0];
 
@@ -40,7 +46,8 @@ export const emailConfigured = () => Boolean(resend && process.env.EMAIL_FROM);
 
 /** Sends one email; throws on Resend errors. */
 export async function send({ to, subject, html, attachments, replyTo, key, headers }) {
-  const files = html.includes('cid:wheelz-logo') ? [LOGO_ATTACHMENT, ...(attachments || [])] : attachments;
+  const logos = [html.includes('cid:wheelz-logo') && LOGO_ATTACHMENT, html.includes('cid:descubre-logo') && DESCUBRE_ATTACHMENT].filter(Boolean);
+  const files = logos.length ? [...logos, ...(attachments || [])] : attachments;
   const { error } = await resend.emails.send(
     { from: process.env.EMAIL_FROM, to, subject, html, attachments: files, replyTo: replyTo || undefined, headers },
     key ? { idempotencyKey: key } : undefined

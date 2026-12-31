@@ -92,3 +92,9 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - Redirects from an offering's previous address.
 - Cleaning up photos no longer used by any offering.
 - Switching Vercel Web Analytics on in the dashboard at merge time (the code is in place; nothing is recorded until then).
+
+## Descubre logo in emails (2026-12-30)
+
+- Every email header now carries the Descubre logo beside the Wheelz logo. Nothing else in the emails changed (wording, subjects, recipients).
+- Bookings served by another operator (Scooter Rental PR, others) still show the Wheelz logo on the left; no other operator has a logo on file yet.
+- Checked as a rendered sample in one browser only. Not checked in Gmail, Outlook, Apple Mail, or as a real sent email.
