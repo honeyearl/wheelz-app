@@ -14,6 +14,8 @@ import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
 import Storefront from './Storefront.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
 
@@ -2218,11 +2220,11 @@ function StatusChip({ tone = 'muted', children }) {
 }
 
 // `manifest`: the row sits under a departure heading (day and week views), which already gives the time and the experience
-function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
+function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, operatorNames, operatorPages = {}, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
   const closed = b.paymentStatus === 'refunded' || b.paymentStatus === 'canceled';
   const back = moneyBack(b); // deposit returned vs. revenue refunded
   const canCancelPaid = b.paymentStatus === 'paid' && (canRun || !b.cancelRequestedBy);
-  const servedBy = (b.operatorCodes || []).map((c) => operatorNames[c]).filter(Boolean).join(', ');
+  const servedBy = (b.operatorCodes || []).filter((c) => operatorNames[c]);
   const origin = [b.createdAt && `Booked ${bookedAt(b.createdAt)}`, b.bookedDevice, b.bookedLocation].filter(Boolean).join(' · ');
   const [confirming, setConfirming] = useState(''); // '' | 'collect' | 'cancel'
   const [menuOpen, setMenuOpen] = useState(false);
@@ -2288,9 +2290,9 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
         <div className="text-[11px] text-[#636368] break-words">
           <span className="font-mono">{b.id}</span>
           {b.affiliateId && b.affiliateId !== 'direct' ? ` · via ${b.affiliateId}` : ''}
-          {servedBy ? ` · ${servedBy}` : ''}
+          {servedBy.length > 0 && <> · {servedBy.map((c, i) => <React.Fragment key={c}>{i > 0 && ', '}<OperatorLink page={operatorPages[c]}>{operatorNames[c]}</OperatorLink></React.Fragment>)}</>}
           {b.promoCode ? ` · promo ${b.promoCode}` : ''}
-          {b.transfer ? ` · ${operatorNames[b.transfer.from] ? `from ${operatorNames[b.transfer.from]}` : 'transfer'} #${b.transfer.ref}` : ''}
+          {b.transfer && <> · {operatorNames[b.transfer.from] ? <>from <OperatorLink page={operatorPages[b.transfer.from]}>{operatorNames[b.transfer.from]}</OperatorLink></> : 'transfer'} #{b.transfer.ref}</>}
         </div>
         {b.isTest && <span className="mt-1 mr-1 inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#3D3D40] text-white">Test</span>}
         {b.cancelRequestedBy && !closed && (
@@ -2393,7 +2395,7 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
   );
 }
 
-function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, canRun, checkinId, liveStatus, busyKey, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
+function BookingsTable({ bookings, closedBookings, offerings, operatorNames, operatorPages, isAdmin, canRun, checkinId, liveStatus, busyKey, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
   const todayKey = prDate();
   const [view, setView] = useState(checkinId ? 'list' : 'day'); // list | day | week. Opens on today's departures; a check-in link opens the list at that booking
   const [day, setDay] = useState(todayKey);
@@ -2488,6 +2490,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
       busy={busyKey === `cash-${b.id}`}
       canRun={canRun && (isAdmin || offerings.some((o) => o.id === b.offeringId))}
       operatorNames={operatorNames}
+      operatorPages={operatorPages}
       onCancelPaid={onCancelPaid}
       onClearCheckin={onClearCheckin}
       onCollect={onCollect}
@@ -2760,6 +2763,7 @@ export default function WheelzApp() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [rides, setRides] = useState([]); // what an operator can move their guests to
   const operatorNames = useMemo(() => Object.fromEntries(portal.operators.map((o) => [o.code, o.name])), [portal.operators]);
+  const operatorPages = useMemo(() => pagesOf(portal.operators), [portal.operators]);
 
   const [bookings, setBookings] = useState(() => {
     try {
@@ -3351,6 +3355,7 @@ export default function WheelzApp() {
                 closedBookings={closedBookings}
                 offerings={liveOfferings || []}
                 operatorNames={operatorNames}
+                operatorPages={operatorPages}
                 onCheckStripe={handleCheckStripe}
                 onMarkTest={handleMarkTest}
                 onCancelPaid={setCancelTarget}
@@ -3556,6 +3561,7 @@ export default function WheelzApp() {
                 generatedBy={operatorSession.user?.email}
                 runReport={(from, to) => runPortalAction('report', 'report', { from, to })}
                 operatorNames={operatorNames}
+                operatorPages={operatorPages}
               />
             )}
 

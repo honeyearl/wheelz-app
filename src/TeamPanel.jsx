@@ -1,10 +1,12 @@
 // TEAM: who can sign in. Admins manage everyone; an operator manages their own staff.
 import React, { useState } from 'react';
 import { inputCls, primaryBtn, plainBtn, card, Chip } from './ui.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 
 const ROLES = { admin: 'Admin', operator: 'Operator', staff: 'Staff' };
 
-function Group({ title, paused, roles, members, extra = [], locked = [], busy, onSave, onRemove, children }) {
+function Group({ title, page, paused, roles, members, extra = [], locked = [], busy, onSave, onRemove, children }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState(roles[roles.length - 1]);
   const add = async (e) => {
@@ -14,7 +16,7 @@ function Group({ title, paused, roles, members, extra = [], locked = [], busy, o
   return (
     <section className={`${card} space-y-3`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">{title}{paused && <Chip tone="bad">Paused</Chip>}</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><OperatorLink page={page}>{title}</OperatorLink>{paused && <Chip tone="bad">Paused</Chip>}</h3>
         {children}
       </div>
       <ul className="divide-y divide-[#ECECEC] text-xs">
@@ -110,13 +112,14 @@ function Logo({ o, busy, onUpload, onSave }) {
 export default function TeamPanel({ team, operators, scope, busy, onSave, onRemove, onSaveOperator, onUploadLogo }) {
   const [name, setName] = useState('');
   const members = team?.members || [];
+  const pages = pagesOf(operators);
   if (scope) return <Group title={scope} roles={['staff']} members={members.filter((m) => m.role === 'staff')} busy={busy} onSave={onSave} onRemove={onRemove} />;
 
   return (
     <div className="space-y-4">
-      <Group title="Descubre" roles={['admin', 'operator', 'staff']} members={members.filter((m) => !m.operatorCode)} extra={team?.vercel?.staff} locked={team?.vercel?.alerts} busy={busy} onSave={onSave} onRemove={onRemove} />
+      <Group title="Descubre" page={pages['']} roles={['admin', 'operator', 'staff']} members={members.filter((m) => !m.operatorCode)} extra={team?.vercel?.staff} locked={team?.vercel?.alerts} busy={busy} onSave={onSave} onRemove={onRemove} />
       {operators.map((o) => (
-        <Group key={o.code} title={o.name} paused={!o.active} roles={['operator', 'staff']} members={members.filter((m) => m.operatorCode === o.code)} busy={busy} onSave={(m) => onSave({ ...m, operatorCode: o.code })} onRemove={onRemove}>
+        <Group key={o.code} title={o.name} page={pages[o.code]} paused={!o.active} roles={['operator', 'staff']} members={members.filter((m) => m.operatorCode === o.code)} busy={busy} onSave={(m) => onSave({ ...m, operatorCode: o.code })} onRemove={onRemove}>
           <span className="flex flex-wrap items-center gap-3">
             <Terms key={`${o.share}-${o.feesSplit}`} o={o} busy={busy} onSave={onSaveOperator} />
             {onUploadLogo && <Logo o={o} busy={busy} onUpload={onUploadLogo} onSave={onSaveOperator} />}

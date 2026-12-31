@@ -102,6 +102,13 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - Body sentences were left as written for scooters ("Want to ride another day?").
 - Checked as rendered samples in one browser only. Not checked in Gmail, Outlook, Apple Mail, or as a real sent email. An operator's uploaded logo in an email has not been seen yet, since no other operator has one.
 
+## Operator names open their pages in the back office (2026-12-31)
+
+- For admins, an operator's name opens its page on the storefront in a new tab: on bookings (served by, transferred from), Offerings rows, Scooters, Locations, Team, Emails, Reports (split, transfers). "Descubre" opens the marketplace.
+- A paused operator's name stays plain text, since its page shows nothing. Names inside drop-down menus (Operated by, a scooter's or a location's operator) stay plain text.
+- Operators and staff see no links: page addresses are sent to admins only.
+- Checked in one browser with made-up data. The split card on Reports was not on screen in that check. Not checked in Safari or Firefox.
+
 ## Operator links on the Offerings list (2026-12-31)
 
 - In "By operator", each operator's name opens its page on the storefront in a new tab. The "Descubre Cataño" group (offerings with no operator) opens the marketplace.

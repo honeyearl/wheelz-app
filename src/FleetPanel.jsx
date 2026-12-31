@@ -2,6 +2,8 @@
 import React, { useState } from 'react';
 import { prDate } from './Manifests.jsx';
 import { inputCls, primaryBtn, plainBtn, card, Field, Empty, Chip } from './ui.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 
 const STATUS = { available: ['ok', 'Ready'], maintenance: ['due', 'In maintenance'], retired: ['muted', 'Retired'] };
 const KINDS = ['Inspection', 'Tires', 'Brakes', 'Battery', 'Lights', 'Repair', 'Cleaning', 'Damage', 'Other']; // same list as server/fleet.js
@@ -124,6 +126,7 @@ export default function FleetPanel({ fleet, operators, locations, isAdmin, canEd
   const [editing, setEditing] = useState(null);
   const [open, setOpen] = useState(null);
   const names = Object.fromEntries(operators.map((o) => [o.code, o.name]));
+  const pages = pagesOf(operators);
   const today = prDate();
   const active = fleet.filter((s) => s.status !== 'retired');
   const placeOf = (s) => s.location || 'No location';
@@ -167,7 +170,7 @@ export default function FleetPanel({ fleet, operators, locations, isAdmin, canEd
         const overdue = s.nextServiceOn && s.nextServiceOn <= today && s.status !== 'retired';
         const details = [
           s.location,
-          isAdmin && `with ${names[s.operatorCode] || 'Descubre'}`,
+          isAdmin && <>with <OperatorLink page={pages[names[s.operatorCode] ? s.operatorCode : '']}>{names[s.operatorCode] || 'Descubre'}</OperatorLink></>,
           !overdue && s.nextServiceOn && `next service ${s.nextServiceOn}`,
           spent(s) > 0 && `$${spent(s).toFixed(2)} spent`,
           s.notes
@@ -182,7 +185,7 @@ export default function FleetPanel({ fleet, operators, locations, isAdmin, canEd
                   {overdue && <Chip tone="bad">Service due {s.nextServiceOn}</Chip>}
                 </div>
                 <div>{[s.color, s.model, s.rearSeat ? 'rear seat' : 'no rear seat'].filter(Boolean).join(' • ')}</div>
-                <div className="text-[#636368]">{details.filter(Boolean).join(' • ')}</div>
+                <div className="text-[#636368]">{details.filter(Boolean).map((d, i) => <React.Fragment key={i}>{i > 0 && ' • '}{d}</React.Fragment>)}</div>
               </div>
               <div className="flex gap-2">
                 <button type="button" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)} className={plainBtn}>{open === s.id ? 'Close' : `Maintenance (${s.log.length})`}</button>

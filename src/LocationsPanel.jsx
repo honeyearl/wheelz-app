@@ -1,6 +1,8 @@
 // Pickup locations: address, who runs them, and how many scooters are shared there
 import React, { useState } from 'react';
 import { inputCls, primaryBtn, plainBtn, card, Field } from './ui.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 
 const EMPTY = { id: '', name: '', address: '', operatorCode: '', scooters: '', jumpSeats: '' };
 
@@ -27,6 +29,7 @@ function LocationForm({ initial, operators, busy, onSave, onCancel }) {
 export default function LocationsPanel({ locations, operators, available, busy, onSave }) {
   const [editing, setEditing] = useState(null);
   const names = Object.fromEntries(operators.map((o) => [o.code, o.name]));
+  const pages = pagesOf(operators);
   return (
     <section className="space-y-3" aria-label="Locations">
       <div className="flex items-center justify-between">
@@ -40,7 +43,7 @@ export default function LocationsPanel({ locations, operators, available, busy, 
             <div className="space-y-1">
               <div className="text-sm font-semibold">{l.name}</div>
               <div className="text-[#636368]">{l.address}</div>
-              <div className="text-[#636368]">{names[l.operatorCode] || 'Descubre'}</div>
+              <div className="text-[#636368]"><OperatorLink page={pages[names[l.operatorCode] ? l.operatorCode : '']}>{names[l.operatorCode] || 'Descubre'}</OperatorLink></div>
             </div>
             <div className="flex items-end justify-between gap-2">
               <div>
