@@ -13,6 +13,8 @@ import { captureSource, savedSource } from './source.js';
 import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
+import { LandingHero, LandingClose } from './Landing.jsx';
+import { heroPictures, taglineOf, useReveal } from './landingKit.js';
 import Storefront from './Storefront.jsx';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
@@ -2752,6 +2754,10 @@ export default function WheelzApp() {
     [storeOperator, pageSlug, pagePlaces, linked, storeFront]
   );
 
+  // An operator's locations page (/srpr) opens like a storefront: the name over a picture, then the booking steps
+  const placesLanding = frontDoor && !resumeCart && !showStore && !linked && Boolean(pageSlug) && Boolean(pagePlaces);
+  const bookPart = useReveal([placesLanding, storeLoaded]);
+
   const [operatorScope, setOperatorScope] = useState(null); // the operator company's name, or null for the Descubre (platform) team
   const [operatorLogo, setOperatorLogo] = useState(null); // that company's logo, shown next to Descubre's
   const [closedBookings, setClosedBookings] = useState([]);
@@ -3188,25 +3194,33 @@ export default function WheelzApp() {
     ...(isAdmin ? [['codes', 'Codes']] : [])
   ];
 
+  const landing = !operatorMode && (showStore || placesLanding); // a storefront page: full width, edge to edge
+
   return (
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
-      <header className={`${!operatorMode && showStore && !storeOperator ? 'bg-white border-b border-[#ECECEC]' : 'bg-[#FEC008]'} sticky top-0 z-30`}>
-        <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between`}>
-          <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer ${!operatorMode && ownPage && !storeLoaded ? 'invisible' : ''}`}>
-            {operatorMode || (showStore && !storeOperator) ? <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorMode && operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} />
-              : brand && brand.code !== 'wheelz' ? (brand.logo ? <img src={brand.logo} alt={brand.name} className="h-9 w-auto max-w-[10rem] object-contain" /> : <span className="font-display text-xl font-semibold text-[#3D3D40] leading-none">{brand.name}</span>)
-              : <img src="/wheelz-logo.svg" alt="wheelz" className="h-9 w-auto" />}
+      <header className={`${!operatorMode && showStore && !storeOperator ? 'bg-white' : 'bg-[#FEC008]'} sticky top-0 z-30`}>
+        <div className={`${operatorMode ? 'max-w-6xl mx-auto px-4 sm:px-6' : landing ? 'px-5 md:px-8' : 'max-w-4xl mx-auto px-4 sm:px-6'} h-16 flex items-center justify-between`}>
+          {operatorMode || (showStore && !storeOperator) ? (
+          <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer`}>
+            <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorMode && operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} />
             {operatorMode && operatorScope && (
               <>
                 <span aria-hidden="true" className="text-lg font-light text-[#3D3D40]/60">×</span>
                 {operatorLogo ? <img src={operatorLogo} alt={operatorScope} className="h-5 sm:h-8 w-auto max-w-[5rem] sm:max-w-[7.5rem] object-contain" /> : <span className="font-display text-base sm:text-lg font-semibold text-[#3D3D40] leading-none truncate max-w-[6rem] sm:max-w-[12rem]">{operatorScope}</span>}
               </>
             )}
-            <div className={operatorMode || (showStore && !storeOperator) ? 'hidden' : 'hidden sm:block'}>
-              <span className="text-[12px] font-medium text-[#3D3D40] block leading-none">by descubre cataño</span>
-              {!(brand && brand.code !== 'wheelz') && <span className="text-[11px] text-[#3D3D40]/75 block mt-0.5">{t.locationSub}</span>}
-            </div>
           </button>
+          ) : (
+          // A booking page or an operator's page: the operator's logo, then Descubre's, as in the emails. Each opens its own page.
+          <div className={`flex items-center gap-2 sm:gap-3 min-w-0 ${ownPage && !storeLoaded ? 'invisible' : ''}`}>
+            <a href={`/${brand ? brand.page : 'wheelz'}`} className="shrink-0">
+              {brand && brand.code !== 'wheelz' ? (brand.logo ? <img src={brand.logo} alt={brand.name} className="h-8 sm:h-9 w-auto max-w-[7rem] sm:max-w-[10rem] object-contain" /> : <span className="font-display text-base sm:text-xl font-semibold text-[#3D3D40] leading-none">{brand.name}</span>)
+                : <img src="/wheelz-logo.svg" alt="wheelz" className="h-8 sm:h-9 w-auto" />}
+            </a>
+            <span aria-hidden="true" className="text-lg font-light text-[#3D3D40]/60">×</span>
+            <a href="https://descubrecatano.com" className="shrink-0"><img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className="h-7 sm:h-10 w-auto" /></a>
+          </div>
+          )}
 
           <div className="flex items-center gap-4">
             {operatorMode && (
@@ -3247,14 +3261,16 @@ export default function WheelzApp() {
         </div>
       </header>
 
-      <main className={`flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
+      <main className={landing ? 'flex-1 w-full' : `flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
         {!operatorMode && showStore ? (
           <div className={storeLoaded ? '' : 'invisible'}>
             <Storefront cards={storeFront.cards} operators={storeFront.operators} operator={storeOperator} lang={lang} />
           </div>
         ) : !operatorMode ? (
-          <div className={`space-y-6 ${ownPage && !shown && !storeLoaded ? 'invisible' : ''}`}>
-            {linked ? <OfferingIntro offering={linked} lang={lang} /> : (
+          <>
+          {placesLanding && (!storeLoaded ? <div className="lp-hero" /> : brand ? <LandingHero name={brand.name} sentence={taglineOf(brand, lang) || t.heroSubtitle} action={t.bookNow} target="#book" pictures={heroPictures(pagePlaces)} lang={lang} /> : null)}
+          <div id="book" ref={bookPart} className={`space-y-6 ${placesLanding ? 'max-w-4xl mx-auto px-5 sm:px-6 py-12 sm:py-20 scroll-mt-16' : ''} ${ownPage && !shown && !storeLoaded ? 'invisible' : ''}`}>
+            {linked ? <OfferingIntro offering={linked} lang={lang} /> : placesLanding && (brand || !storeLoaded) ? null : (
             <div className="max-w-2xl space-y-2">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#F96015]">
                 <IconCompass className="w-3.5 h-3.5" />
@@ -3267,6 +3283,7 @@ export default function WheelzApp() {
 
             {storeNotice && <div className="p-3 rounded-xl bg-[#FFF6D6] border border-[#FEC008] text-xs font-semibold">{storeNotice}</div>}
 
+            <div data-ui={placesLanding ? '' : undefined} data-reveal={placesLanding ? '' : undefined}>
             <WheelzBookingWidget
               key={resumeCart?.id || 'new'}
               resume={resumeCart}
@@ -3286,7 +3303,10 @@ export default function WheelzApp() {
               accentColor="#FEC008"
               lang={lang}
             />
+            </div>
           </div>
+          {placesLanding && storeLoaded && brand && <LandingClose name={brand.name} action={t.bookNow} target="#book" />}
+          </>
         ) : !operatorSession ? (
           <OperatorSignIn key={signInNotice || linkError} notice={signInNotice || linkError} available={signInAvailable} />
         ) : (
@@ -3615,8 +3635,8 @@ export default function WheelzApp() {
         )}
       </main>
 
-      <footer className="border-t border-[#ECECEC] bg-[#F6F6F6] py-6 mt-10">
-        <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636368]`}>
+      <footer className={landing ? 'bg-[#F6F6F6] py-6' : 'border-t border-[#ECECEC] bg-[#F6F6F6] py-6 mt-10'}>
+        <div className={`${operatorMode ? 'max-w-6xl mx-auto px-4 sm:px-6 text-xs' : landing ? 'px-5 md:px-8 text-sm' : 'max-w-4xl mx-auto px-4 sm:px-6 text-xs'} flex flex-col sm:flex-row items-center justify-between gap-3 text-[#636368]`}>
           <div>© {new Date().getFullYear()} {operatorMode ? (operatorScope ? `${operatorScope} • powered by descubre cataño` : 'descubre cataño') : showStore && !storeOperator ? 'descubre cataño' : brand && brand.code !== 'wheelz' ? `${brand.name} • bookings by descubre cataño` : `wheelz by descubre cataño • ${t.locationSub}`}</div>
           <button
             type="button"

@@ -36,7 +36,7 @@ export async function publicOperators() {
     console.error('Operator lookup failed, storefront shows no operator names:', error.message);
     return [];
   }
-  return (data || []).filter((o) => o.active !== false).map((o) => ({ code: o.code, name: o.name, logo: o.logo_url || '', page: o.page || o.code }));
+  return (data || []).filter((o) => o.active !== false).map((o) => ({ code: o.code, name: o.name, logo: o.logo_url || '', page: o.page || o.code, tagline: o.tagline || '', taglineEs: o.tagline_es || '' }));
 }
 
 /** Operators decide on bookings of their own offerings. A combo shared with another company stays with the admins. */

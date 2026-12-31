@@ -147,7 +147,7 @@ const mapCart = (c) => ({
 async function loadOperators() {
   const { data, error } = await supabase.from('operators').select('*').order('name', { ascending: true });
   if (error) throw error;
-  return data.map((o) => ({ code: o.code, name: o.name, active: o.active, share: o.share == null ? null : Number(o.share), feesSplit: Boolean(o.fees_split), logo: o.logo_url || '', page: o.page || o.code }));
+  return data.map((o) => ({ code: o.code, name: o.name, active: o.active, share: o.share == null ? null : Number(o.share), feesSplit: Boolean(o.fees_split), logo: o.logo_url || '', page: o.page || o.code, tagline: o.tagline || '', taglineEs: o.tagline_es || '' }));
 }
 
 /** Newer features stay empty (with a notice) until supabase/schema.sql is re-run, instead of blocking the dashboard. */
@@ -388,7 +388,10 @@ Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, lateActions, 
     // The operator's logo, shown next to Descubre's in their back office: a link from the photo upload, or empty for none
     const logo = String(o.logo || '').trim();
     if ('logo' in o && logo && !/^(https:\/\/|\/)[^\s"'<>]{1,490}$/.test(logo)) return { status: 400, error: 'That logo could not be saved.' };
-    const row = { code, name, active: o.active !== false, ...('share' in o ? { share, fees_split: Boolean(o.feesSplit) } : {}), ...('logo' in o ? { logo_url: logo || null } : {}) };
+    // An optional line under the operator's name on its page, in English and Spanish
+    const line = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 120) || null;
+    const tagline = 'tagline' in o ? { tagline: line(o.tagline), tagline_es: line(o.taglineEs) } : {};
+    const row = { code, name, active: o.active !== false, ...('share' in o ? { share, fees_split: Boolean(o.feesSplit) } : {}), ...('logo' in o ? { logo_url: logo || null } : {}), ...tagline };
     const { error } = o.isNew ? await supabase.from('operators').insert(row) : await supabase.from('operators').update(row).eq('code', code);
     if (error?.code === '23505') return { status: 409, error: `${name} already exists.` };
     if (error) throw error;
