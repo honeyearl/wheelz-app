@@ -1,5 +1,6 @@
 import { supabase } from './clients.js';
 import { gets, cleanEmailSettings } from '../shared/emails.js';
+import { actor } from './actor.js';
 
 // Who can sign in to the portal, and what they can do:
 //   admin     everything, everywhere
@@ -48,8 +49,9 @@ export async function accessFor(rawEmail) {
 
 /**
  * The signed-in portal user (see accessFor), or null if missing, invalid or not allow-listed.
- * "View as": an admin's request may name someone on the team (the x-view-as header). The answer is then that person's access,
- * marked `viewedBy` with the admin's email. api/operator.js lets such a request look, never change anything.
+ * "Act as": an admin's request may name someone on the team (the x-view-as header). The answer is then that person's access,
+ * marked `viewedBy` with the admin's email: the admin sees and can do what that person can, no more. Whatever is recorded
+ * as done names the admin with the person (server/actor.js).
  */
 export async function operatorFromRequest(request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
@@ -59,7 +61,7 @@ export async function operatorFromRequest(request) {
   const user = await accessFor(data?.user?.email);
   const viewAs = (request.headers.get('x-view-as') || '').trim().toLowerCase();
   if (!user || !viewAs || viewAs === user.email) return user;
-  if (user.role !== 'admin') return null; // only admins may look as someone else
+  if (user.role !== 'admin') return null; // only admins may act as someone else
   const seen = await accessFor(viewAs);
   return seen ? { ...seen, viewedBy: user.email } : null;
 }
@@ -159,7 +161,7 @@ export const teamActions = {
     }
     const row = { role, operator_code: operatorCode, alerts: m.alerts !== false };
     const wasOn = Boolean(old?.alerts);
-    const { error } = old ? await supabase.from('team').update(row).eq('email', email) : await supabase.from('team').insert({ email, ...row, added_by: user.email });
+    const { error } = old ? await supabase.from('team').update(row).eq('email', email) : await supabase.from('team').insert({ email, ...row, added_by: actor(user) });
     if (error?.code === '23514') return { status: 503, error: 'The database needs an update first: re-run supabase/schema.sql in Supabase.' };
     if (error) throw error;
     // Alerts switched on (or a new person): a saved choice of no booking emails would leave the switch doing nothing, so it is cleared
@@ -168,7 +170,7 @@ export const teamActions = {
       const emails = cleanEmailSettings(data?.offerings);
       if (emails.people[email] && !emails.people[email].some((a) => a !== 'request')) {
         delete emails.people[email];
-        const saved = await supabase.from('catalog').upsert({ id: 'emails', offerings: emails, updated_at: new Date().toISOString(), updated_by: user.email });
+        const saved = await supabase.from('catalog').upsert({ id: 'emails', offerings: emails, updated_at: new Date().toISOString(), updated_by: actor(user) });
         if (saved.error) throw saved.error;
         return { team: await loadTeam(user), ...(user.role === 'admin' ? { emails } : {}) };
       }

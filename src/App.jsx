@@ -2695,7 +2695,7 @@ export default function WheelzApp() {
     }
   });
   const [role, setRole] = useState(null); // 'admin' | 'operator' | 'staff'
-  const [viewed, setViewed] = useState(''); // "View as": the person an admin is looking as
+  const [viewed, setViewed] = useState(''); // "Act as": the person an admin is acting as
   const [liveOfferings, setLiveOfferings] = useState(null);
   const [changeRequests, setChangeRequests] = useState([]);
   const [draftNote, setDraftNote] = useState('');
@@ -3110,7 +3110,7 @@ export default function WheelzApp() {
   };
 
 
-  // "View as" (admins): reopen the back office as that person sees it; '' returns to the admin's own
+  // "Act as" (admins): reopen the back office as that person, with what they can see and do; '' returns to the admin's own
   const viewAs = (email) => {
     setViewingAs(email);
     window.location.assign('/?operator=1');
@@ -3141,7 +3141,7 @@ export default function WheelzApp() {
       setLiveStatus({ loading: false, error: '', loadedAt: new Date() });
       return data;
     } catch (err) {
-      // "View as" someone who can no longer sign in: back to the admin's own back office
+      // "Act as" someone who can no longer sign in: back to the admin's own back office
       if (err.code === 403 && viewingAs()) return viewAs('');
       if (err.code === 403) {
         await signOutOperator();
@@ -3182,7 +3182,7 @@ export default function WheelzApp() {
     setOperatorLogo(null);
     setLiveOfferings(null);
     setRole(null);
-    setViewingAs(''); // signing out ends "View as"
+    setViewingAs(''); // signing out ends "Act as"
     setViewed('');
     setChangeRequests([]);
     setOperatorMode(false);
@@ -3264,7 +3264,7 @@ export default function WheelzApp() {
         {operatorMode && viewed && (
           <div className="bg-[#3D3D40] text-white">
             <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-              <span className="min-w-0 break-all">Viewing as <strong className="font-semibold">{viewed}</strong></span>
+              <span className="min-w-0 break-all">Acting as <strong className="font-semibold">{viewed}</strong></span>
               <button type="button" onClick={() => viewAs('')} className="font-semibold underline underline-offset-2 cursor-pointer">Exit</button>
             </div>
           </div>
@@ -3578,7 +3578,7 @@ export default function WheelzApp() {
             {operatorTab === 'reports' && canRun && (
               <ReportsPanel
                 isAdmin={isAdmin}
-                generatedBy={viewed || operatorSession.user?.email}
+                generatedBy={viewed ? `${operatorSession.user?.email} as ${viewed}` : operatorSession.user?.email}
                 runReport={(from, to) => runPortalAction('report', 'report', { from, to })}
                 operatorNames={operatorNames}
                 operatorPages={operatorPages}

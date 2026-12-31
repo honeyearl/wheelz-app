@@ -26,6 +26,7 @@ import { depositHeld } from '../shared/pricing.js';
 import { runReport } from '../server/report.js';
 import { transferActions, transferRides } from '../server/transfers.js';
 import { sanitizeOfferings, describeCatalogChanges, mergeOperatorOfferings, keepServiceSettings } from '../shared/catalog.js';
+import { actor, signed } from '../server/actor.js';
 
 const onlyMine = (query, user) => (user.operatorCode ? query.contains('operator_codes', [user.operatorCode]) : query);
 const fail = (error, status = 400) => Response.json({ ok: false, error }, { status });
@@ -215,7 +216,7 @@ export async function GET(request) {
       operatorCode: user.operatorCode,
       operatorName: user.operatorName,
       operatorLogo: user.operatorLogo || null,
-      viewedBy: user.viewedBy || null, // an admin looking as this person ("View as")
+      viewedBy: user.viewedBy || null, // an admin acting as this person ("Act as")
       bookings: data.map((b) => mapBooking(b, waivers[b.id], user, returns[b.id], catalog.offerings)),
       closedBookings: closedRows.map((b) => mapBooking(b, [], user)),
       rides: user.operatorCode ? transferRides(catalog.offerings, user.operatorCode) : [],
@@ -242,7 +243,7 @@ const ACTIONS = {
     }
     const { error } = await supabase
       .from('booking_waivers')
-      .update(body.verified ? { dock_verified_at: new Date().toISOString(), dock_verified_by: user.email } : { dock_verified_at: null, dock_verified_by: null })
+      .update(body.verified ? { dock_verified_at: new Date().toISOString(), dock_verified_by: actor(user) } : { dock_verified_at: null, dock_verified_by: null })
       .eq('id', String(body.waiverId || ''));
     if (error) throw error;
     return {};
@@ -255,7 +256,7 @@ const ACTIONS = {
     let next = body.offerings;
     if (user.operatorCode) next = mergeOperatorOfferings((await getCatalog()).offerings, Array.isArray(body.offerings) ? body.offerings : [], user.operatorCode);
     else if (user.role !== 'admin') next = keepServiceSettings((await getCatalog()).offerings, body.offerings);
-    return { catalog: { offerings: mine(await publishCatalog(next, user.email)) } };
+    return { catalog: { offerings: mine(await publishCatalog(next, actor(user))) } };
   },
 
   // Admins and operators: a photo for an offering (homepage card and booking page). Answers with its public link;
@@ -281,7 +282,7 @@ const ACTIONS = {
     const proposed = user.operatorCode ? after.filter((o) => o.operatorCode === user.operatorCode) : after;
     const { data, error } = await supabase
       .from('change_requests')
-      .insert({ requested_by: user.email, note: String(body.note || '').trim().slice(0, 1000) || null, summary, proposed_offerings: proposed, ...(user.operatorCode ? { operator_code: user.operatorCode } : {}) })
+      .insert({ requested_by: user.email, note: signed(user, String(body.note || '').trim().slice(0, 1000)) || null, summary, proposed_offerings: proposed, ...(user.operatorCode ? { operator_code: user.operatorCode } : {}) })
       .select()
       .single();
     if (error) throw error;
@@ -301,12 +302,12 @@ const ACTIONS = {
     if (decision === 'approved') {
       const { offerings: live } = await getCatalog();
       const proposed = forAdmin(existing, live).proposed_offerings;
-      const offerings = await publishCatalog(user.role === 'admin' || user.operatorCode ? proposed : keepServiceSettings(live, proposed), user.email);
+      const offerings = await publishCatalog(user.role === 'admin' || user.operatorCode ? proposed : keepServiceSettings(live, proposed), actor(user));
       catalog = { offerings: user.operatorCode ? offerings.filter((o) => o.operatorCode === user.operatorCode) : offerings };
     }
     const { data, error } = await supabase
       .from('change_requests')
-      .update({ status: decision, reviewed_by: user.email, reviewed_at: new Date().toISOString(), review_note: String(body.note || '').trim().slice(0, 1000) || null })
+      .update({ status: decision, reviewed_by: actor(user), reviewed_at: new Date().toISOString(), review_note: String(body.note || '').trim().slice(0, 1000) || null })
       .eq('id', existing.id)
       .select()
       .single();
@@ -319,7 +320,7 @@ const ACTIONS = {
 // Cash at the dock (anyone signed in) + reports
 Object.assign(ACTIONS, {
   async collectCash(user, body) {
-    const update = { payment_status: 'paid', paid_at: new Date().toISOString(), cash_collected_by: user.email };
+    const update = { payment_status: 'paid', paid_at: new Date().toISOString(), cash_collected_by: actor(user) };
     const { data: b, error } = await onlyMine(supabase.from('bookings').update(update).eq('id', String(body.bookingId || '')).eq('payment_status', 'cash_due'), user)
       .select()
       .maybeSingle();
@@ -331,14 +332,14 @@ Object.assign(ACTIONS, {
 
   // Frees the seats of an unpaid cash booking (no-show or duplicate)
   async cancelCashBooking(user, body) {
-    const update = { payment_status: 'canceled', canceled_by: user.email };
+    const update = { payment_status: 'canceled', canceled_by: actor(user) };
     const { data: b, error } = await onlyMine(supabase.from('bookings').update(update).eq('id', String(body.bookingId || '')).eq('payment_status', 'cash_due'), user)
       .select('*')
       .maybeSingle();
     if (error) throw error;
     if (!b) return { status: 409, error: 'Only unpaid cash bookings can be canceled this way. Refresh and try again.' };
-    await sendCancellationEmails(b, { kind: 'canceled', by: user.email }).catch((e) => console.error('Cancellation email failed:', e));
-    return { canceled: { id: b.id, paymentStatus: 'canceled', amountRefunded: 0, canceledBy: user.email } };
+    await sendCancellationEmails(b, { kind: 'canceled', by: actor(user) }).catch((e) => console.error('Cancellation email failed:', e));
+    return { canceled: { id: b.id, paymentStatus: 'canceled', amountRefunded: 0, canceledBy: actor(user) } };
   },
 
   // Money that moved within [from, to] (PR dates), for the Reports tab
@@ -374,7 +375,7 @@ Object.assign(ACTIONS, cancelActions, fleetActions, returnActions, lateActions, 
     const cart = (await openCarts({ operatorCode: user.operatorCode })).find((c) => c.id === body.cartId); // only carts the tab shows
     if (!cart) return { status: 404, error: 'Cart not found.' };
     if (!(await owns(user, cart))) return { status: 403, error: 'This ride is shared with another company. Ask an admin.' };
-    const result = await sendOffer(cart, Number(body.percent), siteOrigin(request), user.email);
+    const result = await sendOffer(cart, Number(body.percent), siteOrigin(request), actor(user));
     return result.error ? result : { carts: (await openCarts({ operatorCode: user.operatorCode })).map(mapCart) };
   },
 
@@ -428,7 +429,7 @@ Object.assign(ACTIONS, {
 
     const { data: payout, error: payoutError } = await supabase
       .from('partner_payouts')
-      .insert({ partner_code: code, amount, booking_count: due.length, paid_by: user.email, reference: String(body.reference || '').trim().slice(0, 200) || null })
+      .insert({ partner_code: code, amount, booking_count: due.length, paid_by: actor(user), reference: String(body.reference || '').trim().slice(0, 200) || null })
       .select()
       .single();
     if (payoutError) throw payoutError;
@@ -448,8 +449,6 @@ export async function POST(request) {
   if (!user) return fail('Not authorized', 403);
   const action = Object.hasOwn(ACTIONS, body.action) && ACTIONS[body.action];
   if (!action) return fail('Unknown action');
-  // "View as" is for looking: a report can be run, nothing can be changed
-  if (user.viewedBy && body.action !== 'report') return fail(`You are viewing as ${user.email}. Exit to make changes.`, 409);
 
   try {
     const { status, error, ...result } = await action(user, body, request);

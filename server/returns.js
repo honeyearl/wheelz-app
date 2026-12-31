@@ -11,6 +11,7 @@ import { depositHeld } from '../shared/pricing.js';
 import { getCatalog } from './catalog.js';
 import { lateQuote, chargeLate } from './late.js';
 import { lateCharge, lateMinutes } from '../shared/late.js';
+import { actor } from './actor.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const text = (v, max = 500) => String(v ?? '').trim().slice(0, max) || null;
@@ -63,7 +64,7 @@ export const returnActions = {
     if (photos.includes(null)) return { status: 400, error: 'One of the photos could not be read. Take it again.' };
 
     // One return per booking: the first person to save wins
-    const row = { booking_id: b.id, returned_by: user.email, scooters, note, photo_paths: [] };
+    const row = { booking_id: b.id, returned_by: actor(user), scooters, note, photo_paths: [] };
     const { error } = await supabase.from('booking_returns').insert(row);
     if (error?.code === '23505') return { status: 409, error: 'This return was already recorded. Refresh the page.' };
     if (error) throw error;
@@ -86,7 +87,7 @@ export const returnActions = {
 
     for (const s of scooters.filter((x) => x.damaged && fleet.some((f) => f.id === x.id))) {
       await supabase.from('fleet').update({ status: 'maintenance' }).eq('id', s.id);
-      await supabase.from('fleet_log').insert({ scooter_id: s.id, done_on: todayInPR(), kind: 'Damage', note: `${b.id}: ${note}`.slice(0, 500), cost: 0, logged_by: user.email });
+      await supabase.from('fleet_log').insert({ scooter_id: s.id, done_on: todayInPR(), kind: 'Damage', note: `${b.id}: ${note}`.slice(0, 500), cost: 0, logged_by: actor(user) });
     }
     const late = lateAsked > 0
       ? await chargeLate(user, b, lateAsked, returnedAt).catch((err) => {
@@ -126,7 +127,7 @@ export const returnActions = {
     const total = round2(before + amount);
     const { data: saved, error } = await supabase
       .from('bookings')
-      .update({ amount_refunded: total, deposit_returned: amount, deposit_returned_at: new Date().toISOString(), deposit_returned_by: user.email, deposit_note: reason })
+      .update({ amount_refunded: total, deposit_returned: amount, deposit_returned_at: new Date().toISOString(), deposit_returned_by: actor(user), deposit_note: reason })
       .eq('id', b.id).eq('payment_status', 'paid').eq('amount_refunded', before).is('deposit_returned_at', null)
       .select().maybeSingle();
     if (error) throw error;
@@ -136,7 +137,7 @@ export const returnActions = {
     let released = false;
     if (isCard && b.payment_intent_id) {
       try {
-        released = (await returnMoney(b, { refund: amount, totalRefunded: total, key: `deposit-${b.id}-${saved.deposit_returned_at}`, metadata: { bookingId: b.id, deposit: 'true', by: user.email } })) === 'released';
+        released = (await returnMoney(b, { refund: amount, totalRefunded: total, key: `deposit-${b.id}-${saved.deposit_returned_at}`, metadata: { bookingId: b.id, deposit: 'true', by: actor(user) } })) === 'released';
       } catch (err) {
         console.error(`Deposit refund failed for ${b.id}:`, err);
         const done = await moneyReturned(b, total);
@@ -148,9 +149,9 @@ export const returnActions = {
       }
     }
     if (amount > 0) {
-      await sendCancellationEmails(saved, { kind: 'partial_refund', refundAmount: amount, totalRefunded: total, by: user.email, reason: reason || 'Security deposit', released })
+      await sendCancellationEmails(saved, { kind: 'partial_refund', refundAmount: amount, totalRefunded: total, by: actor(user), reason: reason || 'Security deposit', released })
         .catch((e) => console.error('Deposit email failed:', e));
     }
-    return { patch: { id: b.id, amountRefunded: total, depositHeld: 0, depositReturned: amount, depositSettledAt: saved.deposit_returned_at, depositSettledBy: user.email, depositNote: reason } };
+    return { patch: { id: b.id, amountRefunded: total, depositHeld: 0, depositReturned: amount, depositSettledAt: saved.deposit_returned_at, depositSettledBy: actor(user), depositNote: reason } };
   }
 };

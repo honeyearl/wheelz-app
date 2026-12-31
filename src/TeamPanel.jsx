@@ -35,7 +35,7 @@ function Group({ title, page, paused, roles, members, extra = [], locked = [], b
                   {roles.map((r) => <option key={r} value={r}>{ROLES[r]}</option>)}
                 </select>
               )}
-              {onViewAs && m.role !== 'admin' && <button type="button" onClick={() => onViewAs(m.email)} className="font-semibold text-[#3D3D40] cursor-pointer">View as</button>}
+              {onViewAs && m.role !== 'admin' && <button type="button" onClick={() => onViewAs(m.email)} className="font-semibold text-[#3D3D40] cursor-pointer">Act as</button>}
               {!m.owner && <button type="button" disabled={busy} onClick={() => onRemove(m.email)} className="font-semibold text-[#D9251C] cursor-pointer disabled:opacity-50">Remove</button>}
             </span>
           </li>

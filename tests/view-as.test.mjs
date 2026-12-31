@@ -1,4 +1,5 @@
-// "View as": an admin opens the back office as someone on the team sees it. Looking only: nothing can be changed.
+// "Act as": an admin opens the back office as someone on the team, with what that person can see and do.
+// Whatever is recorded as done names the admin with the person.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load, fake, day, request } from './helpers/setup.mjs';
@@ -50,7 +51,7 @@ test('staff are seen as staff; an email in capitals or with spaces still matches
   assert.deepEqual([crew.role, crew.operatorCode], ['staff', null]);
 });
 
-test('only admins may view as someone else; an unknown person is refused', async () => {
+test('only admins may act as someone else; an unknown person is refused', async () => {
   start();
   assert.equal((await portal('user:kai@kayaks.test', 'admin@wheelz.test')).status, 403, 'an operator cannot look as the admin');
   assert.equal((await portal('user:kai@kayaks.test', 'dock@kayaks.test')).status, 403, 'nor as their own staff');
@@ -60,22 +61,42 @@ test('only admins may view as someone else; an unknown person is refused', async
   assert.equal((await portal(ADMIN, 'admin@wheelz.test')).role, 'admin', 'naming yourself changes nothing');
 });
 
-test('viewing is looking only: every change is refused, a report still runs', async () => {
+test('acting as someone: what they may do goes through, recorded under the admin with that person', async () => {
   start();
-  const refused = await act('collectCash', { bookingId: 'B1' }, ADMIN, 'kai@kayaks.test');
-  assert.equal(refused.status, 409);
-  assert.match(refused.error, /viewing as kai@kayaks\.test/);
-  assert.equal(fake.db.bookings.find((b) => b.id === 'B1').payment_status, 'cash_due', 'nothing was collected');
-  assert.equal((await act('removeMember', { email: 'dock@kayaks.test' }, ADMIN, 'kai@kayaks.test')).status, 409);
-  assert.equal(fake.db.team.length, 3, 'nobody was removed');
-  assert.equal((await act('saveMember', { member: { email: 'new@kayaks.test', role: 'staff' } }, ADMIN, 'kai@kayaks.test')).status, 409);
-  assert.equal(fake.db.emails.length, 0, 'no email went out');
+  const done = await act('collectCash', { bookingId: 'B1' }, ADMIN, 'kai@kayaks.test');
+  assert.equal(done.status, 200);
+  const b1 = fake.db.bookings.find((b) => b.id === 'B1');
+  assert.equal(b1.payment_status, 'paid');
+  assert.equal(b1.cash_collected_by, 'admin@wheelz.test as kai@kayaks.test', 'the record names the admin, with the person');
+  assert.equal(done.booking.cashCollectedBy, 'admin@wheelz.test as kai@kayaks.test');
 
   const report = await act('report', { from: day(-30), to: day(30) }, ADMIN, 'kai@kayaks.test');
   assert.equal(report.status, 200);
   assert.ok(report.rows.every((r) => r.id === 'B1'), 'the report is that company\'s');
 
-  // Without the header the admin acts as before
-  assert.equal((await act('collectCash', { bookingId: 'B1' }, ADMIN)).status, 200);
-  assert.equal(fake.db.bookings.find((b) => b.id === 'B1').payment_status, 'paid');
+  // Without the header the admin acts as themselves
+  assert.equal((await act('collectCash', { bookingId: 'B3' }, ADMIN)).status, 200);
+  assert.equal(fake.db.bookings.find((b) => b.id === 'B3').cash_collected_by, 'admin@wheelz.test');
+});
+
+test('acting as someone gives their reach, never the admin\'s', async () => {
+  start();
+  const other = await act('collectCash', { bookingId: 'B2' }, ADMIN, 'kai@kayaks.test');
+  assert.notEqual(other.status, 200, 'another company\'s booking stays out of reach');
+  assert.equal(fake.db.bookings.find((b) => b.id === 'B2').payment_status, 'cash_due');
+  assert.equal((await act('saveOperator', { operator: { code: 'kayaks', name: 'Kayak Co', share: 100 } }, ADMIN, 'kai@kayaks.test')).status, 403, 'admin-only actions are refused');
+  assert.equal((await act('saveMember', { member: { email: 'new@kayaks.test', role: 'staff' } }, ADMIN, 'dock@kayaks.test')).status, 403, 'staff cannot manage the team');
+  assert.equal(fake.db.team.length, 3, 'nobody was added');
+  assert.equal((await act('collectCash', { bookingId: 'B1' }, 'user:kai@kayaks.test', 'admin@wheelz.test')).status, 403, 'an operator cannot act as the admin');
+  assert.equal(fake.db.bookings.find((b) => b.id === 'B1').payment_status, 'cash_due');
+});
+
+test('a request filed while acting as someone stays theirs, with the admin named in its note', async () => {
+  start();
+  fake.db.bookings.find((b) => b.id === 'B1').payment_status = 'paid';
+  const asked = await act('requestCancel', { bookingId: 'B1', note: 'Guest is ill' }, ADMIN, 'dock@kayaks.test');
+  const b1 = fake.db.bookings.find((b) => b.id === 'B1');
+  assert.equal(asked.status, 200, JSON.stringify(asked));
+  assert.equal(b1.cancel_requested_by, 'dock@kayaks.test');
+  assert.equal(b1.cancel_request_note, 'Guest is ill [admin@wheelz.test as dock@kayaks.test]');
 });

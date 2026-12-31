@@ -29,7 +29,7 @@ export const fetchWaiverBooking = (id, token) =>
 
 export const submitWaiver = (payload) => call('/api/waivers', json(payload));
 
-// "View as" (admins): the back office as someone on the team sees it. Kept for this browser tab only.
+// "Act as" (admins): the back office as someone on the team, with what they can see and do. Kept for this browser tab only.
 const VIEW_AS = 'wheelz_view_as';
 export const viewingAs = () => {
   try {

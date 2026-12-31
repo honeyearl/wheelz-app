@@ -7,6 +7,7 @@ import { owns } from './catalog.js';
 import { refundFor } from '../shared/pricing.js';
 import { returnMoney, moneyReturned } from './holds.js';
 import { stampRefund } from './report.js';
+import { actor, signed } from './actor.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const text = (v) => String(v || '').trim().slice(0, 500);
@@ -46,7 +47,7 @@ export const cancelActions = {
     const { data: canceled, error } = await supabase
       .from('bookings')
       .update({
-        payment_status: status, amount_refunded: total, canceled_by: user.email, cancel_reason: text(body.reason) || null,
+        payment_status: status, amount_refunded: total, canceled_by: actor(user), cancel_reason: text(body.reason) || null,
         ...(b.commission_amount == null ? {} : { commission_amount: 0 })
       })
       .eq('id', b.id).eq('payment_status', 'paid').select().maybeSingle();
@@ -57,7 +58,7 @@ export const cancelActions = {
     // 2. Refund the card, or settle a held payment for what is kept. If Stripe says no, put the booking back exactly as it was.
     if (isCard && b.payment_intent_id) {
       try {
-        await returnMoney(b, { refund, totalRefunded: total, key: `cancel-${b.id}-${Math.round(before * 100)}-${Math.round(refund * 100)}`, metadata: { bookingId: b.id, canceledBy: user.email } });
+        await returnMoney(b, { refund, totalRefunded: total, key: `cancel-${b.id}-${Math.round(before * 100)}-${Math.round(refund * 100)}`, metadata: { bookingId: b.id, canceledBy: actor(user) } });
       } catch (err) {
         console.error(`Refund failed for ${b.id}:`, err);
         // A lost connection can hide a refund that went through, so ask Stripe before undoing anything
@@ -73,10 +74,10 @@ export const cancelActions = {
         }
       }
     }
-    await sendCancellationEmails(canceled, { kind: status === 'refunded' ? 'refunded' : 'canceled_paid', refundAmount: refund, totalRefunded: total, by: user.email, reason: text(body.reason) })
+    await sendCancellationEmails(canceled, { kind: status === 'refunded' ? 'refunded' : 'canceled_paid', refundAmount: refund, totalRefunded: total, by: actor(user), reason: text(body.reason) })
       .catch((e) => console.error('Cancellation email failed:', e));
     if (b.payout_id) console.warn(`Booking ${b.id} was canceled after its partner commission was paid out`);
-    return { canceled: { id: b.id, paymentStatus: status, amountRefunded: total, canceledBy: user.email, cancelRequestedBy: null } };
+    return { canceled: { id: b.id, paymentStatus: status, amountRefunded: total, canceledBy: actor(user), cancelRequestedBy: null } };
   },
 
   // Staff: ask their operator (or an admin) to cancel a paid booking
@@ -87,11 +88,11 @@ export const cancelActions = {
     if (!b) return { status: 404, error: 'Booking not found' };
     if (b.payment_status !== 'paid') return { status: 409, error: 'This booking is no longer active.' };
     if (b.cancel_requested_by) return { status: 409, error: 'A cancellation was already requested for this booking.' };
-    const fields = { cancel_requested_by: user.email, cancel_requested_at: new Date().toISOString(), cancel_request_note: note };
+    const fields = { cancel_requested_by: user.email, cancel_requested_at: new Date().toISOString(), cancel_request_note: signed(user, note) };
     const { error } = await supabase.from('bookings').update(fields).eq('id', b.id);
     if (error) throw error;
     await sendCancelRequestEmail({ booking: { ...b, ...fields }, operatorCode: (await owns(user, b)) ? user.operatorCode : null, origin: siteOrigin(request) }).catch((e) => console.error('Cancel request email failed:', e));
-    return { cancelRequest: { id: b.id, cancelRequestedBy: user.email, cancelRequestNote: note } };
+    return { cancelRequest: { id: b.id, cancelRequestedBy: user.email, cancelRequestNote: fields.cancel_request_note } };
   },
 
   async declineCancel(user, body) {
@@ -101,7 +102,7 @@ export const cancelActions = {
     if (!(await owns(user, b))) return SHARED;
     const { error } = await supabase.from('bookings').update({ cancel_requested_by: null, cancel_requested_at: null, cancel_request_note: null }).eq('id', b.id);
     if (error) throw error;
-    await sendCancelDeclinedEmail({ booking: b, to: b.cancel_requested_by, note: text(body.note), by: user.email }).catch((e) => console.error('Decline email failed:', e));
+    await sendCancelDeclinedEmail({ booking: b, to: b.cancel_requested_by, note: text(body.note), by: actor(user) }).catch((e) => console.error('Decline email failed:', e));
     return { cancelRequest: { id: b.id, cancelRequestedBy: null, cancelRequestNote: null } };
   }
 };
