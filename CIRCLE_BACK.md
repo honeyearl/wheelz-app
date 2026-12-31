@@ -126,6 +126,7 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - On /srpr the headline "Ride the bayfront & cobblestone streets on a Segway C80 e-moped." and the line above it no longer show; the operator's name is the headline. The sentence under it is unchanged.
 - The booking steps (experience, date, time, guests, checkout) were not restyled.
 - Operators have no tagline field, so an operator's page shows its name with the button only.
+- The button on an operator's page reads "Book" when something is on sale, "Join waitlist" when everything listed is on a waitlist. A page with nothing listed (VIP Adventures PR today) shows no button.
 - Single-offering pages, /all, /plan, checkout, resume links, the back office: unchanged (compared as screenshots at 1300 and 390 wide).
 - No video. Motion is a slow crossfade between photographs, the name rising on arrival, parts arriving on scroll, the wave field; all of it stops under the reduced-motion setting.
 - Checked in one browser (Brave) on a local build against a saved copy of the live catalog. Not checked in Safari or Firefox, on a real phone, or on production.

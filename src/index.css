@@ -56,6 +56,7 @@
   inset: auto 0 0;
   padding: 0 1.25rem 1.25rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
 }
 .lp-hero-top {
@@ -75,11 +76,13 @@
   font-size: clamp(3.5rem, 15vw, 15rem);
   font-weight: 700;
   line-height: 0.88;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.03em;
   text-transform: uppercase;
   font-kerning: normal;
   /* the tight tracking pulls the last letter in; the box keeps the margin true */
-  margin-right: -0.045em;
+  margin-right: -0.03em;
+  /* the box takes its width from the page, never from the letters, so the fit has a fixed measure */
+  min-width: 0;
   /* letters this large reach past their line box; they must never take a press meant for the button beside them */
   pointer-events: none;
 }

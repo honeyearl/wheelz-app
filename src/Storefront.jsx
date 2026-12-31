@@ -71,15 +71,17 @@ export default function Storefront({ cards = [], operators = [], operator = null
     return [...own, ...rest].slice(0, 4);
   }, [mine, operator]);
   const name = operator ? operator.name : w.place;
+  // The button says what the page can do: book, join a waitlist, or nothing when nothing is listed
+  const action = mine.some((c) => c.status === 'bookable') ? w.book : mine.length ? w.wait : '';
   const list = useReveal([shown.map((c) => c.slug).join(' ')]);
 
   return (
     <div>
-      <LandingHero name={name} label={operator ? '' : w.title} sentence={operator ? '' : w.sub} action={w.book} target="#experiences" pictures={pictures} lang={lang} />
+      <LandingHero name={name} label={operator ? '' : w.title} sentence={operator ? '' : w.sub} action={action} target="#experiences" pictures={pictures} lang={lang} />
       <section id="experiences" ref={list} className="lp-list scroll-mt-16">
         {!operator && <h2 data-reveal className="font-display text-[1.75rem] md:text-4xl font-semibold tracking-tight leading-[1.1] text-[#3D3D40]">{w.title}</h2>}
         {kinds.length > 1 && <div role="group" aria-label={w.all} data-reveal className={`flex flex-wrap gap-2 ${operator ? '' : 'mt-6'}`}>{chip('all', w.all)}{kinds.map((k) => chip(k, w[k]))}</div>}
-        {shown.length === 0 && <p className="mt-10 text-lg text-[#3D3D40]">{w.soon}</p>}
+        {shown.length === 0 && <p data-reveal className="mt-10 text-lg text-[#3D3D40]">{w.soon}</p>}
         <ul className={!operator || kinds.length > 1 ? 'mt-10 md:mt-16' : ''}>
           {shown.map((c) => {
             const title = c.name[lang] || c.name.en;
@@ -90,14 +92,14 @@ export default function Storefront({ cards = [], operators = [], operator = null
             return (
               <li key={c.slug} className="lp-row">
                 {onSale ? <a href={`/${c.slug}`} tabIndex={-1} aria-hidden="true" data-reveal className="lp-frame">{picture}</a> : <div data-reveal className="lp-frame">{picture}</div>}
-                <div data-reveal style={{ '--d': '120ms' }} className="lp-about space-y-3 md:space-y-4">
-                  <h2 className="font-display text-[1.375rem] md:text-[2rem] font-semibold tracking-tight leading-[1.15] text-[#3D3D40] text-balance">{title}</h2>
-                  {about && <p className="max-w-[52ch] text-[1.0625rem] leading-relaxed text-[#3D3D40]">{about}</p>}
-                  <p className="max-w-[52ch] text-base text-[#3D3D40]">
+                <div className="lp-about space-y-3 md:space-y-4">
+                  <h2 data-reveal style={{ '--d': '80ms' }} className="font-display text-[1.375rem] md:text-[2rem] font-semibold tracking-tight leading-[1.15] text-[#3D3D40] text-balance">{title}</h2>
+                  {about && <p data-reveal style={{ '--d': '160ms' }} className="max-w-[52ch] text-[1.0625rem] leading-relaxed text-[#3D3D40]">{about}</p>}
+                  <p data-reveal style={{ '--d': '220ms' }} className="max-w-[52ch] text-base text-[#3D3D40]">
                     {facts}
                     {!operator && <>{facts ? ' • ' : ''}{by[c.operator] ? <a href={`/${by[c.operator].page}`} className="font-semibold underline underline-offset-4 hover:text-black">{by[c.operator].name}</a> : 'Descubre Cataño'}</>}
                   </p>
-                  <div className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <div data-reveal style={{ '--d': '300ms' }} className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-3">
                     {onSale
                       ? <a href={`/${c.slug}`} aria-label={`${w.book}: ${title}`} className="lp-button">{w.book}</a>
                       : <Waitlist card={c} lang={lang} w={w} />}
@@ -109,7 +111,7 @@ export default function Storefront({ cards = [], operators = [], operator = null
           })}
         </ul>
       </section>
-      <LandingClose name={name} action={w.book} target="#experiences" />
+      <LandingClose name={name} action={action} target="#experiences" />
     </div>
   );
 }

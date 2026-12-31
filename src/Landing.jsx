@@ -71,7 +71,7 @@ export function LandingHero({ name, label, sentence, action, target, pictures, l
       <div className="lp-hero-words">
         <div className="lp-hero-top">
           {sentence && <p className="lp-sentence">{sentence}</p>}
-          <button type="button" onClick={goTo(target)} className="lp-button lp-enter">{action}</button>
+          {action && <button type="button" onClick={goTo(target)} className="lp-button lp-enter">{action}</button>}
         </div>
         <Monument name={name} label={label} />
       </div>
@@ -152,7 +152,7 @@ export function LandingClose({ name, action, target }) {
       <Waves seed={name} />
       <div className="lp-close-words">
         <Monument as="h2" name={name} reveal />
-        <div data-reveal style={{ '--d': '240ms' }}><button type="button" onClick={goTo(target)} className="lp-button">{action}</button></div>
+        {action && <div data-reveal style={{ '--d': '240ms' }}><button type="button" onClick={goTo(target)} className="lp-button">{action}</button></div>}
       </div>
     </section>
   );
