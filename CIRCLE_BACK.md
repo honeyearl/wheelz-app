@@ -109,3 +109,11 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - The local rehearsal has no saved page address for Scooter Rental PR, so its /srpr link was checked on production only after merge.
 - Admins see each offering's operator on its row, plus a Sort menu (Operator, Name, Status). The choice is not remembered between visits. Company operators see neither, since every row is theirs.
 - Offerings with no operator read "Descubre Cataño" on the row.
+
+## Operator and Descubre logos on booking pages (2026-12-31)
+
+- Booking pages and operator pages show the operator's logo, a "×", then the Descubre logo, as in the emails. Each opens its own page: the operator's page on the booking site, descubrecatano.com for Descubre.
+- An operator with no logo on file shows its name as text. A page with no single operator shows Wheelz.
+- The words "by descubre cataño" and the Wheelz address line left the header; both remain in the footer.
+- The marketplace home page and the back office keep their headers.
+- Checked as screenshots at 1300 and 390 wide in one browser. Not checked in Safari or Firefox.

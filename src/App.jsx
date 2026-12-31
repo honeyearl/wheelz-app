@@ -3192,21 +3192,27 @@ export default function WheelzApp() {
     <div className="min-h-screen bg-[#F6F6F6] text-[#3D3D40] flex flex-col justify-between">
       <header className={`${!operatorMode && showStore && !storeOperator ? 'bg-white border-b border-[#ECECEC]' : 'bg-[#FEC008]'} sticky top-0 z-30`}>
         <div className={`${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between`}>
-          <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer ${!operatorMode && ownPage && !storeLoaded ? 'invisible' : ''}`}>
-            {operatorMode || (showStore && !storeOperator) ? <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorMode && operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} />
-              : brand && brand.code !== 'wheelz' ? (brand.logo ? <img src={brand.logo} alt={brand.name} className="h-9 w-auto max-w-[10rem] object-contain" /> : <span className="font-display text-xl font-semibold text-[#3D3D40] leading-none">{brand.name}</span>)
-              : <img src="/wheelz-logo.svg" alt="wheelz" className="h-9 w-auto" />}
+          {operatorMode || (showStore && !storeOperator) ? (
+          <button type="button" onClick={() => setOperatorMode(false)} className={`flex items-center ${operatorMode && operatorScope ? 'gap-2 sm:gap-3' : 'gap-3'} text-left cursor-pointer`}>
+            <img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className={`${operatorMode && operatorScope ? 'h-7 sm:h-10' : 'h-10'} w-auto`} />
             {operatorMode && operatorScope && (
               <>
                 <span aria-hidden="true" className="text-lg font-light text-[#3D3D40]/60">×</span>
                 {operatorLogo ? <img src={operatorLogo} alt={operatorScope} className="h-5 sm:h-8 w-auto max-w-[5rem] sm:max-w-[7.5rem] object-contain" /> : <span className="font-display text-base sm:text-lg font-semibold text-[#3D3D40] leading-none truncate max-w-[6rem] sm:max-w-[12rem]">{operatorScope}</span>}
               </>
             )}
-            <div className={operatorMode || (showStore && !storeOperator) ? 'hidden' : 'hidden sm:block'}>
-              <span className="text-[12px] font-medium text-[#3D3D40] block leading-none">by descubre cataño</span>
-              {!(brand && brand.code !== 'wheelz') && <span className="text-[11px] text-[#3D3D40]/75 block mt-0.5">{t.locationSub}</span>}
-            </div>
           </button>
+          ) : (
+          // A booking page or an operator's page: the operator's logo, then Descubre's, as in the emails. Each opens its own page.
+          <div className={`flex items-center gap-2 sm:gap-3 min-w-0 ${ownPage && !storeLoaded ? 'invisible' : ''}`}>
+            <a href={`/${brand ? brand.page : 'wheelz'}`} className="shrink-0">
+              {brand && brand.code !== 'wheelz' ? (brand.logo ? <img src={brand.logo} alt={brand.name} className="h-8 sm:h-9 w-auto max-w-[7rem] sm:max-w-[10rem] object-contain" /> : <span className="font-display text-base sm:text-xl font-semibold text-[#3D3D40] leading-none">{brand.name}</span>)
+                : <img src="/wheelz-logo.svg" alt="wheelz" className="h-8 sm:h-9 w-auto" />}
+            </a>
+            <span aria-hidden="true" className="text-lg font-light text-[#3D3D40]/60">×</span>
+            <a href="https://descubrecatano.com" className="shrink-0"><img src="/descubre-logo.png" alt="Descubre Cataño" width="720" height="246" className="h-7 sm:h-10 w-auto" /></a>
+          </div>
+          )}
 
           <div className="flex items-center gap-4">
             {operatorMode && (
