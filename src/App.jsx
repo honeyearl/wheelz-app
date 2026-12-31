@@ -14,7 +14,8 @@ import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
 import Storefront from './Storefront.jsx';
-import OperatorLink, { pagesOf } from './OperatorLink.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
 

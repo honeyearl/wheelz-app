@@ -1,7 +1,8 @@
 // TEAM: who can sign in. Admins manage everyone; an operator manages their own staff.
 import React, { useState } from 'react';
 import { inputCls, primaryBtn, plainBtn, card, Chip } from './ui.jsx';
-import OperatorLink, { pagesOf } from './OperatorLink.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 
 const ROLES = { admin: 'Admin', operator: 'Operator', staff: 'Staff' };
 

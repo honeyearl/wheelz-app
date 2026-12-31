@@ -2,7 +2,8 @@
 import React, { useState } from 'react';
 import { prDate } from './Manifests.jsx';
 import { inputCls, primaryBtn, plainBtn, card, Field, Empty, Chip } from './ui.jsx';
-import OperatorLink, { pagesOf } from './OperatorLink.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 
 const STATUS = { available: ['ok', 'Ready'], maintenance: ['due', 'In maintenance'], retired: ['muted', 'Retired'] };
 const KINDS = ['Inspection', 'Tires', 'Brakes', 'Battery', 'Lights', 'Repair', 'Cleaning', 'Damage', 'Other']; // same list as server/fleet.js
