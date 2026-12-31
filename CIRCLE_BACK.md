@@ -109,3 +109,24 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - The local rehearsal has no saved page address for Scooter Rental PR, so its /srpr link was checked on production only after merge.
 - Admins see each offering's operator on its row, plus a Sort menu (Operator, Name, Status). The choice is not remembered between visits. Company operators see neither, since every row is theirs.
 - Offerings with no operator read "Descubre Cataño" on the row.
+
+## Operator and Descubre logos on booking pages (2026-12-31)
+
+- Booking pages and operator pages show the operator's logo, a "×", then the Descubre logo, as in the emails. Each opens its own page: the operator's page on the booking site, descubrecatano.com for Descubre.
+- An operator with no logo on file shows its name as text. A page with no single operator shows Wheelz.
+- The words "by descubre cataño" and the Wheelz address line left the header; both remain in the footer.
+- The marketplace home page and the back office keep their headers.
+- Checked as screenshots at 1300 and 390 wide in one browser. Not checked in Safari or Firefox.
+
+## Storefront redesign: marketplace and operator pages (2026-12-31)
+
+- The marketplace home page, each operator's page, plus an operator's locations page (/srpr) open on a full-screen photograph with the name set as large as the page allows, one sentence, one button. They close on the name again over a wave field drawn from that name.
+- The photographs are Descubre's own, loaded from descubrecatano.com/img. A page that sells in Old San Juan or Loíza gets the San Juan set; every other page gets the Cataño set. An operator's page leads with its own offering pictures.
+- Offerings read as a list (picture, name, description, details, button, price) in place of the card grid.
+- On /srpr the headline "Ride the bayfront & cobblestone streets on a Segway C80 e-moped." and the line above it no longer show; the operator's name is the headline. The sentence under it is unchanged.
+- The booking steps (experience, date, time, guests, checkout) were not restyled.
+- Operators have no tagline field, so an operator's page shows its name with the button only.
+- The button on an operator's page reads "Book" when something is on sale, "Join waitlist" when everything listed is on a waitlist. A page with nothing listed (VIP Adventures PR today) shows no button.
+- Single-offering pages, /all, /plan, checkout, resume links, the back office: unchanged (compared as screenshots at 1300 and 390 wide).
+- No video. Motion is a slow crossfade between photographs, the name rising on arrival, parts arriving on scroll, the wave field; all of it stops under the reduced-motion setting.
+- Checked in one browser (Brave) on a local build against a saved copy of the live catalog. Not checked in Safari or Firefox, on a real phone, or on production.
