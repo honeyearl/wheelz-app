@@ -93,8 +93,11 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - Cleaning up photos no longer used by any offering.
 - Switching Vercel Web Analytics on in the dashboard at merge time (the code is in place; nothing is recorded until then).
 
-## Descubre logo in emails (2026-12-30)
+## Operator and Descubre branding in emails (2026-12-30)
 
-- Every email header now carries the Descubre logo beside the Wheelz logo. Nothing else in the emails changed (wording, subjects, recipients).
-- Bookings served by another operator (Scooter Rental PR, others) still show the Wheelz logo on the left; no other operator has a logo on file yet.
-- Checked as a rendered sample in one browser only. Not checked in Gmail, Outlook, Apple Mail, or as a real sent email.
+- Every email header carries the Descubre logo beside the operator's. Each logo opens its own page: the operator's page on the booking site, descubrecatano.com for Descubre.
+- Guest emails about a booking (confirmation, waivers complete, cash receipt, cancellation and refund, cart reminder) carry the operator serving it: its name in the subject, heading and footer, its logo in the header. An operator with no logo on file shows its name as text.
+- A booking shared by two operators, or with none recorded, goes out as Wheelz. Staff alerts and sign-in emails keep the Wheelz header.
+- A logo saved as SVG is not shown in emails (email apps do not show SVG); the name is shown instead.
+- Body sentences were left as written for scooters ("Want to ride another day?").
+- Checked as rendered samples in one browser only. Not checked in Gmail, Outlook, Apple Mail, or as a real sent email. An operator's uploaded logo in an email has not been seen yet, since no other operator has one.
