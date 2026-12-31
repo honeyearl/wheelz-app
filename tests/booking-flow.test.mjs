@@ -114,6 +114,10 @@ test('session, paid by card: the server sets the price, Stripe confirms, the gue
   const [mail] = mailTo('ana@example.com');
   assert.ok(mail.html.includes('Dummy Art Session'));
   assert.ok(mail.html.includes(`waiver=${r.bookingId}`));
+  // No single other operator serves it, so the email is Wheelz's beside Descubre, each logo linked to its own page
+  assert.equal(mail.subject, `Your Wheelz booking is confirmed (${r.bookingId})`);
+  assert.match(mail.html, /href="https:\/\/book\.descubrecatano\.com\/wheelz"[^>]*><img src="cid:wheelz-logo"/);
+  assert.match(mail.html, /href="https:\/\/descubrecatano\.com"[^>]*><img src="cid:descubre-logo"/);
   await stripeSays('payment_intent.succeeded', row.payment_intent_id, r.bookingId); // Stripe repeats itself
   assert.equal(mailTo('ana@example.com').length, 1);
 });
@@ -133,6 +137,13 @@ test('rental, paid in cash at check-in: priced by its own rates and deposit, con
   );
   assert.equal(fake.db.created.length, 0); // no Stripe for cash
   assert.equal(mailTo('ana@example.com').length, 1);
+  // The guest's email carries the operator who serves the booking beside Descubre, each linked to its own page
+  const mail = mailTo('ana@example.com')[0];
+  assert.equal(mail.subject, `Your Kayak Co booking is confirmed (${r.bookingId})`);
+  assert.match(mail.html, /href="https:\/\/book\.descubrecatano\.com\/kayaks"[^>]*><div[^>]*>Kayak Co<\/div><\/a>/);
+  assert.match(mail.html, /href="https:\/\/descubrecatano\.com"[^>]*><img src="cid:descubre-logo"/);
+  assert.ok(!mail.html.includes('cid:wheelz-logo') && !/Wheelz/.test(mail.html), 'no Wheelz name or logo on another operator\'s email');
+  assert.deepEqual(mail.attachments.map((f) => f.contentId), ['descubre-logo', 'wheelz-qr']);
 
   const paid = await act('collectCash', { bookingId: r.bookingId });
   assert.deepEqual([paid.status, paid.booking.paymentStatus, paid.booking.cashCollectedBy], [200, 'paid', 'admin@wheelz.test']);

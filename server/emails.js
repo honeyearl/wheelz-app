@@ -9,7 +9,7 @@ import { waiverLink, checkinLink, portalLink, resumeLink, unsubscribeLink } from
 import { feeLabel } from '../shared/pricing.js';
 import { locationNames, locationIds } from '../shared/capacity.js';
 import { getCatalog, getLocations } from './catalog.js';
-import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT } from './logo.js';
+import { LOGO_PNG_BASE64, LOGO_WIDTH, LOGO_HEIGHT, DESCUBRE_PNG_BASE64, DESCUBRE_WIDTH, DESCUBRE_HEIGHT } from './logo.js';
 
 const escapeHtml = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -20,27 +20,63 @@ export const BRAND = { yellow: '#FEC008', charcoal: '#3D3D40', orange: '#F96015'
 export const button = (href, label, color = BRAND.charcoal, text = '#FFFFFF') =>
   `<a href="${escapeHtml(href)}" style="display:inline-block;background:${color};color:${text};padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">${escapeHtml(label)}</a>`;
 
-// Every email: yellow header with the wheelz logo, white card, small footer.
-// The logo is attached inline by send() whenever an email uses cid:wheelz-logo.
-export const wrap = (inner) => `<div style="background:${BRAND.light};padding:24px 12px;font-family:Poppins,Arial,Helvetica,sans-serif;color:${BRAND.charcoal}">
+// Where the two logos lead: the operator's page on the booking site, and the Descubre homepage.
+const storeBase = () => (process.env.PUBLIC_SITE_URL || 'https://book.descubrecatano.com').replace(/\/$/, '');
+const DESCUBRE_HOME = 'https://descubrecatano.com';
+const logoLink = (href, inner) => `<a href="${escapeHtml(href)}" style="display:inline-block;text-decoration:none;color:${BRAND.charcoal}">${inner}</a>`;
+/** The operator's mark in the header: its logo when it has one an email can show, else its name. */
+const operatorMark = (brand) => (brand.logo
+  ? `<img src="${escapeHtml(brand.logo)}" height="40" alt="${escapeHtml(brand.name)}" style="display:block;border:0;height:40px;max-width:220px"/>`
+  : `<div style="font-size:24px;font-weight:700;line-height:1.2;color:${BRAND.charcoal}">${escapeHtml(brand.name)}</div>`);
+
+// Every email: yellow header with the operator's logo and the Descubre logo beside it (each opens its own page), white card, small footer.
+// `brand` = { name, logo, page } is the operator a guest booked with (brandOf); without it the header is Wheelz's.
+// The logos are attached inline by send() whenever an email uses cid:wheelz-logo or cid:descubre-logo.
+export const wrap = (inner, brand) => `<div style="background:${BRAND.light};padding:24px 12px;font-family:Poppins,Arial,Helvetica,sans-serif;color:${BRAND.charcoal}">
   <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid ${BRAND.line}">
     <div style="background:${BRAND.yellow};padding:18px 24px">
-      <img src="cid:wheelz-logo" width="${Math.round(LOGO_WIDTH / 2)}" height="${Math.round(LOGO_HEIGHT / 2)}" alt="wheelz" style="display:block;border:0"/>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>
+        <td align="left" valign="middle">
+      ${logoLink(`${storeBase()}/${brand ? encodeURIComponent(brand.page) : 'wheelz'}`, brand ? operatorMark(brand) : `<img src="cid:wheelz-logo" width="${Math.round(LOGO_WIDTH / 2)}" height="${Math.round(LOGO_HEIGHT / 2)}" alt="wheelz" style="display:block;border:0"/>`)}
       <div style="font-size:12px;color:${BRAND.charcoal};margin-top:4px">by descubre cataño</div>
+        </td>
+        <td align="right" valign="middle">${logoLink(DESCUBRE_HOME, `<img src="cid:descubre-logo" width="${Math.round(DESCUBRE_WIDTH / 2)}" height="${Math.round(DESCUBRE_HEIGHT / 2)}" alt="Descubre Cataño" style="display:block;border:0"/>`)}</td>
+      </tr></table>
     </div>
     <div style="padding:8px 24px 20px;font-size:14px;line-height:1.5">${inner}</div>
   </div>
-  <div style="max-width:560px;margin:12px auto 0;text-align:center;font-size:11px;color:${BRAND.grey}">wheelz by descubre cataño • Cataño, Puerto Rico</div>
+  <div style="max-width:560px;margin:12px auto 0;text-align:center;font-size:11px;color:${BRAND.grey}">${brand ? `${escapeHtml(brand.name)} • bookings by descubre cataño` : 'wheelz by descubre cataño • Cataño, Puerto Rico'}</div>
 </div>`;
 const LOGO_ATTACHMENT = { filename: 'wheelz-logo.png', content: Buffer.from(LOGO_PNG_BASE64, 'base64'), contentType: 'image/png', contentId: 'wheelz-logo' };
+const DESCUBRE_ATTACHMENT = { filename: 'descubre-logo.png', content: Buffer.from(DESCUBRE_PNG_BASE64, 'base64'), contentType: 'image/png', contentId: 'descubre-logo' };
 
 const alertReplyTo = () => replyEmails()[0];
+
+/**
+ * Whose name and logo a guest email carries beside Descubre's: the one operator serving the booking.
+ * Null = Wheelz (its own bookings, ones shared between operators, or an operator that cannot be read).
+ */
+async function brandOf(b) {
+  const codes = b?.operator_codes || [];
+  if (codes.length !== 1 || codes[0] === 'wheelz') return null;
+  try {
+    const { data } = await supabase.from('operators').select('*').eq('code', codes[0]).maybeSingle();
+    if (!data?.name || data.active === false) return null;
+    const logo = String(data.logo_url || '');
+    const shown = /\.svg(\?|$)/i.test(logo) ? '' : logo.startsWith('/') ? `${storeBase()}${logo}` : logo; // email apps do not show SVG
+    return { name: String(data.name), logo: shown, page: data.page || data.code };
+  } catch {
+    return null;
+  }
+}
+const named = (brand) => brand?.name || 'Wheelz';
 
 export const emailConfigured = () => Boolean(resend && process.env.EMAIL_FROM);
 
 /** Sends one email; throws on Resend errors. */
 export async function send({ to, subject, html, attachments, replyTo, key, headers }) {
-  const files = html.includes('cid:wheelz-logo') ? [LOGO_ATTACHMENT, ...(attachments || [])] : attachments;
+  const logos = [html.includes('cid:wheelz-logo') && LOGO_ATTACHMENT, html.includes('cid:descubre-logo') && DESCUBRE_ATTACHMENT].filter(Boolean);
+  const files = logos.length ? [...logos, ...(attachments || [])] : attachments;
   const { error } = await resend.emails.send(
     { from: process.env.EMAIL_FROM, to, subject, html, attachments: files, replyTo: replyTo || undefined, headers },
     key ? { idempotencyKey: key } : undefined
@@ -85,12 +121,12 @@ const receiptRows = (b) => {
 // ---------------------------------------------------------------------------
 // 1) Booking confirmed (customer receipt with QR) + operator alert
 // ---------------------------------------------------------------------------
-function customerHtml(b, origin) {
+function customerHtml(b, origin, brand) {
   const fees = (b.fees || [])
     .map((f) => `<tr><td>${escapeHtml(feeLabel(f))} (${f.refundable ? 'Refundable' : 'Non-refundable'})</td><td align="right">${money(f.amount)}</td></tr>`)
     .join('');
   return wrap(`
-    <h2 style="color:#3D3D40">You're booked! Wheelz confirmation${b.payment_status === 'cash_due' ? '' : ' &amp; receipt'}</h2>
+    <h2 style="color:#3D3D40">You're booked! ${escapeHtml(named(brand))} confirmation${b.payment_status === 'cash_due' ? '' : ' &amp; receipt'}</h2>
     ${b.payment_status === 'cash_due'
       ? `<p>Hi ${escapeHtml(b.guest_name)}, your reservation is confirmed.</p>
          <div style="background:#FFF8E1;border:1px solid #FEC008;border-radius:12px;padding:12px 16px;margin:12px 0"><strong>Pay ${money(b.total_amount)} in cash at check-in.</strong><br/><span style="font-size:13px;color:#636368">Exact change is appreciated. You will get a receipt by email once paid.</span></div>`
@@ -118,7 +154,7 @@ function customerHtml(b, origin) {
           <td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
     </table>
     <p style="font-size:13px;color:#636368">Please arrive 15 minutes early and bring the same photo ID you upload.
-       Reply to this email if you need to make changes.</p>`);
+       Reply to this email if you need to make changes.</p>`, brand);
 }
 
 function operatorHtml(b, origin) {
@@ -146,12 +182,13 @@ export async function sendConfirmationEmails(row, origin) {
   });
 
   const settings = await emailSettings();
+  const brand = await brandOf(booking);
   const sends = !guestOn(settings, 'confirmation') ? [] : [
     send({
       to: booking.guest_email,
       replyTo: alertReplyTo(),
-      subject: `Your Wheelz booking is confirmed (${booking.id})`,
-      html: customerHtml(booking, origin),
+      subject: `Your ${named(brand)} booking is confirmed (${booking.id})`,
+      html: customerHtml(booking, origin, brand),
       attachments: [{ filename: `wheelz-${booking.id}.png`, content: qrPng, contentType: 'image/png', contentId: 'wheelz-qr' }],
       key: `customer-v2-${booking.id}`
     })
@@ -209,6 +246,7 @@ export async function sendWaiverEmails({ booking, riders, seconds = [], fresh = 
   const sends = [];
   if (guestOn(settings, 'waiver')) {
     const files = await signedForms(all, fresh);
+    const brand = await brandOf(booking);
     const attached = new Set(files.map((f) => f.id));
     // A form with no PDF still gets its full text in the email, once per version
     const texts = [...new Map(all.filter((w) => !attached.has(w.id)).map((w) => [w.waiver_version, w.terms_text])).values()];
@@ -221,7 +259,7 @@ export async function sendWaiverEmails({ booking, riders, seconds = [], fresh = 
         <p>Everyone has signed for booking ${about}. Your group is all set.</p>
         <ul>${all.map((w) => line(w, false)).join('')}</ul>
         ${texts.map((t) => `<div style="background:#F6F6F6;border:1px solid #ECECEC;border-radius:12px;padding:14px 16px;font-size:12px;color:#636368;white-space:pre-line">${escapeHtml(t)}</div>`).join('')}
-        <p style="font-size:12px;color:#636368">Times are Puerto Rico time. Keep this email as your copy of the signed waivers.</p>`),
+        <p style="font-size:12px;color:#636368">Times are Puerto Rico time. Keep this email as your copy of the signed waivers.</p>`, brand),
       attachments: files.map(({ id, ...file }) => file),
       key: `waivers-customer-${booking.id}-${last.id}`
     }));
@@ -312,10 +350,11 @@ export async function sendPayoutStatement({ partner, payout, bookings }) {
 // ---------------------------------------------------------------------------
 export async function sendCashReceipt(b) {
   if (!emailConfigured() || !guestOn(await emailSettings(), 'cashReceipt')) return false;
+  const brand = await brandOf(b);
   await send({
     to: b.guest_email,
     replyTo: alertReplyTo(),
-    subject: `Wheelz receipt: ${money(b.total_amount)} paid in cash (${b.id})`,
+    subject: `${named(brand)} receipt: ${money(b.total_amount)} paid in cash (${b.id})`,
     html: wrap(`
       <h2 style="color:#3D3D40">Payment received, thank you</h2>
       <p>Hi ${escapeHtml(b.guest_name)}, we received your cash payment for booking <strong>${escapeHtml(b.id)}</strong>.</p>
@@ -326,7 +365,7 @@ export async function sendCashReceipt(b) {
         ${(b.fees || []).map((f) => `<tr><td>${escapeHtml(feeLabel(f))}</td><td align="right">${money(f.amount)}</td></tr>`).join('')}
         <tr><td style="border-top:1px solid #ccc"><strong>Total paid (cash)</strong></td><td align="right" style="border-top:1px solid #ccc"><strong>${money(b.total_amount)} USD</strong></td></tr>
       </table>
-      <p style="font-size:13px;color:#636368">Paid ${new Date(b.paid_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })}.</p>`),
+      <p style="font-size:13px;color:#636368">Paid ${new Date(b.paid_at).toLocaleString('en-US', { timeZone: 'America/Puerto_Rico' })}.</p>`, brand),
     key: `cash-receipt-${b.id}`
   });
   return true;
@@ -343,6 +382,8 @@ export async function sendCashReceipt(b) {
 export async function sendCancellationEmails(row, { kind, refundAmount = 0, totalRefunded = refundAmount, by = '', reason = '', released = false }) {
   if (!emailConfigured()) return false;
   const b = await withLocation(row);
+  const brand = await brandOf(b);
+  const who = named(brand);
   const cash = b.payment_method === 'cash';
   const kept = Math.max(0, Number(b.total_amount) - totalRefunded);
   const details = `<p><strong>Booking:</strong> ${escapeHtml(b.id)}<br/>
@@ -357,28 +398,28 @@ export async function sendCancellationEmails(row, { kind, refundAmount = 0, tota
 
   const customer = {
     canceled: {
-      subject: `Your Wheelz booking was canceled (${b.id})`,
+      subject: `Your ${who} booking was canceled (${b.id})`,
       body: `<h2>Your booking was canceled</h2>
         <p>Hi ${escapeHtml(b.guest_name)}, your reservation below has been canceled. No payment was taken.</p>${details}
         <p>Want to ride another day? Reply to this email and we'll help you rebook.</p>`
     },
     refunded: {
-      subject: `Your Wheelz booking was canceled and refunded (${b.id})`,
+      subject: `Your ${who} booking was canceled and refunded (${b.id})`,
       body: `<h2>Your booking was canceled and refunded</h2>
         <p>Hi ${escapeHtml(b.guest_name)}, your reservation below has been canceled and we refunded <strong>${money(totalRefunded)}</strong>.</p>${details}${cardNote}
         <p>Want to ride another day? Reply to this email and we'll help you rebook.</p>`
     },
     partial_refund: released ? {
-      subject: `Wheelz deposit released: ${money(refundAmount)} (${b.id})`,
+      subject: `${who} deposit released: ${money(refundAmount)} (${b.id})`,
       body: `<h2>Deposit released</h2>
         <p>Hi ${escapeHtml(b.guest_name)}, we released <strong>${money(refundAmount)}</strong> held on your card for the booking below. ${b.payment_status === 'canceled' ? '' : 'Your booking is still active.'}</p>${details}${cardNote}`
     } : {
-      subject: `Wheelz refund issued: ${money(refundAmount)} (${b.id})`,
+      subject: `${who} refund issued: ${money(refundAmount)} (${b.id})`,
       body: `<h2>Refund issued</h2>
         <p>Hi ${escapeHtml(b.guest_name)}, we refunded <strong>${money(refundAmount)}</strong> for the booking below${totalRefunded > refundAmount ? ` (${money(totalRefunded)} refunded in total)` : ''}. ${b.payment_status === 'canceled' ? '' : 'Your booking is still active.'}</p>${details}${cardNote}`
     },
     canceled_paid: {
-      subject: `Your Wheelz booking was canceled (${b.id})`,
+      subject: `Your ${who} booking was canceled (${b.id})`,
       body: `<h2>Your booking was canceled</h2>
         <p>Hi ${escapeHtml(b.guest_name)}, your reservation below has been canceled.
         ${totalRefunded > 0
@@ -393,7 +434,7 @@ export async function sendCancellationEmails(row, { kind, refundAmount = 0, tota
   const key = `${kind}-${b.id}-${Math.round(totalRefunded * 100)}`;
   const settings = await emailSettings();
   const sends = !guestOn(settings, 'cancellation') ? [] : [
-    send({ to: b.guest_email, replyTo: alertReplyTo(), subject: customer.subject, html: wrap(customer.body), key: `customer-${key}` })
+    send({ to: b.guest_email, replyTo: alertReplyTo(), subject: customer.subject, html: wrap(customer.body, brand), key: `customer-${key}` })
   ];
   sends.push(
     alertStaff(b, {
@@ -450,11 +491,13 @@ export async function sendCancelDeclinedEmail({ booking: b, to, note, by }) {
 // ---------------------------------------------------------------------------
 export async function sendCartReminder({ cart: b, code, percent, expiresOn, origin, address, past = false }) {
   const es = b.lang === 'es';
+  const brand = await brandOf(b);
+  const who = named(brand);
   const unsubscribe = unsubscribeLink(origin, b);
   const until = new Date(`${expiresOn}T12:00:00Z`).toLocaleDateString(es ? 'es-PR' : 'en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
   const text = es
-    ? { subject: `Termina tu reserva de Wheelz con ${percent}% de descuento`, title: 'Tu paseo te espera', hi: `Hola ${b.guest_name}, no terminaste tu reserva y todavía no se te ha cobrado nada.`, offer: `${percent}% de descuento con el código`, fine: `Válido hasta el ${until}, un solo uso, con este correo. Sujeto a disponibilidad.`, cta: 'Terminar mi reserva', pick: 'Elige la fecha que mejor te convenga.', ad: 'Este es un mensaje promocional de Wheelz.', stop: 'Cancelar suscripción' }
-    : { subject: `Finish your Wheelz booking and take ${percent}% off`, title: 'Your ride is waiting', hi: `Hi ${b.guest_name}, you didn't finish your booking, and you have not been charged.`, offer: `${percent}% off with code`, fine: `Valid through ${until}, one use, with this email address. Subject to availability.`, cta: 'Finish my booking', pick: 'Pick the date that works for you.', ad: 'This is a promotional email from Wheelz.', stop: 'Unsubscribe' };
+    ? { subject: `Termina tu reserva de ${who} con ${percent}% de descuento`, title: 'Tu paseo te espera', hi: `Hola ${b.guest_name}, no terminaste tu reserva y todavía no se te ha cobrado nada.`, offer: `${percent}% de descuento con el código`, fine: `Válido hasta el ${until}, un solo uso, con este correo. Sujeto a disponibilidad.`, cta: 'Terminar mi reserva', pick: 'Elige la fecha que mejor te convenga.', ad: 'Este es un mensaje promocional de Wheelz.', stop: 'Cancelar suscripción' }
+    : { subject: `Finish your ${who} booking and take ${percent}% off`, title: 'Your ride is waiting', hi: `Hi ${b.guest_name}, you didn't finish your booking, and you have not been charged.`, offer: `${percent}% off with code`, fine: `Valid through ${until}, one use, with this email address. Subject to availability.`, cta: 'Finish my booking', pick: 'Pick the date that works for you.', ad: 'This is a promotional email from Wheelz.', stop: 'Unsubscribe' };
   await send({
     to: b.guest_email,
     replyTo: alertReplyTo(),
@@ -469,7 +512,7 @@ export async function sendCartReminder({ cart: b, code, percent, expiresOn, orig
         <span style="font-size:12px;color:${BRAND.grey}">${escapeHtml(text.fine)}</span></div>
       <p>${button(resumeLink(origin, b), text.cta)}</p>
       <p style="font-size:11px;color:${BRAND.grey}">${text.ad} ${escapeHtml(address)}<br/>
-        <a href="${escapeHtml(unsubscribe)}" style="color:${BRAND.grey}">${text.stop}</a></p>`),
+        <a href="${escapeHtml(unsubscribe)}" style="color:${BRAND.grey}">${text.stop}</a></p>`, brand),
     key: `cart-${b.id}-${code}`
   });
 }
