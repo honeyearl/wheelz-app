@@ -29,7 +29,8 @@ const STATUS_TONES = { bookable: 'bg-[#F3F8E6] text-[#5F7F16]', waitlist: 'bg-[#
 const HOME_STATUSES = ['waitlist', 'bookable'];
 
 /** True when the offering has a card on descubrecatano.com */
-const onHomepage = (o) => Boolean(o.category) && HOME_STATUSES.includes(statusOf(o));
+const homeOn = (o) => Boolean(o.category) && !o.homeHidden;
+const onHomepage = (o) => homeOn(o) && HOME_STATUSES.includes(statusOf(o));
 const categoryName = (o) => HOME_CATEGORIES.find(([k]) => k === o.category)?.[1] || o.category;
 
 // A setting as it counts for guests, so "not set" and its default compare as equal
@@ -457,6 +458,16 @@ function DraftBar({ draft, canRun }) {
   );
 }
 
+function Switch({ on, label, onClick }) {
+  return (
+    <span className="w-11 sm:w-14 shrink-0 flex justify-center">
+      <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onClick} className={`w-10 h-6 p-0.5 rounded-full cursor-pointer transition-colors ${on ? 'bg-[#5F7F16]' : 'bg-[#D9D9DB]'}`}>
+        <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${on ? 'translate-x-4' : ''}`} />
+      </button>
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The list and the side panel
 // ---------------------------------------------------------------------------
@@ -474,7 +485,8 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
   const counts = Object.fromEntries(OFFERING_STATUSES.map((k) => [k, offerings.filter((o) => statusOf(o) === k).length]));
   const chips = [['all', 'All', offerings.length], ...['bookable', 'waitlist', 'draft', 'archived'].filter((k) => counts[k] > 0).map((k) => [k, STATUS_NAMES[k], counts[k]])];
   const rows = offerings.filter((o) => filter === 'all' || statusOf(o) === filter);
-  // Marketplace (admins): what the storefront at "/" lists, in its order, with a switch per card. The order is the homepage's too.
+  // Marketplace (admins): what the storefront at "/" lists, in its order, with two switches per card: on the homepage, on the marketplace.
+  // The order is the homepage's too. A card needs a category to sit on the homepage, so switching one on without any files it under Experiences.
   const canMarket = isAdmin && !scoped;
   const market = canMarket && filter === 'market';
   const marketRows = offerings.filter((o) => o.mode !== 'track_only' && ['bookable', 'waitlist'].includes(statusOf(o))).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.titleEn.localeCompare(b.titleEn));
@@ -538,11 +550,15 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
 
       {market && (
         <div className="space-y-2">
+          <div className="px-[13px] flex justify-end gap-2 sm:gap-3 text-[10px] font-semibold uppercase tracking-wider text-[#636368]" aria-hidden="true">
+            <span className="w-11 sm:w-14 text-center">Home</span>
+            <span className="w-11 sm:w-14 text-center">Market</span>
+          </div>
           {marketRows.map((o, i) => (
             <div key={o.id} className="w-full p-3 flex items-center gap-2 sm:gap-3 bg-white rounded-2xl border border-[#ECECEC]">
               <span className="w-4 sm:w-5 shrink-0 text-center text-xs font-semibold tabular-nums text-[#636368]">{i + 1}</span>
-              {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className={`w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC] ${o.marketHidden ? 'opacity-40' : ''}`} /> : <span className="w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}
-              <button type="button" onClick={() => onOpen(o.id)} className={`min-w-0 flex-1 text-left cursor-pointer ${o.marketHidden ? 'opacity-50' : ''}`}>
+              {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className={`hidden sm:block w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC] ${o.marketHidden && !homeOn(o) ? 'opacity-40' : ''}`} /> : <span className="hidden sm:block w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}
+              <button type="button" onClick={() => onOpen(o.id)} className={`min-w-0 flex-1 text-left cursor-pointer ${o.marketHidden && !homeOn(o) ? 'opacity-50' : ''}`}>
                 <span className="font-display font-semibold text-sm text-[#3D3D40] leading-snug line-clamp-2">{o.titleEn}</span>
                 <span className="block text-[11px] text-[#636368] truncate">{operatorOf(o)} · {STATUS_NAMES[statusOf(o)]}</span>
               </button>
@@ -550,9 +566,8 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
                 <button type="button" aria-label={`Move ${o.titleEn} up`} disabled={i === 0} onClick={() => move(i, -1)} className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-sm text-[#3D3D40] cursor-pointer hover:border-[#3D3D40] disabled:opacity-30 disabled:cursor-default">↑</button>
                 <button type="button" aria-label={`Move ${o.titleEn} down`} disabled={i === marketRows.length - 1} onClick={() => move(i, 1)} className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-sm text-[#3D3D40] cursor-pointer hover:border-[#3D3D40] disabled:opacity-30 disabled:cursor-default">↓</button>
               </span>
-              <button type="button" role="switch" aria-checked={!o.marketHidden} aria-label={`${o.titleEn} on the marketplace`} onClick={() => onChange(offerings.indexOf(o), { marketHidden: !o.marketHidden })} className={`shrink-0 w-10 h-6 p-0.5 rounded-full cursor-pointer transition-colors ${o.marketHidden ? 'bg-[#D9D9DB]' : 'bg-[#5F7F16]'}`}>
-                <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${o.marketHidden ? '' : 'translate-x-4'}`} />
-              </button>
+<Switch on={homeOn(o)} label={`${o.titleEn} on the homepage`} onClick={() => onChange(offerings.indexOf(o), homeOn(o) ? { homeHidden: true } : { homeHidden: false, ...(o.category ? {} : { category: 'exp' }) })} />
+              <Switch on={!o.marketHidden} label={`${o.titleEn} on the marketplace`} onClick={() => onChange(offerings.indexOf(o), { marketHidden: !o.marketHidden })} />
             </div>
           ))}
         </div>

@@ -163,6 +163,8 @@ function listingFields(o) {
     featured: Boolean(o.featured),
     // Kept off the marketplace (the list at "/") by an admin; still at its own address and on its operator's page
     ...(o.marketHidden ? { marketHidden: true } : {}),
+    // Kept off the homepage (descubrecatano.com) by an admin, whatever its category
+    ...(o.homeHidden ? { homeHidden: true } : {}),
     descEn: text(o.descEn, 2000),
     descEs: text(o.descEs, 2000),
     heroImage: url(o.heroImage),
@@ -314,7 +316,7 @@ const LABELS = {
 };
 // Listing fields: named in the summary, without the before and after (long text, lists, links)
 const LISTING_LABELS = [
-  ['category', 'category', ''], ['sortOrder', 'sort order', 0], ['featured', 'featured', false], ['marketHidden', 'shown on the marketplace', false],
+  ['category', 'category', ''], ['sortOrder', 'sort order', 0], ['featured', 'featured', false], ['marketHidden', 'shown on the marketplace', false], ['homeHidden', 'shown on the homepage', false],
   ['descEn', 'long description (EN)', ''], ['descEs', 'long description (ES)', ''], ['heroImage', 'main photo', ''], ['gallery', 'photo gallery', []],
   ['minAge', 'minimum age', 0], ['maxWeightLb', 'maximum weight', 0], ['restrictionsEn', 'restrictions (EN)', ''], ['restrictionsEs', 'restrictions (ES)', ''],
   ['mapUrl', 'map link', ''], ['vendorName', 'partner name', ''], ['days', 'days it runs', []], ['blackoutDates', 'closed dates', []], ['waiverTemplate', 'waiver template', '']
@@ -387,8 +389,8 @@ export function keepServiceSettings(live, proposed) {
   return proposed.map((o) => {
     const was = set.get(o?.id);
     return was
-      ? { ...o, operatorCode: was.operatorCode || '', mode: was.mode, taxable: was.taxable !== false, locationId: scootersFrom(was), pickups: was.pickups || [], marketHidden: Boolean(was.marketHidden) }
-      : { ...o, operatorCode: '', mode: 'own', taxable: true, locationId: '', pickups: [], marketHidden: false };
+      ? { ...o, operatorCode: was.operatorCode || '', mode: was.mode, taxable: was.taxable !== false, locationId: scootersFrom(was), pickups: was.pickups || [], marketHidden: Boolean(was.marketHidden), homeHidden: Boolean(was.homeHidden) }
+      : { ...o, operatorCode: '', mode: 'own', taxable: true, locationId: '', pickups: [], marketHidden: false, homeHidden: false };
   });
 }
 
@@ -398,8 +400,8 @@ export function mergeOperatorOfferings(live, proposed, code) {
   const taken = new Set(live.filter((o) => o.operatorCode !== code).map((o) => o.id));
   const merged = live
     .filter((o) => o.operatorCode !== code || mine.has(o.id))
-    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode, taxable: o.taxable !== false, locationId: scootersFrom(o), pickups: o.pickups || [], marketHidden: Boolean(o.marketHidden) } : o));
+    .map((o) => (o.operatorCode === code ? { ...mine.get(o.id), operatorCode: code, mode: o.mode, taxable: o.taxable !== false, locationId: scootersFrom(o), pickups: o.pickups || [], marketHidden: Boolean(o.marketHidden), homeHidden: Boolean(o.homeHidden) } : o));
   const existing = new Set(live.map((o) => o.id));
-  for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only', taxable: true, locationId: '', marketHidden: false });
+  for (const o of proposed) if (!existing.has(o.id) && !taken.has(o.id)) merged.push({ ...o, operatorCode: code, mode: 'book_only', taxable: true, locationId: '', marketHidden: false, homeHidden: false });
   return merged;
 }

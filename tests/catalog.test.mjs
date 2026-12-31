@@ -113,3 +113,19 @@ test('off the marketplace: stored only when switched off, and only an admin can 
   const kept = sanitizeOfferings(keepServiceSettings(live, live.map((o) => ({ ...o, marketHidden: !o.marketHidden }))));
   assert.deepEqual(kept.map((o) => Boolean(o.marketHidden)), live.map((o) => Boolean(o.marketHidden)));
 });
+
+test('off the homepage: stored only when switched off, apart from the marketplace switch, and only an admin can change it', () => {
+  const clean = withExtra({ ...rental, homeHidden: true }, { ...session, homeHidden: false, marketHidden: true });
+  assert.equal(clean.find((o) => o.id === 'dummy-rental').homeHidden, true);
+  assert.ok(!('marketHidden' in clean.find((o) => o.id === 'dummy-rental')), 'the two switches are separate');
+  assert.ok(!('homeHidden' in clean.find((o) => o.id === 'dummy-session')), 'nothing is stored for a card that is shown');
+  assert.equal(clean.find((o) => o.id === 'dummy-session').marketHidden, true);
+
+  const live = sanitizeOfferings([...DEFAULT_OFFERINGS, { ...rental, operatorCode: 'acme', homeHidden: true }, { ...session, operatorCode: 'acme' }]);
+  const merged = sanitizeOfferings(mergeOperatorOfferings(live, [{ ...rental, homeHidden: false }, { ...session, homeHidden: true }, { ...session, id: 'dummy-new', titleEn: 'Dummy New', homeHidden: true }], 'acme'));
+  assert.equal(merged.find((o) => o.id === 'dummy-rental').homeHidden, true);
+  assert.ok(!merged.find((o) => o.id === 'dummy-session').homeHidden);
+  assert.ok(!merged.find((o) => o.id === 'dummy-new').homeHidden);
+  const kept = sanitizeOfferings(keepServiceSettings(live, live.map((o) => ({ ...o, homeHidden: !o.homeHidden }))));
+  assert.deepEqual(kept.map((o) => Boolean(o.homeHidden)), live.map((o) => Boolean(o.homeHidden)));
+});

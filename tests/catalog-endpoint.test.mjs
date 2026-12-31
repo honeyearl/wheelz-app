@@ -46,6 +46,21 @@ test('the public catalog lists offerings on sale or on a waitlist, and nothing e
   assert.deepEqual(body.offerings.find((o) => o.slug === 'dummy-art-session').times, ['10:00 AM', '2:00 PM']);
 });
 
+test('a card an admin keeps off the homepage is left out of the public catalog, and stays on the storefront and on sale', async () => {
+  seed();
+  const row = fake.db.catalog.find((r) => r.id === 'live');
+  row.offerings = sanitizeOfferings(row.offerings.map((o) => (o.id === 'dummy-rental' ? { ...o, homeHidden: true } : o.id === 'dummy-session' ? { ...o, marketHidden: true } : o)));
+  const home = (await read('/api/catalog', HOME)).body.offerings.map((o) => o.slug);
+  assert.equal(home.includes('dummy-kayak-rental'), false);
+  assert.ok(home.includes('dummy-art-session'), 'the marketplace switch does not apply to the homepage');
+  const live = (await read('/api/catalog?live=1')).body;
+  const card = (slug) => live.cards.find((c) => c.slug === slug);
+  assert.equal(card('dummy-kayak-rental').market, true);
+  assert.equal(card('dummy-art-session').market, false);
+  assert.ok(live.offerings.some((o) => o.id === 'dummy-rental'), 'still on sale at its own address');
+  assert.equal(JSON.stringify(live.cards).includes('homeHidden'), false);
+});
+
 test('the public catalog carries no operator-only fields', async () => {
   seed();
   const { body } = await read('/api/catalog', HOME);
