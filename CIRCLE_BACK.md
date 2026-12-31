@@ -107,3 +107,5 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - In "By operator", each operator's name opens its page on the storefront in a new tab. The "Descubre Cataño" group (offerings with no operator) opens the marketplace.
 - An operator's page shows only what is on sale or on a waitlist; drafts are seen only in the back office.
 - The local rehearsal has no saved page address for Scooter Rental PR, so its /srpr link was checked on production only after merge.
+- Admins see each offering's operator on its row, plus a Sort menu (Operator, Name, Status). The choice is not remembered between visits. Company operators see neither, since every row is theirs.
+- Offerings with no operator read "Descubre Cataño" on the row.
