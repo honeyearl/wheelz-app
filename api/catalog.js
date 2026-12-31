@@ -15,7 +15,7 @@ export async function GET(request) {
     // Never hand out (or let anyone keep) stand-in offerings: the homepage shows its own saved copy instead
     if (failed) return Response.json({ ok: false, error: 'The catalog is not available right now.' }, { status: 503, headers: { ...corsHeaders(request), 'Cache-Control': 'no-store' } });
     return Response.json(
-      { ok: true, offerings: publicCards(offerings), updatedAt },
+      { ok: true, offerings: publicCards(offerings.filter((o) => !o.homeHidden)), updatedAt }, // an admin may keep a card off the homepage
       { headers: { ...corsHeaders(request), 'Cache-Control': `public, max-age=${CARDS_SECONDS}, s-maxage=${CARDS_SECONDS}` } }
     );
   }
