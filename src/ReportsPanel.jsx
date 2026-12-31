@@ -2,6 +2,7 @@
 // REPORTS: pick a period → see totals → download Excel or PDF
 // ============================================================================
 import React, { useEffect, useMemo, useState } from 'react';
+import OperatorLink from './OperatorLink.jsx';
 import { summarize, money, splitLines, statementLines, depositLines, activityLines, downloadExcel, printReport } from './reports.js';
 
 const prToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Puerto_Rico' }).format(new Date());
@@ -35,7 +36,7 @@ const PRESETS = [
   ['all', 'All time']
 ];
 
-export default function ReportsPanel({ runReport, generatedBy, isAdmin, operatorNames = {} }) {
+export default function ReportsPanel({ runReport, generatedBy, isAdmin, operatorNames = {}, operatorPages = {} }) {
   const [preset, setPreset] = useState('this-month');
   const [range, setRange] = useState(() => presetRange('this-month'));
   const [report, setReport] = useState(null); // the server reply, with the period it was run for
@@ -193,7 +194,7 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, operator
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {split.map((p) => (
                 <div key={p.code} className="bg-white p-4 rounded-2xl border border-[#ECECEC]">
-                  <div className="text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2">{p.name} split</div>
+                  <div className="text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2"><OperatorLink page={operatorPages[p.code]}>{p.name}</OperatorLink> split</div>
                   {splitLines(p).map(([k, v, bold]) => (
                     <div key={k} className={`${line} ${bold ? 'font-semibold' : ''}`}><span>{k}</span><span className="tabular-nums">{money(v)}</span></div>
                   ))}
@@ -204,7 +205,7 @@ export default function ReportsPanel({ runReport, generatedBy, isAdmin, operator
                 const total = list.reduce((sum, r) => sum + r.paidElsewhere, 0);
                 return (
                   <div key={from} className="bg-white p-4 rounded-2xl border border-[#ECECEC]">
-                    <div className="text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2">Transfers, paid to {operatorNames[from] || from}</div>
+                    <div className="text-[11px] font-semibold text-[#636368] uppercase tracking-wider mb-2">Transfers, paid to <OperatorLink page={operatorPages[from]}>{operatorNames[from] || from}</OperatorLink></div>
                     {list.map((r) => (
                       <div key={r.id} className={line}>
                         <span>{r.guest}<span className="block text-[10px] text-[#636368]">{[r.date, r.id, r.transfer.replace(`${from} `, '#')].join(' • ')}</span></span>

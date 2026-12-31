@@ -1,6 +1,7 @@
 // EMAILS: which emails go out, to whom. Guest emails switch on or off; every person who can be sent staff alerts has a row, every box can be changed.
 import React from 'react';
 import { card, Chip } from './ui.jsx';
+import OperatorLink, { pagesOf } from './OperatorLink.jsx';
 import { STAFF_ALERTS, guestOn, gets, alertsOpenTo, hears } from '../shared/emails.js';
 
 const ALERT_LABEL = { booking: 'New booking', waiver: 'Waivers complete', cancellation: 'Canceled / refunded', request: 'Requests' };
@@ -26,9 +27,10 @@ export default function EmailsPanel({ emails, team, operators = [], locations = 
   if (!emails) return null;
   const people = team?.people || [];
   // Same groups as the Team list: Descubre (platform) people hear about every booking, an operator's people about their own
+  const pages = pagesOf(operators);
   const groups = [
-    { name: 'Descubre', rows: people.filter((p) => p.wheelz) },
-    ...operators.map((o) => ({ name: o.name, paused: !o.active, rows: people.filter((p) => !p.wheelz && p.operatorCode === o.code) }))
+    { name: 'Descubre', page: pages[''], rows: people.filter((p) => p.wheelz) },
+    ...operators.map((o) => ({ name: o.name, page: pages[o.code], paused: !o.active, rows: people.filter((p) => !p.wheelz && p.operatorCode === o.code) }))
   ].filter((g) => g.rows.length);
   const setGuest = (event, on) => onSave({ ...emails, guest: { ...emails.guest, [event]: on } });
   const setAlert = (p, alert, on) => onSaveAlerts(p.email, STAFF_ALERTS.filter((a) => (a === alert ? on : gets(emails, p, a))));
@@ -63,7 +65,7 @@ export default function EmailsPanel({ emails, team, operators = [], locations = 
           <tbody className="divide-y divide-[#ECECEC]">
             {groups.map((g) => (
               <React.Fragment key={g.name}>
-                <tr><td colSpan={STAFF_ALERTS.length + locations.length + 1} className="pt-3 pb-1.5 font-semibold"><span className="flex items-center gap-2">{g.name}{g.paused && <Chip tone="bad">Paused</Chip>}</span></td></tr>
+                <tr><td colSpan={STAFF_ALERTS.length + locations.length + 1} className="pt-3 pb-1.5 font-semibold"><span className="flex items-center gap-2"><OperatorLink page={g.page}>{g.name}</OperatorLink>{g.paused && <Chip tone="bad">Paused</Chip>}</span></td></tr>
                 {g.rows.map((p) => (
                   <tr key={p.email}>
                     <td className={`${td} break-all min-w-[11rem]`}>{p.email}</td>

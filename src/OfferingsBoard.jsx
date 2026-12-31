@@ -5,6 +5,7 @@ import { scootersFrom, timesFor } from '../shared/schedule.js';
 import { OFFERING_STATUSES, PRICING_MODELS, statusOf, slugOf, slugify, pricingModelOf } from '../shared/catalog.js';
 import { rentalHeadline } from '../shared/pricing.js';
 import OfferingIntro from './OfferingIntro.jsx';
+import OperatorLink from './OperatorLink.jsx';
 import { toJpegDataUrl } from './WaiverModals.jsx';
 import { fetchCards } from './api.js';
 import { RentalRatesEditor, TimesEditor, ServiceSettings, HomeCard, label } from './OfferingSettings.jsx';
@@ -570,7 +571,7 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
               {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className={`hidden sm:block w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC] ${o.marketHidden && !homeOn(o) ? 'opacity-40' : ''}`} /> : <span className="hidden sm:block w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}
               <button type="button" onClick={() => onOpen(o.id)} className={`min-w-0 flex-1 text-left cursor-pointer ${o.marketHidden && !homeOn(o) ? 'opacity-50' : ''}`}>
                 <span className="font-display font-semibold text-sm text-[#3D3D40] leading-snug line-clamp-2">{o.titleEn}</span>
-                <span className="block text-[11px] text-[#636368] truncate">{operatorOf(o)} · {STATUS_NAMES[statusOf(o)]}</span>
+                <span className="block text-[11px] text-[#636368] truncate"><OperatorLink inside page={pageOf(operatorOf(o)).slice(1)}>{operatorOf(o)}</OperatorLink> · {STATUS_NAMES[statusOf(o)]}</span>
               </button>
               <span className="shrink-0 flex items-center gap-1">
                 <button type="button" aria-label={`Move ${o.titleEn} up`} disabled={i === 0} onClick={() => move(i, -1)} className="w-8 h-8 rounded-full border border-[#D9D9DB] bg-white text-sm text-[#3D3D40] cursor-pointer hover:border-[#3D3D40] disabled:opacity-30 disabled:cursor-default">↑</button>
@@ -594,7 +595,7 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
                 <span className="font-display font-semibold text-sm text-[#3D3D40] leading-snug line-clamp-2">{o.titleEn}</span>
                 {edited(o) && <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#D9251C]" role="img" aria-label="Unpublished changes" />}
               </span>
-              <span className="block text-[11px] text-[#636368] truncate">{canMarket && !byOperator && <span className="font-semibold">{operatorOf(o)} · </span>}{rowLine(o, typeLabels)}</span>
+              <span className="block text-[11px] text-[#636368] truncate">{canMarket && !byOperator && <span className="font-semibold"><OperatorLink inside page={pageOf(operatorOf(o)).slice(1)}>{operatorOf(o)}</OperatorLink> · </span>}{rowLine(o, typeLabels)}</span>
             </span>
             <span className="shrink-0 flex flex-col-reverse items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
               <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_TONES[statusOf(o)]}`}>{STATUS_NAMES[statusOf(o)]}</span>
