@@ -498,6 +498,8 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
   if (canMarket) chips.push(['market', 'Marketplace', marketRows.filter((o) => !o.marketHidden).length]);
   // By operator (admins): the same rows, grouped under each operator's name, names A to Z
   const operatorOf = (o) => (operators || []).find((x) => x.code === o.operatorCode)?.name || 'Descubre Cataño';
+  // Each group's name opens that operator's page on the storefront; offerings with no operator open the marketplace
+  const pageOf = (name) => `/${(operators || []).find((x) => x.name === name)?.page || ''}`;
   const groups = canMarket && byOperator
     ? [...new Set(rows.map(operatorOf))].sort((a, b) => a.localeCompare(b)).map((name) => [name, rows.filter((o) => operatorOf(o) === name)])
     : [['', rows]];
@@ -575,7 +577,7 @@ export default function OfferingsBoard({ offerings, live, open, onOpen, lang: ap
 
       <div className={market ? 'hidden' : 'space-y-2'}>
         {groups.map(([group, list]) => [
-          group && <h4 key={`by-${group}`} className="pt-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#636368]">{group} <span className="font-normal tabular-nums">{list.length}</span></h4>,
+          group && <h4 key={`by-${group}`} className="pt-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#636368]"><a href={pageOf(group)} target="_blank" rel="noreferrer" className="underline decoration-[#D9D9DB] underline-offset-2 hover:decoration-[#636368]">{group}</a> <span className="font-normal tabular-nums">{list.length}</span></h4>,
           ...list.map((o) => (
           <button key={o.id} type="button" aria-expanded={open === o.id} onClick={() => onOpen(open === o.id ? null : o.id)} className={`w-full p-3 flex items-center gap-3 text-left bg-white rounded-2xl border cursor-pointer ${open === o.id ? 'border-[#3D3D40] ring-1 ring-[#3D3D40]' : 'border-[#ECECEC] hover:border-[#D9D9DB]'}`}>
             {o.heroImage ? <img src={o.heroImage} alt="" loading="lazy" className="w-11 h-11 shrink-0 rounded-xl object-cover bg-[#ECECEC]" /> : <span className="w-11 h-11 shrink-0 rounded-xl bg-[#ECECEC]" />}

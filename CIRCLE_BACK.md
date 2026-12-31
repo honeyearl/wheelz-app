@@ -101,3 +101,9 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - A logo saved as SVG is not shown in emails (email apps do not show SVG); the name is shown instead.
 - Body sentences were left as written for scooters ("Want to ride another day?").
 - Checked as rendered samples in one browser only. Not checked in Gmail, Outlook, Apple Mail, or as a real sent email. An operator's uploaded logo in an email has not been seen yet, since no other operator has one.
+
+## Operator links on the Offerings list (2026-12-31)
+
+- In "By operator", each operator's name opens its page on the storefront in a new tab. The "Descubre Cataño" group (offerings with no operator) opens the marketplace.
+- An operator's page shows only what is on sale or on a waitlist; drafts are seen only in the back office.
+- The local rehearsal has no saved page address for Scooter Rental PR, so its /srpr link was checked on production only after merge.

@@ -147,7 +147,7 @@ const mapCart = (c) => ({
 async function loadOperators() {
   const { data, error } = await supabase.from('operators').select('*').order('name', { ascending: true });
   if (error) throw error;
-  return data.map((o) => ({ code: o.code, name: o.name, active: o.active, share: o.share == null ? null : Number(o.share), feesSplit: Boolean(o.fees_split), logo: o.logo_url || '' }));
+  return data.map((o) => ({ code: o.code, name: o.name, active: o.active, share: o.share == null ? null : Number(o.share), feesSplit: Boolean(o.fees_split), logo: o.logo_url || '', page: o.page || o.code }));
 }
 
 /** Newer features stay empty (with a notice) until supabase/schema.sql is re-run, instead of blocking the dashboard. */
