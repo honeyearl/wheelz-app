@@ -3,12 +3,6 @@ import React from 'react';
 
 const cls = 'underline decoration-[#D9D9DB] underline-offset-2 hover:decoration-[#636368]';
 
-/** code → page for every operator whose page is known; '' (no operator: Descubre) opens the marketplace. Empty for anyone but an admin. */
-export const pagesOf = (operators) => {
-  const known = (operators || []).filter((o) => o.page && o.active !== false);
-  return known.length ? { '': '', ...Object.fromEntries(known.map((o) => [o.code, o.page])) } : {};
-};
-
 /** `inside`: the name sits within a button (a row that opens), where a real link is not allowed. */
 export default function OperatorLink({ page, inside = false, children }) {
   if (page == null) return <>{children}</>;

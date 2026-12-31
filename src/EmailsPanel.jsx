@@ -1,7 +1,8 @@
 // EMAILS: which emails go out, to whom. Guest emails switch on or off; every person who can be sent staff alerts has a row, every box can be changed.
 import React from 'react';
 import { card, Chip } from './ui.jsx';
-import OperatorLink, { pagesOf } from './OperatorLink.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 import { STAFF_ALERTS, guestOn, gets, alertsOpenTo, hears } from '../shared/emails.js';
 
 const ALERT_LABEL = { booking: 'New booking', waiver: 'Waivers complete', cancellation: 'Canceled / refunded', request: 'Requests' };

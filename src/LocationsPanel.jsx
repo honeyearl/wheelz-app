@@ -1,7 +1,8 @@
 // Pickup locations: address, who runs them, and how many scooters are shared there
 import React, { useState } from 'react';
 import { inputCls, primaryBtn, plainBtn, card, Field } from './ui.jsx';
-import OperatorLink, { pagesOf } from './OperatorLink.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 
 const EMPTY = { id: '', name: '', address: '', operatorCode: '', scooters: '', jumpSeats: '' };
 
