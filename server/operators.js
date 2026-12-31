@@ -46,13 +46,22 @@ export async function accessFor(rawEmail) {
   return list('OPERATOR_ALLOWED_EMAILS').includes(email) ? wheelz('staff') : null;
 }
 
-/** The signed-in portal user (see accessFor), or null if missing, invalid or not allow-listed. */
+/**
+ * The signed-in portal user (see accessFor), or null if missing, invalid or not allow-listed.
+ * "View as": an admin's request may name someone on the team (the x-view-as header). The answer is then that person's access,
+ * marked `viewedBy` with the admin's email. api/operator.js lets such a request look, never change anything.
+ */
 export async function operatorFromRequest(request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!token) return null;
   const { data, error } = await supabase.auth.getUser(token);
   if (error) return null;
-  return accessFor(data?.user?.email);
+  const user = await accessFor(data?.user?.email);
+  const viewAs = (request.headers.get('x-view-as') || '').trim().toLowerCase();
+  if (!user || !viewAs || viewAs === user.email) return user;
+  if (user.role !== 'admin') return null; // only admins may look as someone else
+  const seen = await accessFor(viewAs);
+  return seen ? { ...seen, viewedBy: user.email } : null;
 }
 
 const teamRows = async () => {

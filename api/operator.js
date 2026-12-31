@@ -215,6 +215,7 @@ export async function GET(request) {
       operatorCode: user.operatorCode,
       operatorName: user.operatorName,
       operatorLogo: user.operatorLogo || null,
+      viewedBy: user.viewedBy || null, // an admin looking as this person ("View as")
       bookings: data.map((b) => mapBooking(b, waivers[b.id], user, returns[b.id], catalog.offerings)),
       closedBookings: closedRows.map((b) => mapBooking(b, [], user)),
       rides: user.operatorCode ? transferRides(catalog.offerings, user.operatorCode) : [],
@@ -447,6 +448,8 @@ export async function POST(request) {
   if (!user) return fail('Not authorized', 403);
   const action = Object.hasOwn(ACTIONS, body.action) && ACTIONS[body.action];
   if (!action) return fail('Unknown action');
+  // "View as" is for looking: a report can be run, nothing can be changed
+  if (user.viewedBy && body.action !== 'report') return fail(`You are viewing as ${user.email}. Exit to make changes.`, 409);
 
   try {
     const { status, error, ...result } = await action(user, body, request);
