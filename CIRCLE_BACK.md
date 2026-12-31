@@ -93,6 +93,15 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - Cleaning up photos no longer used by any offering.
 - Switching Vercel Web Analytics on in the dashboard at merge time (the code is in place; nothing is recorded until then).
 
+## View as (2026-12-31)
+
+- On Team, admins have "View as" beside each operator and staff member. It reopens the back office as that person sees it: their tabs, their company, their bookings. A dark bar names the person, with "Exit".
+- Looking only: while viewing, every change is refused with a message (collecting cash, check-in, refunds, saving, publishing, team changes). Reports can be run. Assumption: the owner asked to see what a person sees, not to act as them.
+- It lasts for that browser tab until "Exit" or sign-out. Other tabs stay the admin's own.
+- People who sign in only through an operator's old email list or the Vercel allow-list are not on the Team list, so they have no "View as".
+- Not recorded anywhere: there is no log of who viewed whom.
+- Checked in one browser with made-up data. Not checked in Safari or Firefox.
+
 ## Operator and Descubre branding in emails (2026-12-30)
 
 - Every email header carries the Descubre logo beside the operator's. Each logo opens its own page: the operator's page on the booking site, descubrecatano.com for Descubre.
@@ -109,12 +118,3 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - The local rehearsal has no saved page address for Scooter Rental PR, so its /srpr link was checked on production only after merge.
 - Admins see each offering's operator on its row, plus a Sort menu (Operator, Name, Status). The choice is not remembered between visits. Company operators see neither, since every row is theirs.
 - Offerings with no operator read "Descubre Cataño" on the row.
-
-## View as (2026-12-31)
-
-- On Team, admins have "View as" beside each operator and staff member. It reopens the back office as that person sees it: their tabs, their company, their bookings. A dark bar names the person, with "Exit".
-- Looking only: while viewing, every change is refused with a message (collecting cash, check-in, refunds, saving, publishing, team changes). Reports can be run. Assumption: the owner asked to see what a person sees, not to act as them.
-- It lasts for that browser tab until "Exit" or sign-out. Other tabs stay the admin's own.
-- People who sign in only through an operator's old email list or the Vercel allow-list are not on the Team list, so they have no "View as".
-- Not recorded anywhere: there is no log of who viewed whom.
-- Checked in one browser with made-up data. Not checked in Safari or Firefox.
