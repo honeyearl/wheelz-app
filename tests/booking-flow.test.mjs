@@ -325,6 +325,29 @@ test('the scooter rental and tours cost what they did before', async () => {
 });
 
 // Every portal call checks who is asking, on the server, before it does anything
+test('an admin gives an operator a tagline in two languages; its page gets it, and saving something else leaves it alone', async () => {
+  start();
+  const saved = await act('saveOperator', { operator: { code: 'kayaks', name: 'Kayak Co', active: true, tagline: '  Paddle the   bay at sunrise.  ', taglineEs: 'Rema la bahía al amanecer.' } });
+  assert.equal(saved.status, 200, JSON.stringify(saved));
+  assert.deepEqual([saved.operators[0].tagline, saved.operators[0].taglineEs], ['Paddle the bay at sunrise.', 'Rema la bahía al amanecer.']);
+  const seen = async () => (await (await catalog.GET(request('/api/catalog?live=1'))).json()).operators.find((o) => o.code === 'kayaks');
+  assert.deepEqual([(await seen()).tagline, (await seen()).taglineEs], ['Paddle the bay at sunrise.', 'Rema la bahía al amanecer.']);
+
+  // Pausing, a new share, a logo: none of them sends a tagline, so it stays
+  assert.equal((await act('saveOperator', { operator: { code: 'kayaks', name: 'Kayak Co', active: true, share: 70, feesSplit: false } })).status, 200);
+  assert.equal((await seen()).tagline, 'Paddle the bay at sunrise.');
+
+  // Too long is cut at 120; empty clears both
+  const long = await act('saveOperator', { operator: { code: 'kayaks', name: 'Kayak Co', active: true, tagline: 'x'.repeat(300), taglineEs: '' } });
+  assert.deepEqual([long.operators[0].tagline.length, long.operators[0].taglineEs], [120, '']);
+  const cleared = await act('saveOperator', { operator: { code: 'kayaks', name: 'Kayak Co', active: true, tagline: '', taglineEs: '' } });
+  assert.deepEqual([cleared.operators[0].tagline, cleared.operators[0].taglineEs], ['', '']);
+  assert.deepEqual([fake.db.operators[0].tagline, fake.db.operators[0].tagline_es], [null, null]);
+
+  // Only admins
+  assert.equal((await act('saveOperator', { operator: { code: 'kayaks', name: 'Kayak Co', tagline: 'Mine' } }, 'user:kai@kayaks.test')).status, 403);
+});
+
 test('the operator portal answers nobody without a valid sign-in', async () => {
   start();
   await addBoth('bookable');

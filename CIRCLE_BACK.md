@@ -130,3 +130,10 @@ Everything deferred, simplified or assumed in the booking app while adding offer
 - Single-offering pages, /all, /plan, checkout, resume links, the back office: unchanged (compared as screenshots at 1300 and 390 wide).
 - No video. Motion is a slow crossfade between photographs, the name rising on arrival, parts arriving on scroll, the wave field; all of it stops under the reduced-motion setting.
 - Checked in one browser (Brave) on a local build against a saved copy of the live catalog. Not checked in Safari or Firefox, on a real phone, or on production.
+
+## Operator tagline (2026-12-31)
+
+- Optional. On Team, admins have two boxes per operator: "Tagline" and "Tagline (ES)", up to 120 characters each. Empty Spanish = the English one.
+- Where it shows: under the operator's name at the top of its page. With no tagline an operator page shows no line, and /srpr keeps the sentence it had.
+- Needs `supabase/migrations/20261231_01_operator_tagline.sql` run once before a tagline is saved. Until then nothing changes for visitors; saving a tagline would fail.
+- Only admins can set it. Operators cannot edit their own yet.

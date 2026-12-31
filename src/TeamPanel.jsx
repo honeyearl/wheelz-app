@@ -78,6 +78,20 @@ function Terms({ o, busy, onSave }) {
   );
 }
 
+/** An optional line under the operator's name on its page, in English and Spanish. */
+function Tagline({ o, busy, onSave }) {
+  const [en, setEn] = useState(o.tagline || '');
+  const [es, setEs] = useState(o.taglineEs || '');
+  const changed = en !== (o.tagline || '') || es !== (o.taglineEs || '');
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ code: o.code, name: o.name, active: o.active, tagline: en, taglineEs: es }); }} className="basis-full flex flex-wrap items-center gap-2 text-xs">
+      <input maxLength={120} aria-label={`${o.name} tagline`} placeholder="Tagline" className={`${inputCls} flex-1 min-w-[12rem]`} value={en} onChange={(e) => setEn(e.target.value)} />
+      <input maxLength={120} lang="es" aria-label={`${o.name} tagline in Spanish`} placeholder="Tagline (ES)" className={`${inputCls} flex-1 min-w-[12rem]`} value={es} onChange={(e) => setEs(e.target.value)} />
+      {changed && <button type="submit" disabled={busy} className={primaryBtn}>Save</button>}
+    </form>
+  );
+}
+
 /** The operator's logo: shown next to Descubre's in their back office. PNG keeps a see-through background. */
 function Logo({ o, busy, onUpload, onSave }) {
   const [problem, setProblem] = useState('');
@@ -122,6 +136,7 @@ export default function TeamPanel({ team, operators, scope, busy, onSave, onRemo
             {onUploadLogo && <Logo o={o} busy={busy} onUpload={onUploadLogo} onSave={onSaveOperator} />}
             <button type="button" disabled={busy} onClick={() => onSaveOperator({ code: o.code, name: o.name, active: !o.active })} className={plainBtn}>{o.active ? 'Pause' : 'Restore'}</button>
           </span>
+          <Tagline key={`${o.tagline}|${o.taglineEs}`} o={o} busy={busy} onSave={onSaveOperator} />
         </Group>
       ))}
       <form onSubmit={async (e) => { e.preventDefault(); if (await onSaveOperator({ isNew: true, name, active: true })) setName(''); }} className={`${card} flex flex-wrap gap-2`}>

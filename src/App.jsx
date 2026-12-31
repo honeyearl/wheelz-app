@@ -14,7 +14,7 @@ import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
 import { LandingHero, LandingClose } from './Landing.jsx';
-import { heroPictures, useReveal } from './landingKit.js';
+import { heroPictures, taglineOf, useReveal } from './landingKit.js';
 import Storefront from './Storefront.jsx';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
@@ -3268,7 +3268,7 @@ export default function WheelzApp() {
           </div>
         ) : !operatorMode ? (
           <>
-          {placesLanding && (!storeLoaded ? <div className="lp-hero" /> : brand ? <LandingHero name={brand.name} sentence={t.heroSubtitle} action={t.bookNow} target="#book" pictures={heroPictures(pagePlaces)} lang={lang} /> : null)}
+          {placesLanding && (!storeLoaded ? <div className="lp-hero" /> : brand ? <LandingHero name={brand.name} sentence={taglineOf(brand, lang) || t.heroSubtitle} action={t.bookNow} target="#book" pictures={heroPictures(pagePlaces)} lang={lang} /> : null)}
           <div id="book" ref={bookPart} className={`space-y-6 ${placesLanding ? 'max-w-4xl mx-auto px-5 sm:px-6 py-12 sm:py-20 scroll-mt-16' : ''} ${ownPage && !shown && !storeLoaded ? 'invisible' : ''}`}>
             {linked ? <OfferingIntro offering={linked} lang={lang} /> : placesLanding && (brand || !storeLoaded) ? null : (
             <div className="max-w-2xl space-y-2">

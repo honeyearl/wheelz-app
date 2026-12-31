@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { joinWaitlist } from './api.js';
 import { LandingHero, LandingClose } from './Landing.jsx';
-import { heroPictures, useReveal } from './landingKit.js';
+import { heroPictures, taglineOf, useReveal } from './landingKit.js';
 
 const WORDS = {
   en: {
@@ -77,7 +77,7 @@ export default function Storefront({ cards = [], operators = [], operator = null
 
   return (
     <div>
-      <LandingHero name={name} label={operator ? '' : w.title} sentence={operator ? '' : w.sub} action={action} target="#experiences" pictures={pictures} lang={lang} />
+      <LandingHero name={name} label={operator ? '' : w.title} sentence={operator ? taglineOf(operator, lang) : w.sub} action={action} target="#experiences" pictures={pictures} lang={lang} />
       <section id="experiences" ref={list} className="lp-list scroll-mt-16">
         {!operator && <h2 data-reveal className="font-display text-[1.75rem] md:text-4xl font-semibold tracking-tight leading-[1.1] text-[#3D3D40]">{w.title}</h2>}
         {kinds.length > 1 && <div role="group" aria-label={w.all} data-reveal className={`flex flex-wrap gap-2 ${operator ? '' : 'mt-6'}`}>{chip('all', w.all)}{kinds.map((k) => chip(k, w[k]))}</div>}

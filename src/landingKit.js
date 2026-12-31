@@ -15,6 +15,9 @@ const SETS = { catano: ['malecon', 'scooters', 'ferry', 'sunset'], sanjuan: ['os
 // The pictures for a page: the San Juan side for a page that sells there, Cataño for the rest
 export const heroPictures = (places) => SETS[(places || []).some((p) => p === 'old-san-juan' || p === 'loiza') ? 'sanjuan' : 'catano'].map((k) => PICTURES[k]);
 
+// The operator's own line under its name, in the visitor's language; the English one stands in for a missing Spanish one
+export const taglineOf = (o, lang) => (lang === 'es' && o?.taglineEs) || o?.tagline || '';
+
 export const calm = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Parts marked data-reveal arrive as they scroll into view. Without the observer, or with reduced motion, they are simply there.
