@@ -29,16 +29,38 @@ export const fetchWaiverBooking = (id, token) =>
 
 export const submitWaiver = (payload) => call('/api/waivers', json(payload));
 
+// "Act as" (admins): the back office as someone on the team, with what they can see and do. Kept for this browser tab only.
+const VIEW_AS = 'wheelz_view_as';
+export const viewingAs = () => {
+  try {
+    return window.sessionStorage.getItem(VIEW_AS) || '';
+  } catch {
+    return '';
+  }
+};
+export const setViewingAs = (email) => {
+  try {
+    if (email) window.sessionStorage.setItem(VIEW_AS, email);
+    else window.sessionStorage.removeItem(VIEW_AS);
+  } catch {
+    // Storage is blocked: the back office stays the admin's own
+  }
+};
+const asViewed = () => (viewingAs() ? { 'X-View-As': viewingAs() } : {});
+
 export async function fetchPortal(accessToken) {
   try {
-    return await call('/api/operator', { headers: { Authorization: `Bearer ${accessToken}` } });
+    return await call('/api/operator', { headers: { Authorization: `Bearer ${accessToken}`, ...asViewed() } });
   } catch (err) {
     if (err.code === 403) err.message = 'This email is not authorized for the Operator Portal.';
     throw err;
   }
 }
 
-export const portalAction = (accessToken, action, payload = {}) => call('/api/operator', json({ action, ...payload }, accessToken));
+export const portalAction = (accessToken, action, payload = {}) => {
+  const options = json({ action, ...payload }, accessToken);
+  return call('/api/operator', { ...options, headers: { ...options.headers, ...asViewed() } });
+};
 
 export const checkCode = (code) => call(`/api/codes?code=${encodeURIComponent(code)}`);
 

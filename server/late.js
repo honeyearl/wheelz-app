@@ -4,6 +4,7 @@ import { getCatalog, TAXES } from './catalog.js';
 import { loadFor } from './cancellations.js';
 import { depositHeld } from '../shared/pricing.js';
 import { lateMinutes, lateRate, lateCharge, lateOwed } from '../shared/late.js';
+import { actor } from './actor.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const N = (v) => Number(v || 0);
@@ -47,7 +48,7 @@ async function chargeSavedCard(b, amount, user) {
         confirm: true,
         receipt_email: b.guest_email,
         description: `Late return — ${b.id}`,
-        metadata: { lateFor: b.id, by: user.email } // no bookingId: the webhook must not take this for the booking's own payment
+        metadata: { lateFor: b.id, by: actor(user) } // no bookingId: the webhook must not take this for the booking's own payment
       },
       { idempotencyKey: `late-${b.id}` }
     );
@@ -74,7 +75,7 @@ export async function chargeLate(user, b, minutes, at = new Date().toISOString()
   if (!charge) return { lateFailed: 'No late charge applies to this booking.' };
   const held = b.deposit_returned_at ? 0 : depositHeld({ paid: b.payment_status === 'paid', deposit: N(b.refundable_fees_total), refunded: N(b.amount_refunded) });
   const deposit = round2(Math.min(charge.total, held));
-  const late = { minutes: lateMinutes(b, at), ...charge, rate: quote.rate, deposit, card: 0, cash: 0, by: user.email };
+  const late = { minutes: lateMinutes(b, at), ...charge, rate: quote.rate, deposit, card: 0, cash: 0, by: actor(user) };
 
   // Recorded first, so it can never be charged twice
   const { data, error } = await supabase.from('bookings').update({ late, late_at: at }).eq('id', b.id).is('late_at', null).select();
@@ -100,7 +101,7 @@ export const lateActions = {
     if (!b) return { status: 404, error: 'Booking not found' };
     const owed = lateOwed(b.late_at ? b.late : null);
     if (!(owed > 0)) return { status: 409, error: 'Nothing is owed on this late charge. Refresh the page.' };
-    const late = { ...b.late, cash: round2(N(b.late.cash) + owed), cashBy: user.email, cashAt: new Date().toISOString() };
+    const late = { ...b.late, cash: round2(N(b.late.cash) + owed), cashBy: actor(user), cashAt: new Date().toISOString() };
     const { data, error } = await supabase.from('bookings').update({ late }).eq('id', b.id).eq('late_at', b.late_at).select();
     if (error) throw error;
     if (!data?.length) return { status: 409, error: 'This booking was just changed by someone else. Refresh the page.' };

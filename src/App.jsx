@@ -7,13 +7,15 @@ import { rentalPrice, rentalRates, rentalHeadline, promoDiscount, promoFor, desc
 import { DAILY_LAUNCH_TIMES, DEFAULT_LOCATIONS, RENTAL_HOURS, dateOf, isRentalTime, nextPickup, nowWall, pickupTimes, placesOf, scootersFrom, timeOf, PAGES, MOVED, timesFor, wallMs } from '../shared/schedule.js';
 import { scootersAt, unitsLeft, jumpSeatsLeft, usesOf } from '../shared/capacity.js';
 import { useOperatorSession, requestOperatorLink, signOutOperator } from './operatorAuth.js';
-import { fetchCatalog, fetchPortal, portalAction, checkCode, fetchCart } from './api.js';
+import { fetchCatalog, fetchPortal, portalAction, checkCode, fetchCart, viewingAs, setViewingAs } from './api.js';
 import { captureReferral, savedReferral } from './referral.js';
 import { captureSource, savedSource } from './source.js';
 import { readPlan, dropFromPlan } from './plan.js';
 import { trackBooking } from './analytics.js';
 import OfferingIntro from './OfferingIntro.jsx';
 import Storefront from './Storefront.jsx';
+import OperatorLink from './OperatorLink.jsx';
+import { pagesOf } from './operatorPages.js';
 import { onDemand } from './onDemand.js';
 import { DayManifest, WeekManifest, addDays, weekStart, dayLabel, bookedAt, prDate, bookingsBetween, formatPhone, collectedOf, isCompleted } from './Manifests.jsx';
 
@@ -2218,11 +2220,11 @@ function StatusChip({ tone = 'muted', children }) {
 }
 
 // `manifest`: the row sits under a departure heading (day and week views), which already gives the time and the experience
-function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, operatorNames, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
+function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, operatorNames, operatorPages = {}, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
   const closed = b.paymentStatus === 'refunded' || b.paymentStatus === 'canceled';
   const back = moneyBack(b); // deposit returned vs. revenue refunded
   const canCancelPaid = b.paymentStatus === 'paid' && (canRun || !b.cancelRequestedBy);
-  const servedBy = (b.operatorCodes || []).map((c) => operatorNames[c]).filter(Boolean).join(', ');
+  const servedBy = (b.operatorCodes || []).filter((c) => operatorNames[c]);
   const origin = [b.createdAt && `Booked ${bookedAt(b.createdAt)}`, b.bookedDevice, b.bookedLocation].filter(Boolean).join(' · ');
   const [confirming, setConfirming] = useState(''); // '' | 'collect' | 'cancel'
   const [menuOpen, setMenuOpen] = useState(false);
@@ -2288,9 +2290,9 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
         <div className="text-[11px] text-[#636368] break-words">
           <span className="font-mono">{b.id}</span>
           {b.affiliateId && b.affiliateId !== 'direct' ? ` · via ${b.affiliateId}` : ''}
-          {servedBy ? ` · ${servedBy}` : ''}
+          {servedBy.length > 0 && <> · {servedBy.map((c, i) => <React.Fragment key={c}>{i > 0 && ', '}<OperatorLink page={operatorPages[c]}>{operatorNames[c]}</OperatorLink></React.Fragment>)}</>}
           {b.promoCode ? ` · promo ${b.promoCode}` : ''}
-          {b.transfer ? ` · ${operatorNames[b.transfer.from] ? `from ${operatorNames[b.transfer.from]}` : 'transfer'} #${b.transfer.ref}` : ''}
+          {b.transfer && <> · {operatorNames[b.transfer.from] ? <>from <OperatorLink page={operatorPages[b.transfer.from]}>{operatorNames[b.transfer.from]}</OperatorLink></> : 'transfer'} #{b.transfer.ref}</>}
         </div>
         {b.isTest && <span className="mt-1 mr-1 inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#3D3D40] text-white">Test</span>}
         {b.cancelRequestedBy && !closed && (
@@ -2393,7 +2395,7 @@ function BookingRow({ booking: b, manifest = false, isCheckin, busy, canRun, ope
   );
 }
 
-function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isAdmin, canRun, checkinId, liveStatus, busyKey, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
+function BookingsTable({ bookings, closedBookings, offerings, operatorNames, operatorPages, isAdmin, canRun, checkinId, liveStatus, busyKey, onRefresh, onCheckStripe, onClearCheckin, onCollect, onCancel, onCancelPaid, onOpenWaivers, onMarkTest }) {
   const todayKey = prDate();
   const [view, setView] = useState(checkinId ? 'list' : 'day'); // list | day | week. Opens on today's departures; a check-in link opens the list at that booking
   const [day, setDay] = useState(todayKey);
@@ -2488,6 +2490,7 @@ function BookingsTable({ bookings, closedBookings, offerings, operatorNames, isA
       busy={busyKey === `cash-${b.id}`}
       canRun={canRun && (isAdmin || offerings.some((o) => o.id === b.offeringId))}
       operatorNames={operatorNames}
+      operatorPages={operatorPages}
       onCancelPaid={onCancelPaid}
       onClearCheckin={onClearCheckin}
       onCollect={onCollect}
@@ -2692,6 +2695,7 @@ export default function WheelzApp() {
     }
   });
   const [role, setRole] = useState(null); // 'admin' | 'operator' | 'staff'
+  const [viewed, setViewed] = useState(''); // "Act as": the person an admin is acting as
   const [liveOfferings, setLiveOfferings] = useState(null);
   const [changeRequests, setChangeRequests] = useState([]);
   const [draftNote, setDraftNote] = useState('');
@@ -2760,6 +2764,7 @@ export default function WheelzApp() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [rides, setRides] = useState([]); // what an operator can move their guests to
   const operatorNames = useMemo(() => Object.fromEntries(portal.operators.map((o) => [o.code, o.name])), [portal.operators]);
+  const operatorPages = useMemo(() => pagesOf(portal.operators), [portal.operators]);
 
   const [bookings, setBookings] = useState(() => {
     try {
@@ -3105,6 +3110,12 @@ export default function WheelzApp() {
   };
 
 
+  // "Act as" (admins): reopen the back office as that person, with what they can see and do; '' returns to the admin's own
+  const viewAs = (email) => {
+    setViewingAs(email);
+    window.location.assign('/?operator=1');
+  };
+
   // Load bookings, waivers, catalog and change requests once an operator is signed in
   const loadLiveBookings = async () => {
     if (!operatorSession) return;
@@ -3112,6 +3123,7 @@ export default function WheelzApp() {
     try {
       const data = await fetchPortal(operatorSession.access_token);
       setRole(data.role);
+      setViewed(data.viewedBy ? data.operator : '');
       setBookings(data.bookings);
       setClosedBookings(data.closedBookings || []);
       setOperatorScope(data.operatorCode ? data.operatorName : null);
@@ -3129,6 +3141,8 @@ export default function WheelzApp() {
       setLiveStatus({ loading: false, error: '', loadedAt: new Date() });
       return data;
     } catch (err) {
+      // "Act as" someone who can no longer sign in: back to the admin's own back office
+      if (err.code === 403 && viewingAs()) return viewAs('');
       if (err.code === 403) {
         await signOutOperator();
         setSignInNotice(err.message);
@@ -3168,6 +3182,8 @@ export default function WheelzApp() {
     setOperatorLogo(null);
     setLiveOfferings(null);
     setRole(null);
+    setViewingAs(''); // signing out ends "Act as"
+    setViewed('');
     setChangeRequests([]);
     setOperatorMode(false);
   };
@@ -3245,6 +3261,14 @@ export default function WheelzApp() {
             </div>
           </div>
         </div>
+        {operatorMode && viewed && (
+          <div className="bg-[#3D3D40] text-white">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+              <span className="min-w-0 break-all">Acting as <strong className="font-semibold">{viewed}</strong></span>
+              <button type="button" onClick={() => viewAs('')} className="font-semibold underline underline-offset-2 cursor-pointer">Exit</button>
+            </div>
+          </div>
+        )}
       </header>
 
       <main className={`flex-1 ${operatorMode ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-4 sm:px-6 py-7 sm:py-10`}>
@@ -3296,7 +3320,7 @@ export default function WheelzApp() {
                 <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#636368]">{operatorScope ? `${operatorScope} back-office` : 'descubre back-office'}{operatorScope && <span className="font-medium normal-case tracking-normal"> · powered by Descubre</span>}</span>
                 <h2 className="font-display text-2xl sm:text-[26px] font-semibold text-[#3D3D40] mt-0.5">Operator Portal</h2>
                 <div className="text-xs text-[#636368] mt-1 flex flex-wrap items-center gap-2">
-                  <span>{operatorSession.user?.email}</span>
+                  <span>{viewed || operatorSession.user?.email}</span>
                   {role && (
                     <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#ECECEC] text-[#3D3D40]">
                       {[operatorScope, { admin: 'Admin', operator: 'Operator', staff: 'Staff' }[role]].filter(Boolean).join(' • ')}
@@ -3351,6 +3375,7 @@ export default function WheelzApp() {
                 closedBookings={closedBookings}
                 offerings={liveOfferings || []}
                 operatorNames={operatorNames}
+                operatorPages={operatorPages}
                 onCheckStripe={handleCheckStripe}
                 onMarkTest={handleMarkTest}
                 onCancelPaid={setCancelTarget}
@@ -3553,9 +3578,10 @@ export default function WheelzApp() {
             {operatorTab === 'reports' && canRun && (
               <ReportsPanel
                 isAdmin={isAdmin}
-                generatedBy={operatorSession.user?.email}
+                generatedBy={viewed ? `${operatorSession.user?.email} as ${viewed}` : operatorSession.user?.email}
                 runReport={(from, to) => runPortalAction('report', 'report', { from, to })}
                 operatorNames={operatorNames}
+                operatorPages={operatorPages}
               />
             )}
 
@@ -3593,6 +3619,7 @@ export default function WheelzApp() {
                 onRemove={(email) => savePortal('removeMember', { email }, `${email} removed.`)}
                 onSaveOperator={(operator) => savePortal('saveOperator', { operator }, `${operator.name} saved.`)}
                 onUploadLogo={isAdmin ? async (image) => (await runPortalAction('photo', 'uploadOfferingImage', { image }))?.url || '' : null}
+                onViewAs={isAdmin && !viewed ? viewAs : null}
               />
             )}
             {operatorTab === 'team' && isAdmin && (

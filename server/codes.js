@@ -5,6 +5,7 @@ import { normalizeCode, findPartner, isPayable, bookingEndDate, todayInPR } from
 import { findPromo, mapPromo } from './promos.js';
 import { BookingError } from './pricing.js';
 import { MOVED } from '../shared/schedule.js';
+import { actor } from './actor.js';
 
 /** What a typed code does: { code, promo, partner }. Throws a message the guest can read. */
 export async function findCode(raw, guestEmail = null) {
@@ -76,13 +77,13 @@ export async function saveCode(user, input = {}) {
     const { error } = exists ? await supabase.from(table).update(row).eq('code', id) : await supabase.from(table).insert({ code: id, ...row });
     if (error) throw error;
   };
-  await put('qr_codes', qr.data, { name, path: page(input.path || '/'), active, ...(qr.data ? {} : { created_by: user.email }) }, key);
+  await put('qr_codes', qr.data, { name, path: page(input.path || '/'), active, ...(qr.data ? {} : { created_by: actor(user) }) }, key);
   if (d) {
     await put('promo_codes', promo.data, {
       kind: d.kind, value, expires_on: d.expiresOn || null, max_uses: maxUses, active,
       offering_ids: (Array.isArray(d.offeringIds) ? d.offeringIds : []).filter((id) => OFFERING.test(id)).slice(0, 50),
       ...(rules.length || promo.data?.offering_rules?.length ? { offering_rules: rules } : {}), // left out when unused, so codes save before the column exists
-      ...(promo.data ? {} : { created_by: user.email })
+      ...(promo.data ? {} : { created_by: actor(user) })
     });
   } else if (promo.data) {
     const { error } = await supabase.from('promo_codes').delete().eq('code', code);

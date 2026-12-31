@@ -1,6 +1,7 @@
 // Scooters and their maintenance history.
 import { supabase } from './clients.js';
 import { runs } from './operators.js';
+import { actor } from './actor.js';
 
 export const FLEET_STATUSES = ['available', 'maintenance', 'retired'];
 export const LOG_KINDS = ['Inspection', 'Tires', 'Brakes', 'Battery', 'Lights', 'Repair', 'Cleaning', 'Damage', 'Other'];
@@ -52,7 +53,7 @@ export const fleetActions = {
     if (!DATE.test(body.doneOn || '')) return { status: 400, error: 'Pick the date the work was done.' };
     if (!LOG_KINDS.includes(body.kind)) return { status: 400, error: 'Pick the type of work.' };
     if (!(cost >= 0 && cost < 100000)) return { status: 400, error: 'Enter a valid cost.' };
-    const { error: logError } = await supabase.from('fleet_log').insert({ scooter_id: scooter.id, done_on: body.doneOn, kind: body.kind, note: text(body.note, 500), cost, logged_by: user.email });
+    const { error: logError } = await supabase.from('fleet_log').insert({ scooter_id: scooter.id, done_on: body.doneOn, kind: body.kind, note: text(body.note, 500), cost, logged_by: actor(user) });
     if (logError) throw logError;
     const update = {};
     if (['available', 'maintenance'].includes(body.status)) update.status = body.status;

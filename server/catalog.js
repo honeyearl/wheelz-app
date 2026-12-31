@@ -9,6 +9,7 @@ import { supabase } from './clients.js';
 import { todayInPR } from './partners.js';
 import { DEFAULT_LOCATIONS } from '../shared/schedule.js';
 import { DEFAULT_OFFERINGS, sanitizeOfferings, operatorsOf, slugOf, invalid } from '../shared/catalog.js';
+import { actor } from './actor.js';
 
 export const TAXES = {
   tax1: { name: 'Puerto Rico State IVU', ratePercent: 10.5 },
@@ -104,7 +105,7 @@ export const locationActions = {
     if (!old && (!slug || list.some((x) => x.id === slug))) return { status: 409, error: 'That location already exists.' };
     const row = { id: old?.id || slug, name, address, operatorCode: String(l.operatorCode || ''), scooters, ...(jumpSeats ? { jumpSeats } : {}) };
     const next = old ? list.map((x) => (x.id === old.id ? row : x)) : [...list, row];
-    const save = (id, offerings) => supabase.from('catalog').upsert({ id, offerings, updated_at: new Date().toISOString(), updated_by: user.email });
+    const save = (id, offerings) => supabase.from('catalog').upsert({ id, offerings, updated_at: new Date().toISOString(), updated_by: actor(user) });
     const { error } = await save('locations', next);
     if (error) throw error;
 
@@ -112,7 +113,7 @@ export const locationActions = {
     const { offerings } = await getCatalog();
     let catalog;
     if (old && old.address !== address && offerings.some((o) => o.meetingPoint === old.address)) {
-      catalog = { offerings: await publishCatalog(offerings.map((o) => (o.meetingPoint === old.address ? { ...o, meetingPoint: address } : o)), user.email) };
+      catalog = { offerings: await publishCatalog(offerings.map((o) => (o.meetingPoint === old.address ? { ...o, meetingPoint: address } : o)), actor(user)) };
     }
     return { locations: await getLocations(), ...(catalog ? { catalog } : {}) };
   }
